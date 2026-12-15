@@ -862,16 +862,20 @@ fn legacy_hub(objects: &[MapMeshPlacement]) -> Vec3 {
 /// and structures get the textures the game gives them. Reads every level: run it off the UI
 /// thread.
 pub fn build_world_mesh_texture_index(sky_data_root: &Path) -> HashMap<String, String> {
-    let mut index = HashMap::new();
-    for info in discover_sky_levels(sky_data_root) {
-        let Ok(level) = Level::load(&info) else {
-            continue;
-        };
-        for o in level.objects {
+    let levels = discover_sky_levels(sky_data_root);
+    let found = sky_data::par::map(&levels, |info| {
+        let mut seen = HashMap::new();
+        for o in Level::load(info).map(|l| l.objects).unwrap_or_default() {
             if let Some(tex) = o.params.diffuse1.filter(|t| !is_solid_tint_tex(t)) {
-                index.entry(o.mesh).or_insert(tex);
+                seen.entry(o.mesh).or_insert(tex);
             }
         }
+        seen
+    });
+    // Earlier levels win, as when they were read one by one.
+    let mut index = HashMap::new();
+    for (mesh, tex) in found.into_iter().flatten() {
+        index.entry(mesh).or_insert(tex);
     }
     index
 }

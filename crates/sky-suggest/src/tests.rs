@@ -1,3 +1,4 @@
+use std::collections::HashSet;
 use super::engine::allowed;
 use super::index::slot_index;
 use super::*;
@@ -11,7 +12,8 @@ fn fixture() -> Option<&'static (AssetCatalog, StyleIndex)> {
         let root = sky_data::testing::sky_root("suggest fixture")?;
         let mut catalog = AssetCatalog::load(&root).expect("catalog");
         let t = Instant::now();
-        resolve_closet_swatches(&mut catalog, &mut HashMap::new(), 5000);
+        let s = closet_swatches(&catalog);
+        apply_swatches(&mut catalog, &s);
         eprintln!("closet swatches resolved in {:?}", t.elapsed());
         let ix = StyleIndex::new(&catalog);
         Some((catalog, ix))

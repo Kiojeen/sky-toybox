@@ -110,7 +110,8 @@ fn fs_main(in: VertexOut, @builtin(front_facing) front_facing: bool) -> @locatio
     let kind = mat.flags.z;
     if (kind > 0.5 && kind < 1.5) {
         // Soft studio pedestal disc with radial contact shadow under Sky Kid
-        let r = length(in.world_pos.xz);
+        // Measured from the stand, which moves and grows with the group on it.
+        let r = length(in.world_pos.xz - mat.model[3].xz) / max(length(mat.model[0].xyz), 1e-3);
         let disc = smoothstep(7.2, 6.7, r);
         let shadow = exp(-r * r * 0.24) * 0.45;
         let base_col = mix(frame.ground_color.rgb, frame.sky_horizon.rgb * 0.65, 0.25);
@@ -402,16 +403,18 @@ fn fs_main(in: VertexOut, @builtin(front_facing) front_facing: bool) -> @locatio
         let rim_band = step(0.3, rim_l * edge) * rim_on;
         lit = vivid * (mix(vec3<f32>(0.32, 0.34, 0.5), frame.sun_color.rgb * 1.05, band) + ambient_base * 0.25)
             + rim_col * rim_band * 0.7 + vivid * emissive * 0.6;
-    } else if (style == 19 || style == 22) {
-        // Oil Paint / Van Gogh: rich warm light against cool coloured shadow (the post pass
-        // lays the paint on).
+    } else if (style == 19) {
+        // Oil Paint: rich warm light against cool coloured shadow (the post pass lays the paint on).
         let wrap = clamp((ndotl_raw + 0.4) / 1.4, 0.0, 1.0);
-        let sat_rgb = clamp(mix(vec3<f32>(luma_base), base_rgb, select(1.15, 1.4, style == 22)), vec3<f32>(0.0), vec3<f32>(1.3));
-        let cool = select(vec3<f32>(0.3, 0.34, 0.5), vec3<f32>(0.2, 0.3, 0.75), style == 22);
-        let warm = select(vec3<f32>(1.1, 0.98, 0.84), vec3<f32>(1.25, 1.05, 0.6), style == 22);
+        let sat_rgb = clamp(mix(vec3<f32>(luma_base), base_rgb, 1.15), vec3<f32>(0.0), vec3<f32>(1.3));
         let spec_o = pow(ndoth, mix(48.0, 10.0, roughness)) * 0.25 * wrap;
-        lit = (sat_rgb * (mix(cool, warm, wrap) * frame.sun_color.rgb * 0.95 + ambient_base * 0.3) + vec3<f32>(spec_o))
-            * mix(0.7, 1.0, ao_factor) + rim_col * rim_soft * 0.7 + sat_rgb * emissive;
+        lit = (sat_rgb * (mix(vec3<f32>(0.3, 0.34, 0.5), vec3<f32>(1.1, 0.98, 0.84), wrap) * frame.sun_color.rgb * 0.95
+            + ambient_base * 0.3) + vec3<f32>(spec_o)) * mix(0.7, 1.0, ao_factor) + rim_col * rim_soft * 0.7 + sat_rgb * emissive;
+    } else if (style == 22 && is_avatar) {
+        // Van Gogh: the ground coat seen between the strokes (strokes_kid.wgsl), a shade deeper.
+        let wrap = clamp((ndotl_raw + 0.6) * 0.625, 0.0, 1.0);
+        lit = base_rgb * (frame.sun_color.rgb * wrap * 0.95 + ambient_base * 0.6) * mix(0.65, 0.95, ao_factor)
+            + base_rgb * emissive;
     } else if (style == 21) {
         // Retro CRT: the game's shading, a little hotter (the post pass makes the tube).
         lit = clamp(mix(vec3<f32>(dot(sky_lit, lum_w)), sky_lit, 1.25), vec3<f32>(0.0), vec3<f32>(4.0)) * 1.08;

@@ -1440,3 +1440,79 @@ fn builtin_set_pieces_keep_clear_of_the_kids() {
     let statue = &state.map_parts[1];
     assert_ne!(statue.world_model, map_placement_model(&statue.mesh, &preset.meshes[1]));
 }
+
+/// The finishing pass: a dissolve lands between its two pictures, a dip covers them, the lens
+/// blurs what is out of focus and leaves the kid sharp, a neutral finish changes nothing.
+#[test]
+fn finish_pass_mixes_dips_and_blurs() {
+    let Some(gpu) = crate::headless::gpu() else { return };
+    let Some(root) = sky_data::testing::sky_root("finish_pass") else { return };
+    let catalog = AssetCatalog::load(&root).unwrap();
+    let mut state = studio_state(&gpu, &catalog);
+    let preset = crate::stage::maps::builtin_map_presets().remove(0);
+    let camera = OrbitCamera::default();
+    let pose = CustomPoseState::default();
+    let shot = |state: &mut AvatarRenderState, style: RenderStyle, finishes: &[Finish]| {
+        let kid = AvatarRenderInput {
+            visible: true,
+            rest: AvatarPose::RelaxedIdle,
+            clip: None,
+            fade: None,
+            avatar_xf: AvatarSceneTransform::default(),
+            custom_pose: &pose,
+            size: AvatarSize::default(),
+            wind: None,
+        };
+        let mut frame = SceneFrame {
+            camera: &camera,
+            lighting: LightingPreset::StudioNeutral,
+            style,
+            atmosphere: &preset.atmosphere,
+            kids: &[kid],
+            active: 0,
+            pedestal: true,
+            time: 0.0,
+            transparent: false,
+            finish: Finish::default(),
+        };
+        state
+            .capture_with(&gpu, CaptureRequest { width: 320, height: 320, supersample: 1, background: None }, |s| {
+                for f in finishes {
+                    frame.finish = *f;
+                    s.render_scene(&gpu.device, &gpu.queue, None, &frame);
+                }
+            })
+            .unwrap()
+    };
+    let plain = shot(&mut state, RenderStyle::SkyOriginal, &[Finish::default()]);
+    let mean = |i: &CapturedImage| i.rgba.iter().map(|b| *b as f64).sum::<f64>() / i.rgba.len() as f64;
+    let diff = |a: &CapturedImage, b: &CapturedImage| {
+        a.rgba.iter().zip(&b.rgba).map(|(x, y)| (*x as f64 - *y as f64).abs()).sum::<f64>() / a.rgba.len() as f64
+    };
+    // Kept, then nothing of the new picture laid over it: the kept one, unchanged.
+    let kept = shot(
+        &mut state,
+        RenderStyle::SkyOriginal,
+        &[Finish { keep: true, ..Finish::default() }, Finish { over: Some(0.0), exposure: 1.5, ..Finish::default() }],
+    );
+    assert!(diff(&plain, &kept) < 0.5, "kept picture changed by {}", diff(&plain, &kept));
+    let white = shot(&mut state, RenderStyle::SkyOriginal, &[Finish { dip: Some((1.0, 1.0)), ..Finish::default() }]);
+    assert!(white.rgba.iter().all(|b| *b >= 254));
+    let half = shot(&mut state, RenderStyle::SkyOriginal, &[Finish { dip: Some((0.0, 0.5)), ..Finish::default() }]);
+    assert!(mean(&half) < mean(&plain) && mean(&half) > 60.0);
+    // Focus far behind the kid blurs the kid; focus on the kid does not.
+    let lens = |focus| Finish { lens: Some(Lens { f_stop: 1.4, focus }), ..Finish::default() };
+    let sharp = diff(&plain, &shot(&mut state, RenderStyle::SkyOriginal, &[lens(camera.distance)]));
+    let soft = diff(&plain, &shot(&mut state, RenderStyle::SkyOriginal, &[lens(4000.0)]));
+    assert!(soft > sharp * 3.0, "in focus {sharp}, out of focus {soft}");
+    if let Some(dir) = std::env::var_os("SKY_SHOT_DIR").map(std::path::PathBuf::from) {
+        for (name, style, f) in [
+            ("plain", RenderStyle::SkyOriginal, Finish::default()),
+            ("soft", RenderStyle::SkyOriginal, lens(4000.0)),
+            ("graded", RenderStyle::SkyOriginal, Finish { contrast: 0.5, warmth: 0.5, vignette: 0.8, grain: 0.6, ..Finish::default() }),
+            ("strokes", RenderStyle::VanGogh, Finish::default()),
+        ] {
+            shot(&mut state, style, &[f]).save_png(&dir.join(format!("{name}.png"))).unwrap();
+        }
+    }
+}

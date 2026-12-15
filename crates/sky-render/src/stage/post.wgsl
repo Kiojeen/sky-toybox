@@ -853,36 +853,9 @@ fn fs_post(in: VsOut) -> @location(0) vec4<f32> {
             out_a = max(s.a, a);
         }
     } else if (style == 22) {
-        // Van Gogh: thick strokes swirling along a flow field, ultramarine and chrome yellow.
-        let sm = flow_smear(pf, ps, 1, select(1.5, 3.0, bg) * ps, select(2.4, 3.2, bg));
-        var c = sm.rgb / max(sm.a, 1e-4);
-        let streak = (g_streak - 0.5) * 2.0;
-        var l = luma(c);
-        if (bg) {
-            // Swirling sky: the sky's brightness re-painted in ultramarine, cobalt, pale blue and
-            // yellow-white eddies, all in strokes.
-            let swirl = vnoise(fs / 160.0) * 0.6 + vnoise(fs / 70.0 + vec2<f32>(4.0, 2.0)) * 0.4;
-            let t = clamp(l * 0.9 + (swirl - 0.5) * 0.7 + streak * 0.12, 0.0, 1.0);
-            let deep = vec3<f32>(0.06, 0.12, 0.42);
-            let cobalt = vec3<f32>(0.16, 0.36, 0.78);
-            let pale = vec3<f32>(0.55, 0.74, 0.92);
-            let gold = vec3<f32>(0.98, 0.88, 0.45);
-            c = mix(mix(deep, cobalt, smoothstep(0.0, 0.4, t)), mix(pale, gold, smoothstep(0.75, 0.95, t)), smoothstep(0.35, 0.75, t));
-            if (lvl) {
-                c = mix(c, sm.rgb / max(sm.a, 1e-4), 0.35);
-            }
-        } else {
-            // Palette pull: darks to ultramarine, lights to chrome yellow.
-            c = mix(c, c * vec3<f32>(0.6, 0.75, 1.6) + vec3<f32>(0.0, 0.02, 0.08), (1.0 - smoothstep(0.15, 0.5, l)) * 0.7);
-            c = mix(c, c * vec3<f32>(1.25, 1.1, 0.55), smoothstep(0.5, 0.85, l) * 0.6);
-            c = saturate_by(c, 1.4);
-        }
-        c = c * (1.0 + streak * 0.3);
-        if (!bg) {
-            let ink = contour(p, max(1, i32(round(2.0 * ps))), 0.25, 0.4, 0.5);
-            c = mix(c, vec3<f32>(0.05, 0.08, 0.3), ink * 0.85);
-        }
-        rgb = c;
+        // Van Gogh: the strokes are real (strokes.wgsl); this only adds the canvas they sit on.
+        let weave = sin(fp.x / ps * 1.9) * sin(fp.y / ps * 1.9);
+        rgb = saturate_by(rgb, 1.1) * (1.0 + weave * 0.018);
     } else if (style == 23) {
         // Soft Studio: the sky becomes a seamless photo-studio sweep lit from the front, with a
         // touch of the sky's own hue; everything gets a gentle vignette.

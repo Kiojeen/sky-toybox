@@ -166,6 +166,7 @@ fn nothing_goes_nan_or_past_its_limit_even_in_a_violent_storm() {
     s.gustiness = 1.0;
     let frame = WindFrame {
         avatar_velocity: Vec3::new(40.0, -10.0, -90.0),
+        kid: 0,
         avatar_yaw_rate: 12.0,
         ..WindFrame::still(s.params())
     };

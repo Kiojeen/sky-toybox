@@ -252,6 +252,49 @@ pub fn decode_rgba_raw(img: &KtxImage) -> Result<Vec<u8>> {
     Ok(out)
 }
 
+/// Decodes the part of mip 0 at `x`, `y` of size `w` x `h` as [`decode_rgba_raw`] would,
+/// touching only the blocks under it. Parts outside the image are transparent.
+pub fn decode_region(img: &KtxImage, x: u32, y: u32, w: u32, h: u32) -> Result<Vec<u8>> {
+    let src = img.levels.first().context("KTX has no image data")?;
+    if w > img.width || h > img.height {
+        bail!("region {w}x{h} is larger than the image");
+    }
+    let (x, y) = (x.min(img.width - w), y.min(img.height - h));
+    let mut out = vec![0u8; w as usize * h as usize * 4];
+    let Some((block, fmt)) = img.codec.block_bytes().zip(img.codec.bcn()) else {
+        let step = if img.codec == Codec::R8 { 1 } else { 4 };
+        for row in 0..h {
+            for col in 0..w {
+                let s = ((y + row) as usize * img.width as usize + (x + col) as usize) * step;
+                let o = (row * w + col) as usize * 4;
+                match src.get(s..s + step) {
+                    Some([r]) => out[o..o + 4].copy_from_slice(&[*r, 0, 0, 255]),
+                    Some(px) => out[o..o + 4].copy_from_slice(px),
+                    None => {}
+                }
+            }
+        }
+        return Ok(out);
+    };
+    let (bx0, by0) = (x / 4, y / 4);
+    let (bx1, by1) = ((x + w).div_ceil(4), (y + h).div_ceil(4));
+    let (bw, bh) = ((bx1 - bx0) as usize, (by1 - by0) as usize);
+    let stride = img.width.div_ceil(4) as usize * block as usize;
+    let mut blocks = Vec::with_capacity(bw * bh * block as usize);
+    for by in by0 as usize..by1 as usize {
+        let s = by * stride + bx0 as usize * block as usize;
+        blocks.extend_from_slice(src.get(s..s + bw * block as usize).context("KTX mip 0 data too short")?);
+    }
+    let mut px = vec![0u8; bw * bh * 64];
+    bcn_decode::decode_rgba8(fmt, &blocks, bw * 4, bh * 4, &mut px).map_err(|e| anyhow::anyhow!("BC decode failed: {e:?}"))?;
+    for row in 0..h as usize {
+        let s = ((row + (y - by0 * 4) as usize) * bw * 4 + (x - bx0 * 4) as usize) * 4;
+        let o = row * w as usize * 4;
+        out[o..o + w as usize * 4].copy_from_slice(&px[s..s + w as usize * 4]);
+    }
+    Ok(out)
+}
+
 /// Decodes mip 0 to RGBA8 for display: single-channel data is spread to grey
 /// with matching alpha, everything else as [`decode_rgba_raw`].
 pub fn decode_rgba(img: &KtxImage) -> Result<Vec<u8>> {
@@ -446,6 +489,25 @@ mod tests {
         assert_eq!(levels.len(), 4);
         assert_eq!(levels.last().unwrap().len(), 4);
         assert_eq!(levels[1][0], 255);
+    }
+
+    #[test]
+    fn a_region_matches_the_whole_decode() {
+        // BC4 blocks with varied content: 32x16 px.
+        let (w, h) = (32u32, 16u32);
+        let data: Vec<u8> = (0..(w / 4 * h / 4) * 8).map(|i| (i * 37 % 251) as u8).collect();
+        let img = parse(&ktx(0x8DBB, w, h, &[data])).unwrap();
+        let whole = decode_rgba_raw(&img).unwrap();
+        let (x, y, rw, rh) = (5, 3, 14, 9);
+        let part = decode_region(&img, x, y, rw, rh).unwrap();
+        for r in 0..rh {
+            for c in 0..rw {
+                let a = ((y + r) * w + x + c) as usize * 4;
+                let b = (r * rw + c) as usize * 4;
+                assert_eq!(whole[a..a + 4], part[b..b + 4], "{c},{r}");
+            }
+        }
+        assert!(decode_region(&img, 0, 0, 64, 4).is_err());
     }
 
     #[test]

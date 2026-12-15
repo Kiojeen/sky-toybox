@@ -26,6 +26,12 @@ impl AvatarRenderState {
         catalog: &AssetCatalog,
         configs: &[AvatarSyncInput<'_>],
     ) {
+        if self.brush_images.is_empty() {
+            self.brush_images = ["BrushstrokeMask", "BrushstrokeSh"]
+                .iter()
+                .filter_map(|n| Some((n.to_string(), catalog.resolve_image_path(n)?.clone())))
+                .collect();
+        }
         let target_len = configs.len().max(1);
         while self.avatars.len() < target_len {
             self.avatars.push(AvatarSlotGpu::default());
@@ -433,6 +439,7 @@ impl AvatarRenderState {
                 posed_world: Vec::new(),
                 last_skin: Vec::new(),
                 sorted_eye: None,
+                strokes: None,
                 depth_bias,
                 diffuse_tex_name,
                 tint_color,
@@ -810,6 +817,23 @@ impl AvatarRenderState {
         self.generated_rgba.insert(name.to_string(), rgba);
     }
 
+    /// Draws `picture` wherever the game's texture `name` is used; `None` goes back to the
+    /// game's. Pixels are in the order and colour space the texture decodes to.
+    pub fn repaint(&mut self, name: &str, picture: Option<Arc<(u32, u32, Vec<u8>)>>) {
+        match picture {
+            Some(p) => self.repaints.insert(name.to_owned(), p),
+            None => self.repaints.remove(name),
+        };
+        self.tex_cache.remove(name);
+        self.tex_cache.remove(&format!("lin:{name}"));
+        // Parts hold on to their textures: build those again.
+        for a in &mut self.avatars {
+            a.last_outfit_sig.clear();
+        }
+        self.map_parts.retain(|p| p.gpu.is_none() || p.diffuse_tex_name != name);
+        self.last_map_sig = Default::default();
+    }
+
     /// Whether `insert_generated_mesh` / `insert_generated_texture` already hold `name`.
     pub fn has_generated(&self, name: &str) -> bool {
         self.generated_rgba.contains_key(name) || matches!(self.mesh_cache.get(name), Some(Some(_)))
@@ -872,6 +896,10 @@ impl AvatarRenderState {
         let loaded = match catalog.resolve_image_path(name) {
             Some(path) => match load_ktx_file(path) {
                 Ok(mut img) => {
+                    if let Some(p) = self.repaints.get(name) {
+                        (img.width, img.height) = (p.0, p.1);
+                        img.rgba.clone_from(&p.2);
+                    }
                     if force_linear {
                         img.srgb = false;
                     }

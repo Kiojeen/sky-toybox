@@ -213,7 +213,7 @@ impl CustomPoseBase {
 }
 
 /// Interactive per-bone pose customization layered cleanly on top of any animation or bind pose.
-#[derive(Clone, Debug, Serialize, Deserialize)]
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct CustomPoseState {
     pub enabled: bool,
     pub base_mode: CustomPoseBase,

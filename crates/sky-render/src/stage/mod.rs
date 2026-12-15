@@ -5,13 +5,16 @@
 
 mod capture;
 mod export;
+mod finish;
 mod fit;
 mod floor;
 mod frame;
 mod level_layer;
 pub mod maps;
 mod pipelines;
+mod pose;
 mod preview;
+mod strokes;
 mod sync;
 #[cfg(test)]
 mod tests;
@@ -26,7 +29,7 @@ use egui_wgpu::wgpu;
 use glam::{EulerRot, Mat3, Mat4, Quat, Vec2, Vec3};
 use sky_data::game::ktx::{DecodedImage, load_ktx_file};
 use sky_data::game::mesh::{Bone, SkyMesh, load_mesh_file};
-use sky_data::kid::anim::{AnimCategory, AnimEntryMeta, AnimLibrary, embedded_frame_skin};
+use sky_data::kid::anim::{AnimCategory, AnimLibrary, ClipSample, embedded_frame_skin};
 use sky_data::kid::catalog::{
     AssetCatalog, ClipDriverParams, ClipPlaneDef, ClipReceiverParams, OutfitItem, OutfitSlot, ShaderAlphaMode,
     classify_shader_alpha, hsv_deg_pct_to_rgb,
@@ -35,6 +38,7 @@ use sky_data::kid::pose::{
     AvatarPose, AvatarSize, CustomPoseBase, CustomPoseState, apply_body_build, apply_breeze, apply_custom_bone_overrides,
     compute_pose_matrices, mesh_has_breeze_bones, skin_custom_vertices,
 };
+use sky_data::kid::wind::WindFrame;
 use sky_data::look::{BackgroundMode, LightRig, LightingPreset, MapAtmosphere, RenderStyle};
 use sky_data::scene::{AvatarSceneTransform, MapMeshPlacement, MapStagePreset, MapSurface};
 use sky_exchange::scene::{ExportBone, ExportMesh, ExportSceneData, ExportSkeleton};
@@ -47,7 +51,11 @@ use fit::*;
 use floor::*;
 use level_layer::{LevelFrame, LevelLayer, LevelTarget};
 use pipelines::*;
-pub use uniforms::{AvatarRenderInput, AvatarSyncInput};
+use pose::PoseCx;
+use strokes::{PartSurface, SetFrame, StrokeField, StrokePainter};
+pub use finish::{Finish, Lens};
+use finish::FinishTargets;
+pub use uniforms::{AvatarRenderInput, AvatarSyncInput, SceneFrame};
 use uniforms::*;
 
 pub struct AvatarRenderState {
@@ -65,6 +73,13 @@ pub struct AvatarRenderState {
     pipelines: ScenePipelines,
     /// Single-sample pipelines for supersampled captures, built on first use.
     pipelines_single: Option<ScenePipelines>,
+    /// Painters for the Van Gogh style by sample count, built on first use.
+    strokes: Vec<StrokePainter>,
+    /// The game's brush-mark textures, by name.
+    brush_images: HashMap<String, std::path::PathBuf>,
+    /// The finishing pass at the current frame size, while one is used.
+    finish: Option<FinishTargets>,
+    frame_bgl: wgpu::BindGroupLayout,
     particle_bgl: wgpu::BindGroupLayout,
     particle_bg: wgpu::BindGroup,
     particle_atlas_loaded: bool,
@@ -110,12 +125,37 @@ pub struct AvatarRenderState {
     /// Skeleton whose joints fill `posed_joints`; a different one clears the map first.
     posed_joints_src: Option<Arc<SkyMesh>>,
     last_map_sig: (String, Vec<MapMeshPlacement>),
+    /// Pictures drawn instead of the game's textures, by texture name.
+    repaints: HashMap<String, Arc<(u32, u32, Vec<u8>)>>,
     preview_pipeline: wgpu::RenderPipeline,
     preview_color_tex: wgpu::Texture,
     preview_color_view: wgpu::TextureView,
     preview_depth_view: wgpu::TextureView,
     preview_frame_buf: wgpu::Buffer,
     preview_frame_bg: wgpu::BindGroup,
+}
+
+/// The GPU side of a scene that is not on the stage. See [`AvatarRenderState::swap_scene`].
+pub struct SceneGpu {
+    avatars: Vec<AvatarSlotGpu>,
+    map_parts: Vec<GpuMapPart>,
+    last_map_sig: (String, Vec<MapMeshPlacement>),
+    pub level: LevelLayer,
+    posed_joints: HashMap<String, Vec3>,
+    posed_joints_src: Option<Arc<SkyMesh>>,
+}
+
+impl SceneGpu {
+    pub fn new(device: &wgpu::Device) -> Self {
+        Self {
+            avatars: vec![AvatarSlotGpu::default()],
+            map_parts: Vec::new(),
+            last_map_sig: Default::default(),
+            level: LevelLayer::new(device),
+            posed_joints: HashMap::new(),
+            posed_joints_src: None,
+        }
+    }
 }
 
 impl AvatarRenderState {
@@ -146,9 +186,10 @@ impl AvatarRenderState {
             }],
         });
 
+        // The stroke painter reads a part's colours per stroke, in its vertex stage.
         let texture_entry = |binding: u32| wgpu::BindGroupLayoutEntry {
             binding,
-            visibility: wgpu::ShaderStages::FRAGMENT,
+            visibility: wgpu::ShaderStages::VERTEX_FRAGMENT,
             ty: wgpu::BindingType::Texture {
                 sample_type: wgpu::TextureSampleType::Float { filterable: true },
                 view_dimension: wgpu::TextureViewDimension::D2,
@@ -174,7 +215,7 @@ impl AvatarRenderState {
                 texture_entry(3),
                 wgpu::BindGroupLayoutEntry {
                     binding: 4,
-                    visibility: wgpu::ShaderStages::FRAGMENT,
+                    visibility: wgpu::ShaderStages::VERTEX_FRAGMENT,
                     ty: wgpu::BindingType::Sampler(wgpu::SamplerBindingType::Filtering),
                     count: None,
                 },
@@ -366,6 +407,10 @@ impl AvatarRenderState {
             sources,
             pipelines,
             pipelines_single: None,
+            strokes: Vec::new(),
+            brush_images: HashMap::new(),
+            finish: None,
+            frame_bgl,
             particle_bgl,
             particle_bg,
             particle_atlas_loaded: false,
@@ -399,6 +444,7 @@ impl AvatarRenderState {
             posed_joints: HashMap::new(),
             posed_joints_src: None,
             last_map_sig: (String::new(), Vec::new()),
+            repaints: HashMap::new(),
             preview_pipeline,
             preview_color_tex,
             preview_color_view,
@@ -406,6 +452,17 @@ impl AvatarRenderState {
             preview_frame_buf,
             preview_frame_bg,
         }
+    }
+
+    /// Trades the scene on the stage (kids, props, level) for another. Films that cut between
+    /// scenes keep one of these for each, so a cut uploads nothing.
+    pub fn swap_scene(&mut self, other: &mut SceneGpu) {
+        std::mem::swap(&mut self.avatars, &mut other.avatars);
+        std::mem::swap(&mut self.map_parts, &mut other.map_parts);
+        std::mem::swap(&mut self.last_map_sig, &mut other.last_map_sig);
+        std::mem::swap(&mut self.level, &mut other.level);
+        std::mem::swap(&mut self.posed_joints, &mut other.posed_joints);
+        std::mem::swap(&mut self.posed_joints_src, &mut other.posed_joints_src);
     }
 
     /// Resize the viewport targets (clamped to 64..=the GPU's texture limit).

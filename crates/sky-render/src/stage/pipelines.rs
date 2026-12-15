@@ -29,6 +29,7 @@ pub(super) struct RenderTargets {
     pub(super) size: [u32; 2],
     pub(super) samples: u32,
     pub(super) msaa_view: Option<wgpu::TextureView>,
+    pub(super) scene: wgpu::Texture,
     pub(super) scene_view: wgpu::TextureView,
     pub(super) depth_view: wgpu::TextureView,
     pub(super) output: wgpu::Texture,
@@ -358,7 +359,7 @@ pub(super) fn create_targets(
         "avatar_scene",
         1,
         SCENE_FORMAT,
-        wgpu::TextureUsages::RENDER_ATTACHMENT | wgpu::TextureUsages::TEXTURE_BINDING,
+        wgpu::TextureUsages::RENDER_ATTACHMENT | wgpu::TextureUsages::TEXTURE_BINDING | wgpu::TextureUsages::COPY_SRC,
     );
     let output = tex(
         "avatar_output",
@@ -402,6 +403,7 @@ pub(super) fn create_targets(
         size,
         samples,
         msaa_view,
+        scene,
         scene_view,
         depth_view,
         output_view: output.create_view(&Default::default()),

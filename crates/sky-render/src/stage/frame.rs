@@ -1,7 +1,9 @@
-//! Drawing one frame: pose, skin, sort, draw, post.
+//! Drawing one frame: pose, draw, style, finish.
 use super::*;
+use sky_data::kid::wind;
 
 impl AvatarRenderState {
+    /// One kid, for tools and tests. Seconds count at the clip's stored pace times `anim_speed`.
     #[allow(clippy::too_many_arguments)]
     pub fn render(
         &mut self,
@@ -9,71 +11,39 @@ impl AvatarRenderState {
         queue: &wgpu::Queue,
         camera: &OrbitCamera,
         lighting: LightingPreset,
-        render_style: RenderStyle,
-        map_atmo: &MapAtmosphere,
-        fallback_pose: AvatarPose,
+        style: RenderStyle,
+        atmosphere: &MapAtmosphere,
+        rest: AvatarPose,
         anim_lib: Option<&mut AnimLibrary>,
-        anim_entry: Option<&AnimEntryMeta>,
-        anim_elapsed_sec: f32,
-        anim_paused: bool,
-        anim_norm_t: f32,
-        anim_loop: bool,
+        anim_entry: Option<&sky_data::kid::anim::AnimEntryMeta>,
+        secs: f32,
+        paused: bool,
+        at: f32,
+        looping: bool,
         anim_speed: f32,
-        show_pedestal: bool,
-        time_sec: f32,
+        pedestal: bool,
+        time: f32,
         avatar_xf: AvatarSceneTransform,
         custom_pose: &CustomPoseState,
         size: AvatarSize,
         breeze: f32,
         breeze_speed: f32,
-        transparent_bg: bool,
+        transparent: bool,
     ) {
-        let single = [AvatarRenderInput {
-            fallback_pose,
-            anim_entry,
-            anim_elapsed_sec,
-            anim_paused,
-            anim_norm_t,
-            anim_loop,
-            anim_speed,
-            avatar_xf,
-            custom_pose,
-            size,
-            breeze,
-            breeze_speed,
-        }];
-        self.render_scene(
-            device,
-            queue,
-            camera,
-            lighting,
-            render_style,
-            map_atmo,
-            anim_lib,
-            &single,
-            0,
-            show_pedestal,
-            time_sec,
-            transparent_bg,
-        );
+        let clip = anim_entry.map(|entry| ClipSample { entry, secs: secs * anim_speed, looping, held: paused.then_some(at) });
+        let wind = (breeze > 1e-3).then(|| {
+            wind::current_frame().unwrap_or_else(|| wind::WindFrame::still(wind::WindParams::from_strength(breeze, breeze_speed)))
+        });
+        let kid = AvatarRenderInput { visible: true, rest, clip, fade: None, avatar_xf, custom_pose, size, wind };
+        let frame =
+            SceneFrame { camera, lighting, style, atmosphere, kids: &[kid], active: 0, pedestal, time, transparent, finish: Finish::default() };
+        self.render_scene(device, queue, anim_lib, &frame);
     }
 
-    #[allow(clippy::too_many_arguments)]
-    pub fn render_scene(
-        &mut self,
-        device: &wgpu::Device,
-        queue: &wgpu::Queue,
-        camera: &OrbitCamera,
-        lighting: LightingPreset,
-        render_style: RenderStyle,
-        map_atmo: &MapAtmosphere,
-        anim_lib: Option<&mut AnimLibrary>,
-        avatar_inputs: &[AvatarRenderInput<'_>],
-        active_avatar_idx: usize,
-        show_pedestal: bool,
-        time_sec: f32,
-        transparent_bg: bool,
-    ) {
+    /// Draws a frame into the viewport, or into the capture that is open.
+    pub fn render_scene(&mut self, device: &wgpu::Device, queue: &wgpu::Queue, mut anim_lib: Option<&mut AnimLibrary>, scene: &SceneFrame) {
+        let SceneFrame { camera, lighting, style: render_style, atmosphere: map_atmo, kids, active, pedestal, time: time_sec, transparent: transparent_bg, finish } =
+            *scene;
         let aspect = self.viewport_size[0] as f32 / self.viewport_size[1].max(1) as f32;
         let vp = camera.view_proj(aspect);
         let eye = camera.eye();
@@ -127,9 +97,9 @@ impl AvatarRenderState {
             bg_bottom: [bg_bottom[0], bg_bottom[1], bg_bottom[2], self.screen_window[1]],
         };
 
-        let ped_xf = avatar_inputs
-            .get(active_avatar_idx)
-            .or_else(|| avatar_inputs.first())
+        let ped_xf = kids
+            .get(active)
+            .or_else(|| kids.first())
             .map(|a| a.avatar_xf)
             .unwrap_or_default();
         let ped_scale = ped_xf.scale.clamp(0.1, 4.0);
@@ -154,10 +124,8 @@ impl AvatarRenderState {
         };
         queue.write_buffer(&self.pedestal_mat_buf, 0, bytemuck::bytes_of(&ped_mat));
 
-        let mut anim_lib = anim_lib;
-
         let (cam_right, cam_up, _) = camera.basis();
-        let eye_pos = camera.eye();
+        let pose_cx = PoseCx { queue, time: time_sec, eye, right: cam_right, up: cam_up };
         let mut alpha_pv = Vec::<ParticleVertexGpu>::new();
         let mut alpha_pi = Vec::<u32>::new();
         let mut add_pv = Vec::<ParticleVertexGpu>::new();
@@ -165,407 +133,41 @@ impl AvatarRenderState {
         let mut pt_pos = [0.0f32; 4];
         let mut pt_col = [0.0f32; 4];
 
-        for (slot_idx, av_in) in avatar_inputs.iter().enumerate() {
-            let Some(av_slot) = self.avatars.get_mut(slot_idx) else {
+        for (i, (slot, kid)) in self.avatars.iter_mut().zip(kids).enumerate() {
+            slot.visible = kid.visible;
+            if !kid.visible {
                 continue;
-            };
-            let avatar_scale = av_in.avatar_xf.scale.clamp(0.1, 4.0);
-            let tilt_pivot = Vec3::new(0.0, 7.2, 0.0);
-            let tilt = Quat::from_euler(
-                EulerRot::YXZ,
-                av_in.avatar_xf.yaw_deg.to_radians(),
-                av_in.avatar_xf.pitch_deg.to_radians(),
-                av_in.avatar_xf.roll_deg.to_radians(),
-            );
-            let avatar_world = Mat4::from_translation(Vec3::from(av_in.avatar_xf.offset))
-                * Mat4::from_translation(tilt_pivot)
-                * Mat4::from_quat(tilt)
-                * Mat4::from_translation(-tilt_pivot)
-                * Mat4::from_scale(Vec3::splat(avatar_scale));
-            let custom_pose = av_in.custom_pose;
-            let fallback_pose = av_in.fallback_pose;
-            let anim_entry = av_in.anim_entry;
-            let anim_elapsed_sec = av_in.anim_elapsed_sec;
-            let anim_paused = av_in.anim_paused;
-            let anim_norm_t = av_in.anim_norm_t;
-            let anim_loop = av_in.anim_loop;
-            let anim_speed = av_in.anim_speed;
-
-            let combine = av_slot.combine;
-            let size = av_in.size;
-            let breeze = av_in.breeze.clamp(0.0, 3.0);
-            let breeze_speed = av_in.breeze_speed.clamp(0.15, 3.0);
-            let avatar_world = avatar_world * Mat4::from_scale(Vec3::splat(size.uniform_scale()));
-            let mut cape_world: Option<Mat4> = None;
-            let mut chest_delta = Mat4::IDENTITY;
-            let mut cape_delta = Mat4::IDENTITY;
-            let mut has_wing = false;
-            let mut head_skin = Mat4::IDENTITY;
-            let mut ref_mesh: Option<Arc<SkyMesh>> = None;
-            let mut ref_posed_world: Vec<Mat4> = Vec::new();
-            let mut clip_local_frame = 0.0f32;
-
-            // An umbrella held open in hand: the kid's arms take the prop's hold stance while no
-            // clip, or only a standing or sitting stance, drives them. Other clips keep their arms
-            // and the umbrella follows the right hand.
-            let held_anim = if custom_pose.prop_in_hand {
-                av_slot.parts.iter().find_map(|p| p.held.as_ref()).map(|h| h.hold_anim.clone())
-            } else {
-                None
-            };
-            let holding = held_anim.is_some();
-            let hold_entry = held_anim
-                .flatten()
-                .filter(|_| anim_entry.is_none_or(|e| e.category == AnimCategory::Stance))
-                .and_then(|name| {
-                    let lib = anim_lib.as_deref()?;
-                    lib.all_entries.iter().find(|e| e.name == name).cloned()
-                });
-
-            // First pass: skin character-rigged parts (prop-only / zero-weight rigs attach rigidly to chest/cape/head).
-            for part in &mut av_slot.parts {
-            if part.slot == OutfitSlot::Wing {
-                has_wing = true;
             }
-            if is_character_rig(&part.mesh) && part.has_vertex_weights && !part.is_back_prop {
-                let (mut skin, mut posed_world) = if custom_pose.enabled {
-                    match custom_pose.base_mode {
-                        CustomPoseBase::TPose => {
-                            compute_pose_matrices(&part.mesh.bones, AvatarPose::TPose, time_sec)
-                        }
-                        CustomPoseBase::RelaxedStand => compute_pose_matrices(
-                            &part.mesh.bones,
-                            AvatarPose::RelaxedIdle,
-                            time_sec,
-                        ),
-                        CustomPoseBase::CurrentAnim => {
-                            if let (Some(lib), Some(entry)) =
-                                (anim_lib.as_deref_mut(), anim_entry)
-                            {
-                                if let Some((s, w, lf)) = lib.sample_pose_and_frame(
-                                    &part.mesh.bones,
-                                    entry,
-                                    anim_elapsed_sec,
-                                    anim_paused,
-                                    anim_norm_t,
-                                    anim_loop,
-                                    anim_speed,
-                                ) {
-                                    clip_local_frame = lf;
-                                    (s, w)
-                                } else {
-                                    compute_pose_matrices(&part.mesh.bones, fallback_pose, time_sec)
-                                }
-                            } else {
-                                compute_pose_matrices(&part.mesh.bones, fallback_pose, time_sec)
-                            }
-                        }
-                    }
-                } else if let (Some(lib), Some(entry)) = (anim_lib.as_deref_mut(), anim_entry) {
-                    if let Some((s, w, lf)) = lib.sample_pose_and_frame(
-                        &part.mesh.bones,
-                        entry,
-                        anim_elapsed_sec,
-                        anim_paused,
-                        anim_norm_t,
-                        anim_loop,
-                        anim_speed,
-                    ) {
-                        clip_local_frame = lf;
-                        (s, w)
-                    } else {
-                        compute_pose_matrices(&part.mesh.bones, fallback_pose, time_sec)
-                    }
-                } else {
-                    compute_pose_matrices(&part.mesh.bones, fallback_pose, time_sec)
-                };
-
-                if let (Some(entry), Some(lib)) = (hold_entry.as_ref(), anim_lib.as_deref_mut())
-                    && let Some((_, hold_world, _)) =
-                        lib.sample_pose_and_frame(&part.mesh.bones, entry, 0.0, true, 0.0, false, 1.0)
-                {
-                    skin = graft_hold_arms(&part.mesh.bones, &mut posed_world, &hold_world);
-                }
-                if custom_pose.enabled {
-                    skin = apply_custom_bone_overrides(
-                        &part.mesh.bones,
-                        &mut posed_world,
-                        custom_pose,
-                    );
-                }
-                if breeze > 1e-3 && mesh_has_breeze_bones(&part.mesh.bones) {
-                    // Skip body/mask/prop meshes with no cloth bones — that was the lag source.
-                    skin = apply_breeze(
-                        &part.mesh.bones,
-                        &mut posed_world,
-                        time_sec,
-                        breeze,
-                        breeze_speed,
-                    );
-                }
-                if size.build.abs() > 1e-4 {
-                    skin = apply_body_build(&part.mesh.bones, &mut posed_world, size.build);
-                }
-
-                if (part.slot == OutfitSlot::Body || chest_delta == Mat4::IDENTITY)
-                    && let Some(chest_i) = part
-                        .mesh
-                        .bones
-                        .iter()
-                        .position(|b| b.name == "M_chest" || b.name == "M_spine3")
-                        && let Some(&delta) = skin.get(chest_i) {
-                            chest_delta = delta;
-                        }
-                if (part.slot == OutfitSlot::Wing || (cape_delta == Mat4::IDENTITY && part.slot == OutfitSlot::Body))
-                    && let Some(ci) = part
-                        .mesh
-                        .bones
-                        .iter()
-                        .position(|b| b.name == "M_WingBRoot")
-                        .or_else(|| {
-                            part.mesh
-                                .bones
-                                .iter()
-                                .position(|b| b.name == "M_capBRoot")
-                        })
-                    {
-                        if let Some(&delta) = skin.get(ci) {
-                            cape_delta = delta;
-                        }
-                        if let Some(&w) = posed_world.get(ci) {
-                            cape_world = Some(w);
-                        }
-                    }
-                if part.slot == OutfitSlot::Body
-                    || (head_skin == Mat4::IDENTITY && part.mesh.bones.len() >= 50)
-                {
-                    if let Some(hi) = find_head_driver_idx(&part.mesh.bones)
-                        && let Some(&h_delta) = skin.get(hi) {
-                            head_skin = h_delta;
-                        }
-                    ref_mesh = Some(part.mesh.clone());
-                    ref_posed_world.clone_from(&posed_world);
-                }
-
-                part.posed_world = posed_world;
-                // A paused clip or a held custom pose gives the same matrices every frame:
-                // keep the vertices already on the GPU.
-                if skin != part.last_skin || part.posed_positions.is_empty() {
-                    let (pos, norm) = skin_custom_vertices(
-                        &part.mesh,
-                        &part.bind_positions,
-                        &part.bind_normals,
-                        &skin,
-                    );
-                    let verts = build_gpu_vertices(&part.mesh, &pos, &norm);
-                    queue.write_buffer(&part.vertex_buffer, 0, bytemuck::cast_slice(&verts));
-                    part.posed_positions = pos;
-                    part.posed_normals = norm;
-                    part.last_skin = skin;
-                    part.sorted_eye = None;
-                }
+            let posed = slot.pose(kid, anim_lib.as_deref_mut(), &pose_cx);
+            for ((pv, pi), (v, ix)) in [(&mut alpha_pv, &mut alpha_pi), (&mut add_pv, &mut add_pi)].into_iter().zip([posed.alpha, posed.add]) {
+                let base = pv.len() as u32;
+                pv.extend(v);
+                pi.extend(ix.into_iter().map(|i| i + base));
             }
-        }
-
-        av_slot.avatar_world = avatar_world;
-        if slot_idx == active_avatar_idx {
-            let same_rig = match (&self.posed_joints_src, &ref_mesh) {
+            if posed.light_color[3] > pt_col[3] {
+                (pt_pos, pt_col) = (posed.light_pos, posed.light_color);
+            }
+            if i != active {
+                continue;
+            }
+            let same_rig = match (&self.posed_joints_src, &slot.ref_mesh) {
                 (Some(a), Some(b)) => Arc::ptr_eq(a, b),
                 (None, None) => true,
                 _ => false,
             };
             if !same_rig {
                 self.posed_joints.clear();
-                self.posed_joints_src = ref_mesh.clone();
+                self.posed_joints_src = slot.ref_mesh.clone();
             }
-            if let Some(mesh) = ref_mesh.as_deref() {
-                for (b, &m) in mesh.bones.iter().zip(&ref_posed_world) {
-                    let p = (avatar_world * m).w_axis.truncate();
-                    match self.posed_joints.get_mut(&b.name) {
-                        Some(v) => *v = p,
-                        None => {
-                            self.posed_joints.insert(b.name.clone(), p);
-                        }
+            for (b, m) in slot.ref_mesh.iter().flat_map(|m| &m.bones).zip(&posed.joints) {
+                let p = m.w_axis.truncate();
+                match self.posed_joints.get_mut(&b.name) {
+                    Some(v) => *v = p,
+                    None => {
+                        self.posed_joints.insert(b.name.clone(), p);
                     }
                 }
             }
-        }
-        av_slot.ref_mesh = ref_mesh.clone();
-        let ref_bones: Option<&[Bone]> = ref_mesh.as_deref().map(|m| m.bones.as_slice());
-
-        let active_clip = av_slot
-            .parts
-            .iter()
-            .find_map(|p| {
-                p.clip_driver.as_ref().map(|drv| {
-                    let clip_u = compute_clip_uniforms(
-                        drv,
-                        ref_bones.unwrap_or(&p.mesh.bones),
-                        &ref_posed_world,
-                        head_piece_fit(p.slot, &combine),
-                    );
-                    (p.item_name.clone(), clip_u)
-                })
-            });
-
-        let wing_bind = av_slot.parts.iter().find(|p| p.slot == OutfitSlot::Wing).and_then(|p| {
-            p.mesh
-                .bones
-                .iter()
-                .find(|b| b.name == "M_WingBRoot")
-                .or_else(|| p.mesh.bones.iter().find(|b| b.name == "M_capBRoot"))
-                .and_then(Bone::bind_world)
-        });
-
-        let held_hand = if holding {
-            ref_bones.and_then(|bones| {
-                HELD_PROP_BONES
-                    .iter()
-                    .find_map(|name| bones.iter().position(|b| b.name == *name))
-                    .and_then(|i| ref_posed_world.get(i).copied())
-            })
-        } else {
-            None
-        };
-
-        // Update material matrices, per-hat hair clipping planes, and back-to-front triangle order for translucent capes
-        for part in &mut av_slot.parts {
-            let want_held = held_hand.is_some() && part.held.is_some();
-            if part.showing_held != want_held
-                && let Some(held) = part.held.as_ref()
-            {
-                let (pos, norm) = if want_held {
-                    (held.positions.clone(), held.normals.clone())
-                } else {
-                    (part.bind_positions.clone(), part.bind_normals.clone())
-                };
-                let verts = build_gpu_vertices(&part.mesh, &pos, &norm);
-                queue.write_buffer(&part.vertex_buffer, 0, bytemuck::cast_slice(&verts));
-                part.posed_positions = pos;
-                part.posed_normals = norm;
-                part.showing_held = want_held;
-                part.sorted_eye = None;
-            }
-            let is_rigged =
-                !part.is_back_prop && is_character_rig(&part.mesh) && part.has_vertex_weights;
-            let local_model = if !is_rigged {
-                match part.slot {
-                    OutfitSlot::Prop => {
-                        if let (true, Some(hand)) = (want_held, held_hand) {
-                            held_prop_world_matrix(hand, &combine)
-                        } else if part.is_back_prop {
-                            let bone = cape_world.unwrap_or_else(|| match wing_bind {
-                                Some(bind) if has_wing => cape_delta * bind,
-                                _ => cape_delta * default_cape_bone(),
-                            });
-                            if part.seat_in_bone_frame {
-                                folded_prop_world_matrix(bone, &combine)
-                            } else {
-                                prop_world_matrix(bone, &combine)
-                            }
-                        } else {
-                            part.model_matrix
-                        }
-                    }
-                    OutfitSlot::Neck => chest_delta * part.model_matrix,
-                    OutfitSlot::Hair
-                    | OutfitSlot::Hat
-                    | OutfitSlot::Mask
-                    | OutfitSlot::Face
-                    | OutfitSlot::Horn => head_skin * part.model_matrix,
-                    _ => part.model_matrix,
-                }
-            } else {
-                part.model_matrix
-            };
-            let model = avatar_world * local_model;
-            part.world_model = model;
-            let clip_u = match (&active_clip, &part.clip_receiver) {
-                (Some((driver_name, cu)), Some(recv))
-                    if recv.clip_accept_types.contains(&9)
-                        && !recv.clip_exclude.iter().any(|ex| ex == driver_name) =>
-                {
-                    *cu
-                }
-                _ => GpuClipUniforms::default(),
-            };
-            let mat_u = MaterialUniforms {
-                model: model.to_cols_array_2d(),
-                tint_color: part.tint_color,
-                primary_dye: part.primary_dye,
-                secondary_dye: part.secondary_dye,
-                flags: part.flags,
-                clip_origin_a: clip_u.origin_a,
-                clip_normal_a: clip_u.normal_a,
-                clip_origin_b: clip_u.origin_b,
-                clip_normal_b: clip_u.normal_b,
-                clip_origin_c: clip_u.origin_c,
-                clip_normal_c: clip_u.normal_c,
-                clip_params: [
-                    clip_u.params[0],
-                    clip_u.params[1],
-                    clip_u.params[2],
-                    part.depth_bias,
-                ],
-                fx_params: part.fx_params,
-            };
-            queue.write_buffer(&part.material_buffer, 0, bytemuck::bytes_of(&mat_u));
-
-            if let Some((cutout_buf, _)) = &part.cutout_material {
-                let mut cutout_u = mat_u;
-                cutout_u.tint_color[3] = 3.0;
-                queue.write_buffer(cutout_buf, 0, bytemuck::bytes_of(&cutout_u));
-            }
-            if part.alpha_mode == ShaderAlphaMode::Blended && !part.posed_positions.is_empty() {
-                let local_eye = if model == Mat4::IDENTITY {
-                    eye_pos
-                } else {
-                    model.inverse().transform_point3(eye_pos)
-                };
-                // Re-sort only when the cape moved or the eye did (by more than a hair).
-                let stale = part
-                    .sorted_eye
-                    .is_none_or(|e| e.distance_squared(local_eye) > 1e-6);
-                if stale {
-                    sort_blended_indices(
-                        &part.posed_positions,
-                        &part.mesh.indices,
-                        local_eye,
-                        &mut part.sorted_indices,
-                    );
-                    queue.write_buffer(
-                        &part.index_buffer,
-                        0,
-                        bytemuck::cast_slice(&part.sorted_indices),
-                    );
-                    part.sorted_eye = Some(local_eye);
-                }
-            }
-        }
-
-        // Update particles, outfit lights, cape wing stars, and frame point light
-        let ref_posed_world_xf: Vec<Mat4> =
-            ref_posed_world.iter().map(|&m| avatar_world * m).collect();
-        let (av_apv, av_api, av_xpv, av_xpi, av_pos, av_col) = av_slot.particle_sim.step_and_build(
-            time_sec,
-            cam_right,
-            cam_up,
-            ref_bones,
-            &ref_posed_world_xf,
-            anim_entry,
-            clip_local_frame,
-            &av_slot.outfit_fx,
-        );
-        let a_base = alpha_pv.len() as u32;
-        alpha_pv.extend(av_apv);
-        alpha_pi.extend(av_api.into_iter().map(|idx| idx + a_base));
-        let x_base = add_pv.len() as u32;
-        add_pv.extend(av_xpv);
-        add_pi.extend(av_xpi.into_iter().map(|idx| idx + x_base));
-        if av_col[3] > pt_col[3] {
-            pt_pos = av_pos;
-            pt_col = av_col;
-        }
         }
         frame.point_light_pos = pt_pos;
         frame.point_light_color = pt_col;
@@ -606,6 +208,17 @@ impl AvatarRenderState {
             }
         }
 
+        let painted = render_style.painted_in_strokes();
+        if painted {
+            self.prepare_strokes(device, queue);
+        }
+        let mut painter = painted
+            .then(|| self.strokes.iter().position(|p| p.samples() == self.targets.samples))
+            .flatten()
+            .map(|i| self.strokes.swap_remove(i));
+        if finish.is_needed() {
+            self.prepare_finish(device, queue, camera, finish, time_sec, px_scale);
+        }
         let pl = if self.targets.samples > 1 {
             &self.pipelines
         } else {
@@ -613,6 +226,11 @@ impl AvatarRenderState {
         };
         let t = &self.targets;
         let post = render_style.needs_post();
+        // Where the styled picture goes: the finishing pass takes it from its own texture.
+        let styled = match &self.finish {
+            Some(f) if finish.is_needed() => f.input(),
+            _ => &t.output_view,
+        };
         if post {
             let [w, h] = t.size;
             let pu = PostUniforms {
@@ -636,7 +254,7 @@ impl AvatarRenderState {
         let transparent = bg_mode == BackgroundMode::Transparent;
         // A loaded level fills the colour and depth targets first (see `level_layer`).
         let level_drawn = {
-            let scene_target = if post { &t.scene_view } else { &t.output_view };
+            let scene_target = if post { &t.scene_view } else { styled };
             self.level.render(
                 device,
                 queue,
@@ -665,54 +283,24 @@ impl AvatarRenderState {
             wgpu::Color::BLACK
         };
         // With a post pass the scene lands in `scene_view` and the pass writes `output`.
-        let scene_target = if post { &t.scene_view } else { &t.output_view };
+        let scene_target = if post { &t.scene_view } else { styled };
         let (color_view, resolve_target, color_store) = match &t.msaa_view {
             Some(msaa) => (msaa, Some(scene_target), wgpu::StoreOp::Discard),
             None => (scene_target, None, wgpu::StoreOp::Store),
         };
-        {
-            let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
-                label: Some("avatar_pass"),
-                color_attachments: &[Some(wgpu::RenderPassColorAttachment {
-                    view: color_view,
-                    depth_slice: None,
-                    resolve_target,
-                    ops: wgpu::Operations {
-                        load: if level_drawn { wgpu::LoadOp::Load } else { wgpu::LoadOp::Clear(clear_color) },
-                        store: color_store,
-                    },
-                })],
-                depth_stencil_attachment: Some(wgpu::RenderPassDepthStencilAttachment {
-                    view: &t.depth_view,
-                    depth_ops: Some(wgpu::Operations {
-                        load: if level_drawn { wgpu::LoadOp::Load } else { wgpu::LoadOp::Clear(1.0) },
-                        store: if post {
-                            wgpu::StoreOp::Store
-                        } else {
-                            wgpu::StoreOp::Discard
-                        },
-                    }),
-                    stencil_ops: None,
-                }),
-                timestamp_writes: None,
-                occlusion_query_set: None,
-                multiview_mask: None,
-            });
-
-            // 1. Backdrop. A transparent capture (or the legacy transparent screenshot) keeps
-            // the cleared alpha; the viewport shows a checkerboard instead. A level brings its
-            // own sky; the checkerboard still shows through a transparent one (the backdrop's
-            // depth test keeps it behind the level).
+        // Everything behind the kids, drawn first: the backdrop and the opaque set pieces.
+        let draw_backdrop = |pass: &mut wgpu::RenderPass<'_>| {
+            // A transparent capture (or the legacy transparent screenshot) keeps the cleared
+            // alpha; the viewport shows a checkerboard instead. A level brings its own sky; the
+            // checkerboard still shows through a transparent one (the backdrop's depth test
+            // keeps it behind the level).
             if !(transparent && (capturing || transparent_bg)) && (!level_drawn || transparent) {
                 pass.set_pipeline(&pl.bg);
                 pass.set_bind_group(0, &self.frame_bind_group, &[]);
                 pass.draw(0..3, 0..1);
             }
-
-            // 2. Opaque & alpha-tested real map meshes + outfit meshes (clean depth writes)
             pass.set_pipeline(&pl.opaque);
             pass.set_bind_group(0, &self.frame_bind_group, &[]);
-
             for mp in self
                 .map_parts
                 .iter()
@@ -726,8 +314,101 @@ impl AvatarRenderState {
                 pass.set_index_buffer(g.index_buffer.slice(..), wgpu::IndexFormat::Uint32);
                 pass.draw_indexed(0..g.index_count, 0, 0..1);
             }
+        };
+        let draw_pedestal = |pass: &mut wgpu::RenderPass<'_>| {
+            pass.set_bind_group(1, &self.pedestal_bg, &[]);
+            pass.set_vertex_buffer(0, self.pedestal_vb.slice(..));
+            pass.set_index_buffer(self.pedestal_ib.slice(..), wgpu::IndexFormat::Uint32);
+            pass.draw_indexed(0..self.pedestal_ic, 0, 0..1);
+        };
+        // A painted frame needs the finished set before the kids, to take its colours from.
+        let scene_first = painter.is_some();
+        if let Some(painter) = painter.as_mut() {
+            let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
+                label: Some("set_pass"),
+                color_attachments: &[Some(wgpu::RenderPassColorAttachment {
+                    view: color_view,
+                    depth_slice: None,
+                    resolve_target,
+                    ops: wgpu::Operations {
+                        load: if level_drawn { wgpu::LoadOp::Load } else { wgpu::LoadOp::Clear(clear_color) },
+                        store: wgpu::StoreOp::Store,
+                    },
+                })],
+                depth_stencil_attachment: Some(wgpu::RenderPassDepthStencilAttachment {
+                    view: &t.depth_view,
+                    depth_ops: Some(wgpu::Operations {
+                        load: if level_drawn { wgpu::LoadOp::Load } else { wgpu::LoadOp::Clear(1.0) },
+                        store: wgpu::StoreOp::Store,
+                    }),
+                    stencil_ops: None,
+                }),
+                timestamp_writes: None,
+                occlusion_query_set: None,
+                multiview_mask: None,
+            });
+            draw_backdrop(&mut pass);
+            if pedestal {
+                // Solid here, so the floor has a depth to paint on.
+                draw_pedestal(&mut pass);
+            }
+            drop(pass);
+            painter.paint_scene(
+                device,
+                queue,
+                &mut encoder,
+                &self.frame_bind_group,
+                &SetFrame {
+                    color: color_view,
+                    scene: &t.scene,
+                    depth: &t.depth_view,
+                    size: t.size,
+                    view_proj: vp,
+                    px_scale,
+                    // Solid, gradient and transparent backdrops stay clean.
+                    paint_sky: bg_mode == BackgroundMode::Environment || (level_drawn && !transparent),
+                },
+            );
+        }
+        {
+            let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
+                label: Some("avatar_pass"),
+                color_attachments: &[Some(wgpu::RenderPassColorAttachment {
+                    view: color_view,
+                    depth_slice: None,
+                    resolve_target,
+                    ops: wgpu::Operations {
+                        load: if level_drawn || scene_first { wgpu::LoadOp::Load } else { wgpu::LoadOp::Clear(clear_color) },
+                        store: color_store,
+                    },
+                })],
+                depth_stencil_attachment: Some(wgpu::RenderPassDepthStencilAttachment {
+                    view: &t.depth_view,
+                    depth_ops: Some(wgpu::Operations {
+                        load: if level_drawn || scene_first { wgpu::LoadOp::Load } else { wgpu::LoadOp::Clear(1.0) },
+                        store: if post || finish.is_needed() {
+                            wgpu::StoreOp::Store
+                        } else {
+                            wgpu::StoreOp::Discard
+                        },
+                    }),
+                    stencil_ops: None,
+                }),
+                timestamp_writes: None,
+                occlusion_query_set: None,
+                multiview_mask: None,
+            });
 
-            for av_slot in &self.avatars {
+            // 1. The set, unless it is already there under its paint.
+            if !scene_first {
+                draw_backdrop(&mut pass);
+            }
+
+            // 2. Opaque & alpha-tested outfit meshes (clean depth writes)
+            pass.set_pipeline(&pl.opaque);
+            pass.set_bind_group(0, &self.frame_bind_group, &[]);
+
+            for av_slot in self.avatars.iter().filter(|a| a.visible) {
                 let mut opaque: Vec<&GpuPart> = av_slot
                     .parts
                     .iter()
@@ -783,20 +464,26 @@ impl AvatarRenderState {
                 pass.draw_indexed(0..g.index_count, 0, 0..1);
             }
 
-            if show_pedestal {
-                pass.set_bind_group(1, &self.pedestal_bg, &[]);
-                pass.set_vertex_buffer(0, self.pedestal_vb.slice(..));
-                pass.set_index_buffer(self.pedestal_ib.slice(..), wgpu::IndexFormat::Uint32);
-                pass.draw_indexed(0..self.pedestal_ic, 0, 0..1);
+            if pedestal && !scene_first {
+                draw_pedestal(&mut pass);
             }
 
-            for av_slot in &self.avatars {
+            for av_slot in self.avatars.iter().filter(|a| a.visible) {
                 for part in &av_slot.parts {
                     if part.alpha_mode == ShaderAlphaMode::Blended {
                         pass.set_bind_group(1, &part.bind_group, &[]);
                         pass.set_vertex_buffer(0, part.vertex_buffer.slice(..));
                         pass.set_index_buffer(part.index_buffer.slice(..), wgpu::IndexFormat::Uint32);
                         pass.draw_indexed(0..part.index_count, 0, 0..1);
+                    }
+                }
+            }
+
+            // The paint itself goes over the kids as drawn, which fill any gap between strokes.
+            if let Some(painter) = &painter {
+                for part in self.avatars.iter().filter(|a| a.visible).flat_map(|a| &a.parts) {
+                    if let Some(field) = &part.strokes {
+                        painter.paint_kid(&mut pass, &self.frame_bind_group, &part.bind_group, field);
                     }
                 }
             }
@@ -823,7 +510,7 @@ impl AvatarRenderState {
             let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
                 label: Some("post_pass"),
                 color_attachments: &[Some(wgpu::RenderPassColorAttachment {
-                    view: &t.output_view,
+                    view: styled,
                     depth_slice: None,
                     resolve_target: None,
                     ops: wgpu::Operations {
@@ -841,7 +528,60 @@ impl AvatarRenderState {
             pass.draw(0..3, 0..1);
         }
 
+        if let Some(f) = self.finish.as_ref().filter(|_| finish.is_needed()) {
+            f.run(&mut encoder, &finish, &t.output_view);
+        }
         queue.submit(std::iter::once(encoder.finish()));
+        self.strokes.extend(painter);
     }
 
+    /// Builds what a stroke-painted frame needs and moves every kid's strokes to their pose.
+    fn prepare_strokes(&mut self, device: &wgpu::Device, queue: &wgpu::Queue) {
+        let samples = self.targets.samples;
+        if !self.strokes.iter().any(|p| p.samples() == samples) {
+            self.strokes.push(StrokePainter::new(
+                device,
+                queue,
+                &self.frame_bgl,
+                &self.material_bgl,
+                SCENE_FORMAT,
+                samples,
+                &self.brush_images,
+            ));
+        }
+        let paint = |part: &mut GpuPart| {
+            let field = part.strokes.get_or_insert_with(|| {
+                StrokeField::new(
+                    device,
+                    &PartSurface {
+                        slot: part.slot,
+                        indices: &part.mesh.indices,
+                        positions: &part.bind_positions,
+                        normals: &part.bind_normals,
+                        uv0: &part.mesh.uv0,
+                        uv1: &part.mesh.uv1,
+                        uv2: &part.mesh.uv2,
+                        ao: &part.mesh.ao,
+                    },
+                )
+            });
+            let positions = if part.posed_positions.is_empty() { &part.bind_positions } else { &part.posed_positions };
+            let normals = if part.posed_normals.is_empty() { &part.bind_normals } else { &part.posed_normals };
+            field.pose(queue, positions, normals);
+        };
+        // Thousands of strokes a part: share the parts between a few threads.
+        let parts = std::sync::Mutex::new(self.avatars.iter_mut().filter(|a| a.visible).flat_map(|a| &mut a.parts));
+        let workers = std::thread::available_parallelism().map_or(1, |n| n.get().min(6));
+        std::thread::scope(|scope| {
+            for _ in 0..workers {
+                scope.spawn(|| {
+                    loop {
+                        let next = parts.lock().expect("no painter panicked").next();
+                        let Some(part) = next else { break };
+                        paint(part);
+                    }
+                });
+            }
+        });
+    }
 }

@@ -77,6 +77,8 @@ pub struct OrbitCamera {
     pub auto_rotate: bool,
     /// Vertical field of view in degrees.
     pub fov_deg: f32,
+    /// Tilt of the horizon, degrees clockwise.
+    pub roll_deg: f32,
     /// When set, `view_proj` renders only this window of the view (capture rendering).
     pub crop: Option<CameraCrop>,
 }
@@ -90,6 +92,7 @@ impl Default for OrbitCamera {
             target: Vec3::new(0.0, 7.8, 0.0),
             auto_rotate: false,
             fov_deg: DEFAULT_FOV_DEG,
+            roll_deg: 0.0,
             crop: None,
         }
     }
@@ -190,7 +193,8 @@ impl OrbitCamera {
         let forward = (self.target - eye).normalize_or_zero();
         let right = forward.cross(Vec3::Y).normalize_or_zero();
         let up = right.cross(forward).normalize_or_zero();
-        (right, up, -forward)
+        let (s, c) = self.roll_deg.to_radians().sin_cos();
+        (right * c - up * s, up * c + right * s, -forward)
     }
 
     pub fn zoom(&mut self, delta: f32) {
@@ -214,7 +218,21 @@ impl OrbitCamera {
     }
 
     pub fn view(&self) -> Mat4 {
-        Mat4::look_at_rh(self.eye(), self.target, Vec3::Y)
+        self.roll() * Mat4::look_at_rh(self.eye(), self.target, Vec3::Y)
+    }
+
+    /// The horizon tilt, to apply after a view matrix.
+    pub fn roll(&self) -> Mat4 {
+        Mat4::from_rotation_z(self.roll_deg.to_radians())
+    }
+
+    /// Stands the camera at `eye`, looking at `target`.
+    pub fn look(&mut self, eye: Vec3, target: Vec3) {
+        let d = eye - target;
+        self.target = target;
+        self.distance = d.length().max(0.05);
+        self.yaw = d.x.atan2(-d.z);
+        self.pitch = (d.y / self.distance).clamp(-1.0, 1.0).asin().clamp(-1.55, 1.55);
     }
 
     /// The projection of [`Self::view_proj`] (near 0.2, far 2500, crop applied).

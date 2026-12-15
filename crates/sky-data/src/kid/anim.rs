@@ -203,6 +203,17 @@ impl AnimEntryMeta {
     }
 }
 
+/// A clip at a moment.
+#[derive(Clone, Copy, Debug)]
+pub struct ClipSample<'a> {
+    pub entry: &'a AnimEntryMeta,
+    /// Seconds since it began, at the clip's stored pace.
+    pub secs: f32,
+    pub looping: bool,
+    /// Held still at this point of it, 0 to 1, whatever `secs` says.
+    pub held: Option<f32>,
+}
+
 #[derive(Clone, Copy, Debug)]
 pub struct LocalTransform {
     pub scale: Vec3,
@@ -565,31 +576,91 @@ impl AnimLibrary {
         loop_anim: bool,
         speed_mult: f32,
     ) -> Option<(Vec<Mat4>, Vec<Mat4>, f32)> {
-        let pack = self.ensure_pack(&entry.pack_name)?;
-        if bones.is_empty() || pack.base_pose.is_empty() {
+        let clip = ClipSample {
+            entry,
+            secs: anim_elapsed_sec * speed_mult.max(0.1),
+            looping: loop_anim,
+            held: paused.then_some(manual_norm_t),
+        };
+        self.sample_clip(bones, &clip, None)
+    }
+
+    /// The bones' skin and world matrices for a moment of a clip, and the key it is at.
+    /// `fade` mixes in the clip played before, by how much of it is left (1 to 0).
+    pub fn sample_clip(
+        &mut self,
+        bones: &[Bone],
+        clip: &ClipSample,
+        fade: Option<(&ClipSample, f32)>,
+    ) -> Option<(Vec<Mat4>, Vec<Mat4>, f32)> {
+        if bones.is_empty() {
             return None;
         }
-        let fps = pack.fps.max(1) as f32;
+        let before = fade.filter(|(_, left)| *left > 1e-3).and_then(|(c, left)| Some((c, left.min(1.0), self.sample_locals(c)?.0)));
+        let (mut locals, frame) = self.sample_locals(clip)?;
+        let pack = self.loaded_packs.get(&clip.entry.pack_name)?;
+        if let Some((before, left, old)) = before
+            && let Some(old_pack) = self.loaded_packs.get(&before.entry.pack_name)
+        {
+            // Packs order their bones differently, so match them by name.
+            let names = old_pack.bone_names.iter().map(String::as_str);
+            let old: HashMap<&str, &LocalTransform> = names.zip(&old).filter(|(n, _)| !n.is_empty()).collect();
+            for (l, name) in locals.iter_mut().zip(&pack.bone_names) {
+                if let Some(o) = old.get(name.as_str()) {
+                    l.scale = l.scale.lerp(o.scale, left);
+                    l.rot = l.rot.slerp(o.rot, left);
+                    l.pos = l.pos.lerp(o.pos, left);
+                }
+            }
+        }
+        let (skin, world) = build_pose_matrices_from_locals(bones, &pack.bone_names, &pack.bone_parents, &locals);
+        Some((skin, world, frame))
+    }
+
+    /// The pack's own bones at a moment of a clip, and the key it is at.
+    fn sample_locals(&mut self, clip: &ClipSample) -> Option<(Vec<LocalTransform>, f32)> {
+        let entry = clip.entry;
+        let fps = self.ensure_pack(&entry.pack_name).filter(|p| !p.base_pose.is_empty())?.fps.max(1) as f32;
         let span = entry.frame_count().max(1);
-        let seam = if loop_anim && !paused { self.loop_seam(entry) } else { LoopSeam::once(span) };
+        let seam = if clip.looping && clip.held.is_none() { self.loop_seam(entry) } else { LoopSeam::once(span) };
         let pack = self.loaded_packs.get(&entry.pack_name)?;
-        let speed = (if entry.speed > 0.05 { entry.speed } else { 1.0 }) * speed_mult.max(0.1);
-        let local_f = if span <= 1 {
-            0.0
-        } else if paused {
-            manual_norm_t.clamp(0.0, 1.0) * (span - 1) as f32
-        } else {
-            seam.wrap(anim_elapsed_sec.max(0.0) * fps * speed)
+        let rate = fps * if entry.speed > 0.05 { entry.speed } else { 1.0 };
+        let f = match clip.held {
+            _ if span <= 1 => 0.0,
+            Some(t) => t.clamp(0.0, 1.0) * (span - 1) as f32,
+            None => seam.wrap(clip.secs.max(0.0) * rate),
         };
         // Below film rate straight lines between keys read as ticks, so those clips get a curve.
-        let curved = fps * speed < 20.0;
-        let locals = seam.sample(local_f, curved, |k| {
-            pack.sample_frame(entry.start_frame, entry.end_frame, entry.start_frame + k)
-        })?;
-
-        let (skin, posed_world) = build_pose_matrices_from_locals(bones, &pack.bone_names, &pack.bone_parents, &locals);
+        let locals = seam.sample(f, rate < 20.0, |k| pack.sample_frame(entry.start_frame, entry.end_frame, entry.start_frame + k))?;
         // Through a blended repeat the clip itself rests on its last frame.
-        Some((skin, posed_world, local_f.min((span - 1) as f32)))
+        Some((locals, f.min((span - 1) as f32)))
+    }
+
+    /// Clip seconds one pass takes: to its start again when it repeats, else to its last key.
+    pub fn pass_secs(&mut self, entry: &AnimEntryMeta, looping: bool) -> f32 {
+        let frames = if looping { self.loop_seam(entry).period() } else { entry.frame_count().saturating_sub(1).max(1) as f32 };
+        frames / self.frames_per_sec(entry)
+    }
+
+    /// Keys per clip second: the pack's rate times the clip's own speed.
+    pub fn frames_per_sec(&mut self, entry: &AnimEntryMeta) -> f32 {
+        self.pack_fps(&entry.pack_name) * if entry.speed > 0.05 { entry.speed } else { 1.0 }
+    }
+
+    /// Where a clip is (0 to 1) after `secs` clip seconds.
+    pub fn place_at(&mut self, entry: &AnimEntryMeta, secs: f32, looping: bool) -> f32 {
+        let last = entry.frame_count().saturating_sub(1) as f32;
+        if last < 1.0 {
+            return 0.0;
+        }
+        let f = secs.max(0.0) * self.frames_per_sec(entry);
+        let f = if looping { self.loop_seam(entry).wrap(f) } else { f };
+        (f / last).clamp(0.0, 1.0)
+    }
+
+    /// Clip seconds at which a clip is at `place` (0 to 1).
+    pub fn secs_at(&mut self, entry: &AnimEntryMeta, place: f32) -> f32 {
+        place.clamp(0.0, 1.0) * entry.frame_count().saturating_sub(1) as f32 / self.frames_per_sec(entry)
     }
 
     /// How `entry` repeats (measured once per clip).

@@ -256,6 +256,8 @@ pub struct WindFrame {
     pub avatar_yaw_rate: f32,
     /// Rendered for a capture: its springs are kept apart from the live viewport's.
     pub capture: bool,
+    /// Which kid: each has its own springs, even when two wear the same cape.
+    pub kid: u64,
 }
 
 impl WindFrame {
@@ -267,6 +269,7 @@ impl WindFrame {
             avatar_velocity: Vec3::ZERO,
             avatar_yaw_rate: 0.0,
             capture: false,
+            kid: 0,
         }
     }
 }
@@ -823,7 +826,7 @@ impl PartSprings {
 
 thread_local! {
     static FRAME: RefCell<Option<WindFrame>> = const { RefCell::new(None) };
-    static SPRINGS: RefCell<HashMap<(usize, bool), PartSprings>> = RefCell::new(HashMap::new());
+    static SPRINGS: RefCell<HashMap<(u64, usize, bool), PartSprings>> = RefCell::new(HashMap::new());
 }
 
 /// Set the wind for the renders that follow on this thread (`None`: the renderer's own scalars).
@@ -846,7 +849,7 @@ pub fn apply_ambient(bones: &[Bone], posed_world: &mut [Mat4], time_sec: f32, st
     let layers = installed_layers();
     match current_frame() {
         Some(frame) => {
-            let key = (bones.as_ptr() as usize, frame.capture);
+            let key = (frame.kid, bones.as_ptr() as usize, frame.capture);
             let trail = SPRINGS.with(|s| {
                 let mut s = s.borrow_mut();
                 if s.len() > 256 {
@@ -1023,6 +1026,7 @@ impl WindRuntime {
             avatar_velocity: if motion { self.velocity } else { Vec3::ZERO },
             avatar_yaw_rate: if motion { self.yaw_rate } else { 0.0 },
             capture,
+            kid: 0,
         }
     }
 }

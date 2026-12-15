@@ -458,7 +458,7 @@ pub struct IconRegion {
     pub color: Option<[f32; 3]>,
 }
 
-#[allow(dead_code)]
+#[derive(Clone)]
 pub struct AssetCatalog {
     pub root: PathBuf,
     pub items: Vec<OutfitItem>,
@@ -1017,15 +1017,17 @@ fn extract_field_quoted(s: &str, field: &str) -> Option<String> {
     Some(after_eq[q1..q1 + q2].to_string())
 }
 
+/// Season names for when the game's string tables cannot be read;
+/// `world::strings::Strings::season_name` is the first choice.
 pub fn humanize_season(s: &str) -> String {
     if s.is_empty() {
         return "Base / Realm".to_string();
     }
     match s {
-        "season_01" => "Gratitude".into(),
-        "season_02" => "Lightseekers".into(),
-        "season_03" => "Belonging".into(),
-        "season_04" => "Winter / Rhythm".into(),
+        "season_01" => "Season 1".into(),
+        "season_02" => "Gratitude".into(),
+        "season_03" => "Lightseekers".into(),
+        "season_04" => "Belonging".into(),
         "season_05" => "Rhythm".into(),
         "season_06" => "Enchantment".into(),
         "season_07" => "Sanctuary".into(),
@@ -1037,7 +1039,7 @@ pub fn humanize_season(s: &str) -> String {
         "season_13" => "Abyss".into(),
         "season_14" => "Performance".into(),
         "season_15" => "Shattering".into(),
-        "season_16" => "AURORA".into(),
+        "season_16" => "Aurora".into(),
         "season_17" => "Remembrance".into(),
         "season_18" => "Passage".into(),
         "season_19" => "Moments".into(),

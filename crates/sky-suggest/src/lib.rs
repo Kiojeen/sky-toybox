@@ -23,70 +23,65 @@ use sky_data::kid::catalog::{AssetCatalog, OutfitSlot, ShaderAlphaMode, classify
 use sky_data::game::ktx::{DecodedImage, load_ktx_file};
 use sky_data::game::mesh::load_mesh_file;
 use color::Lab;
-use std::collections::{HashMap, HashSet};
+use std::collections::HashMap;
 
-/// Resolve item colours the way the renderer draws them: `diffuseTex` sampled at `uv0`
+/// Main and accent colour of every closet item, by item name. Takes a while without a cache.
+pub type Swatches = HashMap<String, ([f32; 3], [f32; 3])>;
+
+/// Work out item colours the way the renderer draws them: `diffuseTex` sampled at `uv0`
 /// (area-weighted over the mesh), tinted by `base_hsv` only where the renderer applies it
-/// (white / mono ramps and colour overrides). Sets `swatch_rgb` to the main colour and
-/// `accent_rgb` to the strongest secondary colour.
-pub fn resolve_closet_swatches(
-    catalog: &mut AssetCatalog,
-    image_cache: &mut HashMap<String, DecodedImage>,
-    limit: usize,
-) {
-    let mut resolved_count = 0usize;
-    for idx in 0..catalog.items.len() {
-        let item = &catalog.items[idx];
-        if item.swatch_resolved || !item.raw.in_closet {
-            continue;
-        }
-        if item.slot.is_none_item(item) {
-            catalog.items[idx].swatch_resolved = true;
-            continue;
-        }
-        let applies_base = item.raw.color_override
-            || item.raw.diffuse_tex == "White"
-            || item.raw.diffuse_tex == "CharRampMono";
-        let tint = item
-            .raw
-            .base_hsv
-            .filter(|_| applies_base)
-            .map(|h| sky_data::kid::catalog::hsv_deg_pct_to_rgb(h[0], h[1], h[2]));
-        let tex_name = item.raw.diffuse_tex.clone();
-        if !image_cache.contains_key(&tex_name)
-            && let Some(p) = catalog.resolve_image_path(&tex_name)
-            && let Ok(img) = load_ktx_file(p)
-        {
-            image_cache.insert(tex_name.clone(), img);
-        }
-        let alpha_mode = classify_shader_alpha(&item.raw.shader);
-        let mesh = catalog
-            .resolve_mesh_path(&item.raw.mesh)
-            .and_then(|p| load_mesh_file(p).ok());
-        let samples = match (image_cache.get(&tex_name), mesh) {
-            (Some(img), Some(mesh)) if !mesh.uv0.is_empty() => {
-                sample_mesh_colors(img, &mesh, alpha_mode, tint)
-            }
-            _ => Vec::new(),
-        };
-        let item = &mut catalog.items[idx];
-        if samples.is_empty() {
-            if let Some(t) = tint {
-                item.swatch_rgb = t;
-                item.accent_rgb = t;
-            }
-        } else {
-            let keep_dark = item.slot != OutfitSlot::Body;
-            let (main, accent) = dominant_colors(&samples, keep_dark);
-            item.swatch_rgb = main;
-            item.accent_rgb = accent;
-        }
-        item.swatch_resolved = true;
-        resolved_count += 1;
-        if resolved_count >= limit {
-            break;
+/// (white / mono ramps and colour overrides).
+pub fn closet_swatches(catalog: &AssetCatalog) -> Swatches {
+    // One job per texture: pieces share ramps, and decoding one is most of the work.
+    let mut by_tex: HashMap<&str, Vec<usize>> = HashMap::new();
+    for (i, item) in catalog.items.iter().enumerate() {
+        if item.raw.in_closet && !item.slot.is_none_item(item) {
+            by_tex.entry(&item.raw.diffuse_tex).or_default().push(i);
         }
     }
+    // Big groups are cut up so one popular ramp does not hold a thread to the end.
+    let mut jobs: Vec<(&str, Vec<usize>)> = Vec::new();
+    for (tex, items) in by_tex {
+        jobs.extend(items.chunks(24).map(|c| (tex, c.to_vec())));
+    }
+    jobs.sort();
+    let done = sky_data::par::map(&jobs, |(tex, items)| {
+        let img = catalog.resolve_image_path(tex).and_then(|p| load_ktx_file(p).ok());
+        items.iter().filter_map(|&i| Some((catalog.items[i].name.clone(), item_swatch(catalog, i, img.as_ref())?))).collect::<Vec<_>>()
+    });
+    done.into_iter().flatten().collect()
+}
+
+/// Puts `swatches` on the catalogue's items.
+pub fn apply_swatches(catalog: &mut AssetCatalog, swatches: &Swatches) {
+    for item in &mut catalog.items {
+        if let Some((main, accent)) = swatches.get(&item.name) {
+            item.swatch_rgb = *main;
+            item.accent_rgb = *accent;
+        }
+        item.swatch_resolved = item.raw.in_closet;
+    }
+}
+
+fn item_swatch(catalog: &AssetCatalog, idx: usize, img: Option<&DecodedImage>) -> Option<([f32; 3], [f32; 3])> {
+    let item = &catalog.items[idx];
+    let applies_base =
+        item.raw.color_override || item.raw.diffuse_tex == "White" || item.raw.diffuse_tex == "CharRampMono";
+    let tint = item
+        .raw
+        .base_hsv
+        .filter(|_| applies_base)
+        .map(|h| sky_data::kid::catalog::hsv_deg_pct_to_rgb(h[0], h[1], h[2]));
+    let alpha_mode = classify_shader_alpha(&item.raw.shader);
+    let mesh = catalog.resolve_mesh_path(&item.raw.mesh).and_then(|p| load_mesh_file(p).ok());
+    let samples = match (img, mesh) {
+        (Some(img), Some(mesh)) if !mesh.uv0.is_empty() => sample_mesh_colors(img, &mesh, alpha_mode, tint),
+        _ => Vec::new(),
+    };
+    if samples.is_empty() {
+        return tint.map(|t| (t, t));
+    }
+    Some(dominant_colors(&samples, item.slot != OutfitSlot::Body))
 }
 
 /// (colour, weight) samples at triangle centres, weighted by triangle area.
@@ -200,44 +195,6 @@ fn dominant_colors(samples: &[(Lab, f32)], keep_dark: bool) -> ([f32; 3], [f32; 
         })
         .unwrap_or(main);
     (centers[main].to_rgb(), centers[accent].to_rgb())
-}
-
-/// Six mixed looks for `equipped` with `locked` kept. Builds a fresh index; the app keeps
-/// one in its state and calls [`suggest_outfits`] instead.
-#[allow(dead_code)]
-pub fn generate_full_suggestions(
-    equipped: &HashMap<OutfitSlot, usize>,
-    locked_slots: &HashSet<OutfitSlot>,
-    catalog: &AssetCatalog,
-    seed: u64,
-    include_non_closet: bool,
-) -> Vec<OutfitSuggestion> {
-    let ix = StyleIndex::new(catalog);
-    suggest_outfits(
-        &ix,
-        &SuggestRequest {
-            equipped,
-            primary_dyes: None,
-            locked: locked_slots,
-            mode: SuggestMode::Mix,
-            seed,
-            count: 6,
-            include_non_closet,
-        },
-    )
-}
-
-/// Best pieces for `slot` around the rest of `equipped`. Builds a fresh index; see
-/// [`recommend_slot`].
-#[allow(dead_code)]
-pub fn recommend_for_slot(
-    slot: OutfitSlot,
-    equipped: &HashMap<OutfitSlot, usize>,
-    catalog: &AssetCatalog,
-    include_non_closet: bool,
-    limit: usize,
-) -> Vec<SlotRecommendation> {
-    recommend_slot(&StyleIndex::new(catalog), slot, equipped, None, include_non_closet, limit)
 }
 
 #[cfg(test)]

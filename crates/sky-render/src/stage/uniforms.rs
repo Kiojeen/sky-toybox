@@ -118,6 +118,8 @@ pub(super) struct GpuPart {
     pub(super) last_skin: Vec<Mat4>,
     /// Eye (part space) of the last back-to-front sort of a blended part; `None` forces a sort.
     pub(super) sorted_eye: Option<Vec3>,
+    /// Brush strokes laid over the part, made the first time a stroke-painted style draws it.
+    pub(super) strokes: Option<StrokeField>,
     /// World-space pull toward the camera for the depth test only.
     pub(super) depth_bias: f32,
     pub(super) diffuse_tex_name: String,
@@ -173,25 +175,42 @@ pub struct AvatarSyncInput<'a> {
     pub secondary_dyes: &'a HashMap<OutfitSlot, [f32; 3]>,
 }
 
+/// One kid in a frame.
 pub struct AvatarRenderInput<'a> {
-    pub fallback_pose: AvatarPose,
-    pub anim_entry: Option<&'a AnimEntryMeta>,
-    pub anim_elapsed_sec: f32,
-    pub anim_paused: bool,
-    pub anim_norm_t: f32,
-    pub anim_loop: bool,
-    pub anim_speed: f32,
+    pub visible: bool,
+    /// Used without a clip.
+    pub rest: AvatarPose,
+    pub clip: Option<ClipSample<'a>>,
+    /// The clip this one takes over from, and how much of it is left (1 to 0).
+    pub fade: Option<(ClipSample<'a>, f32)>,
     pub avatar_xf: AvatarSceneTransform,
     pub custom_pose: &'a CustomPoseState,
     /// Sky's height and build sizing values.
     pub size: AvatarSize,
-    /// 0 = still air, 1 = steady breeze on capes, hair and loose cloth.
-    pub breeze: f32,
-    /// Gust cycle rate. 1.0 is the default pace.
-    pub breeze_speed: f32,
+    /// The wind on this kid; `None` is still air.
+    pub wind: Option<WindFrame>,
+}
+
+/// What one frame shows, besides the outfits and set given to the `sync_` calls.
+pub struct SceneFrame<'a> {
+    pub camera: &'a OrbitCamera,
+    pub lighting: LightingPreset,
+    pub style: RenderStyle,
+    pub atmosphere: &'a MapAtmosphere,
+    /// In the order of `sync_avatars`.
+    pub kids: &'a [AvatarRenderInput<'a>],
+    /// Index of the kid whose joints are reported and who stands on the pedestal.
+    pub active: usize,
+    pub pedestal: bool,
+    /// Seconds, for wind, particles and water.
+    pub time: f32,
+    /// No backdrop, see-through where nothing is drawn.
+    pub transparent: bool,
+    pub finish: Finish,
 }
 
 pub(super) struct AvatarSlotGpu {
+    pub(super) visible: bool,
     pub(super) parts: Vec<GpuPart>,
     pub(super) combine: OutfitCombine,
     pub(super) outfit_fx: Vec<OutfitFxKind>,
@@ -206,6 +225,7 @@ pub(super) struct AvatarSlotGpu {
 impl Default for AvatarSlotGpu {
     fn default() -> Self {
         Self {
+            visible: true,
             parts: Vec::new(),
             combine: OutfitCombine::default(),
             outfit_fx: Vec::new(),

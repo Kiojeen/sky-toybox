@@ -55,7 +55,7 @@ pub enum RenderStyle {
     InkWash = 20,
     /// An old curved tube: scanlines, an RGB mask, colour fringes and glow.
     RetroCrt = 21,
-    /// Swirling directional brush strokes in ultramarine and chrome yellow.
+    /// Separate ribbons of thick paint on every surface, as in the Dear Van Gogh season.
     VanGogh = 22,
     /// Clean product-shot lighting: soft key, neutral fill, a bright rim on a light sweep.
     SoftStudio = 23,
@@ -177,7 +177,7 @@ impl RenderStyle {
             Self::OilPaint => "Thick oil paint with impasto ridges on canvas.",
             Self::InkWash => "Sumi-e grey ink washes bleeding into rice paper.",
             Self::RetroCrt => "Curved tube, scanlines, RGB mask, colour fringes and glow.",
-            Self::VanGogh => "Swirling brush strokes in ultramarine and chrome yellow.",
+            Self::VanGogh => "Thick strokes of real paint, like the Dear Van Gogh season.",
             Self::SoftStudio => "Soft key, neutral fill and a bright rim, like a product shot.",
             Self::InkOutline => "The game's colours with black shadow shapes and bold ink lines.",
             Self::DreamyGlow => "Pastel colours with a warm glowing rim and bloom.",
@@ -286,6 +286,11 @@ impl RenderStyle {
             _ => return key.parse::<u32>().ok().and_then(Self::from_id),
         };
         Some(style)
+    }
+
+    /// Whether the frame is built from separate brush strokes.
+    pub fn painted_in_strokes(self) -> bool {
+        self == Self::VanGogh
     }
 
     /// Whether the frame goes through the screen-space pass.
