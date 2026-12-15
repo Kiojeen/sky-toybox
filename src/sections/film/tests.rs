@@ -166,3 +166,36 @@ fn films_are_written_the_same_twice() {
     assert!(a.len() > 50_000, "{}", a.len());
     assert!(a == b, "the same film gives the same file");
 }
+
+#[test]
+fn a_quick_choice_sets_the_shape_and_the_format() {
+    let Some(mut w) = Window::open("film-quick", SIZES[1].1) else { return };
+    w.settle();
+    sample_film(&mut w);
+    w.hit("Export film");
+    w.settle();
+    w.hit("Phone");
+    w.frames(3);
+    assert_eq!(w.app.session.project.film.aspect, film::Aspect::Portrait);
+    assert_eq!((w.app.prefs.film.short, w.app.prefs.film.format), (1080, film::encode::VideoFormat::Mp4H264));
+    w.hit("Animation");
+    w.frames(3);
+    assert_eq!(w.app.session.project.film.aspect, film::Aspect::Wide);
+    assert_eq!((w.app.prefs.film.short, w.app.prefs.film.format), (480, film::encode::VideoFormat::Gif));
+}
+
+#[test]
+fn deleting_a_shot_keeps_titles_and_sound_with_their_picture() {
+    let Some(mut w) = Window::open("film-delete", SIZES[1].1) else { return };
+    w.settle();
+    sample_film(&mut w);
+    // Two shots of four seconds; the second title starts in the second one, at 4.2 s.
+    let before = w.app.session.project.film.titles.iter().map(|t| t.start).collect::<Vec<_>>();
+    show(&mut w, 0.5);
+    w.frames(2);
+    w.press(egui::Key::Delete, Modifiers::NONE);
+    w.frames(2);
+    let film = &w.app.session.project.film;
+    assert_eq!(film.shots.len(), 1);
+    assert!(film.titles[1].start < before[1], "{:?} {:?}", before, film.titles.iter().map(|t| t.start).collect::<Vec<_>>());
+}

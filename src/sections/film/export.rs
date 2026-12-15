@@ -8,6 +8,7 @@ use crate::stage::capture::Picture;
 use crate::stage::record::{Formats, Recording, Sound};
 use egui::{Align, Layout, Modal, TextureOptions};
 use serde::{Deserialize, Serialize};
+use film::Aspect;
 use film::encode::{AudioSettings, Fps, Quality, VideoFormat, VideoSettings};
 use ui::icon::{Icon, icon_button, primary_button};
 use ui::theme::{Type, space};
@@ -19,9 +20,9 @@ use std::sync::{Arc, Mutex};
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct FilmOutput {
-    format: VideoFormat,
+    pub(super) format: VideoFormat,
     /// Shorter side of the 16:9 frame of that name, in pixels.
-    short: u32,
+    pub(super) short: u32,
     quality: Quality,
     sound: bool,
 }
@@ -57,6 +58,14 @@ pub struct Export {
     pub(super) target: Option<PathBuf>,
     running: Option<Running>,
 }
+
+/// Ready choices for where a film is going: shape, format and size in one click.
+const PRESETS: [(&str, &str, (Aspect, VideoFormat, u32)); 4] = [
+    ("Online", "Widescreen MP4 at 1080: for video sites", (Aspect::Wide, VideoFormat::Mp4H264, 1080)),
+    ("Phone", "Upright MP4 at 1080: for stories and short videos", (Aspect::Portrait, VideoFormat::Mp4H264, 1080)),
+    ("Square", "Square MP4 at 1080: for feeds", (Aspect::Square, VideoFormat::Mp4H264, 1080)),
+    ("Animation", "Small widescreen GIF at 480, without sound", (Aspect::Wide, VideoFormat::Gif, 480)),
+];
 
 /// Frames per second the file gets. GIF players round anything faster than 50.
 fn rate(format: VideoFormat, film: u32) -> u32 {
@@ -212,6 +221,7 @@ impl Film {
         }
         self.export.formats.look(cx.ctx, cx.jobs);
         let mut go = false;
+        let mut preset = None;
         let film = &cx.session.project.film;
         let s = &mut cx.prefs.film;
         let m = Modal::new(egui::Id::unique("export-film")).frame(dialog_frame()).show(cx.ctx, |ui| {
@@ -225,6 +235,15 @@ impl Film {
                 });
             });
             ui.add_space(space::S);
+            property_with(ui, "Quick choices", |ui| {
+                ui.horizontal_wrapped(|ui| {
+                    for (name, tip, choice) in PRESETS {
+                        if ui.button(name).on_hover_text(tip).clicked() {
+                            preset = Some(choice);
+                        }
+                    }
+                });
+            });
             self.export.formats.row(ui, &mut s.format);
             property_with(ui, "Size", |ui| segmented(ui, &mut s.short, &[(480, "480"), (720, "720"), (1080, "1080"), (1440, "1440"), (2160, "4K")]));
             if s.format.has_quality() {
@@ -253,6 +272,10 @@ impl Film {
         });
         if m.should_close() {
             self.export.open = false;
+        }
+        if let Some((aspect, format, short)) = preset {
+            cx.session.project.film.aspect = aspect;
+            (cx.prefs.film.format, cx.prefs.film.short) = (format, short);
         }
         if go {
             self.export.open = false;

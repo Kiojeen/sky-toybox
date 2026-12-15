@@ -136,7 +136,7 @@ fn scenes(ui: &mut egui::Ui, app: &mut App) {
             let id = project.open;
             let at = project.open_index();
             project.scenes.remove(at);
-            project.film.shots.retain(|s| s.scene != id);
+            project.film.remove_scene(id);
             project.open = project.scenes[at.min(project.scenes.len() - 1)].id;
             ui.close();
         }

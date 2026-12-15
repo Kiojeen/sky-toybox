@@ -10,6 +10,8 @@ pub mod camera;
 pub mod edit;
 pub mod encode;
 pub mod eval;
+#[cfg(test)]
+mod fuzz;
 pub mod model;
 
 pub use camera::{CameraKey, CameraTrack, Ease, Move, Pose, Shake};
