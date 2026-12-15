@@ -36,7 +36,7 @@ use prefs::Mode;
 use serde::{Deserialize, Serialize};
 use spaces::{Origin, Place};
 use ui::dock::{Dock, DockLayout, Edge, Panel, Side, Stack, panels_menu};
-use ui::icon::{Icon, icon_text_button, icon_toggle, primary_button};
+use ui::icon::{Icon, icon_button, icon_text_button, icon_toggle, primary_button};
 use ui::theme::{Type, height, space};
 use ui::widgets::{StatusKind, floating_frame, segmented};
 use ui::palette;
@@ -587,18 +587,23 @@ impl Pane for Spaces {
             Some(s) => format!("Signed in with the user id that ends in {}", s.ending()),
             None => "Your user id and session, to load from the game and post to it".to_owned(),
         };
-        if icon_text_button(ui, if on { Icon::Check } else { Icon::Kid }, "Account").on_hover_text(tip).clicked() {
+        // In a narrow window only the main button keeps its words, or the menus have no room.
+        let narrow = cx.ctx.content_rect().width() < 1000.0;
+        let button = |ui: &mut egui::Ui, icon: Icon, text: &str, tip: &str| {
+            if narrow { icon_button(ui, icon, &format!("{text}: {tip}")) } else { icon_text_button(ui, icon, text).on_hover_text(tip) }
+        };
+        if button(ui, if on { Icon::Check } else { Icon::Kid }, "Account", &tip).clicked() {
             self.account.open = !self.account.open;
         }
         if mode == Mode::Spaces {
             if ui.add_enabled_ui(open, |ui| primary_button(ui, Icon::Export, "Post to the game")).inner.on_hover_text("Puts this layout in your own space, after you have seen what changes").clicked() {
                 self.transfer.ask_post(cx, id);
             }
-            if icon_text_button(ui, Icon::Import, "Load from the game").on_hover_text("Reads the layout of one of your own spaces").clicked() {
+            if button(ui, Icon::Import, "Load from the game", "Reads the layout of one of your own spaces").clicked() {
                 self.transfer.ask_load(cx, here);
             }
         }
-        if (open || mode == Mode::Messages && self.messages.is_open(cx)) && icon_text_button(ui, Icon::Save, "Share").on_hover_text("Save it as a small file that others can open  Ctrl+E").clicked() {
+        if (open || mode == Mode::Messages && self.messages.is_open(cx)) && button(ui, Icon::Save, "Share", "Save it as a small file that others can open  Ctrl+E").clicked() {
             if mode == Mode::Messages { self.messages.export(cx, &mut self.files) } else { self.files.export(cx, id) }
         }
     }

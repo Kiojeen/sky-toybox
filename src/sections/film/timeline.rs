@@ -300,12 +300,16 @@ impl Film {
                 ui.painter().galley(r.min + vec2(0.0, 26.0), words, p.text_weak);
             }
         }
-        ui.horizontal(|ui| {
+        // What does not fit beside the first button goes below it.
+        let narrow = ui.available_width() < 450.0;
+        let row = |ui: &mut egui::Ui| {
             let gap = ui.spacing().item_spacing.x;
             let id = ui.scope_id().with("begin-width");
             // As wide as it was in the last frame, to stand in the middle.
             let was: f32 = ui.data(|d| d.get_temp(id)).unwrap_or(430.0);
-            ui.add_space(((ui.available_width() - was) * 0.5 - gap).max(0.0));
+            if !narrow {
+                ui.add_space(((ui.available_width() - was) * 0.5 - gap).max(0.0));
+            }
             let start = ui.cursor().left();
             if ui::icon::primary_button(ui, Icon::Plus, "Add this view as a shot").clicked() {
                 let scene = cx.session.project.scene().id;
@@ -319,7 +323,12 @@ impl Film {
             }
             let now = ui.min_rect().right() - start;
             ui.data_mut(|d| d.insert_temp(id, now));
-        });
+        };
+        if narrow {
+            egui::Frame::new().inner_margin(egui::Margin::symmetric(space::M as i8, 0)).show(ui, |ui| ui.horizontal_wrapped(row));
+        } else {
+            ui.horizontal(row);
+        }
     }
 
     /// Playing, cutting, adding and zooming.

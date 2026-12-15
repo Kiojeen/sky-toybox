@@ -96,7 +96,7 @@ impl PlacePage {
             ui.label(Type::Title.text("Build a shared space"));
             ui.add(egui::Label::new(Type::Body.weak("Pick where it should stand. You get the place as it is in the game, with every item the game lets you put there and the points it allows.")).wrap());
             ui.add_space(space::S);
-            ui.horizontal(|ui| {
+            ui.horizontal_wrapped(|ui| {
                 if icon_text_button(ui, Icon::Import, "Load from the game").on_hover_text("Start from what stands in one of your own spaces").clicked() {
                     ask = Some(Ask::Load(None));
                 }
@@ -179,7 +179,7 @@ impl PlacePage {
             ui.add_space(space::S);
             let project = &cx.session.project;
             let here = project.scene();
-            ui.horizontal(|ui| {
+            ui.horizontal_wrapped(|ui| {
                 if here.memory.is_none() && icon_text_button(ui, Icon::Plus, &format!("Use the scene that is open: {}", here.name)).on_hover_text("The memory plays in it, with everything that stands there").clicked() {
                     ask = Some(Ask::Open(0));
                 }
