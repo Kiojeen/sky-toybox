@@ -47,7 +47,7 @@ use exchange::scene::{ExportBone, ExportMesh, ExportSceneData, ExportSkeleton};
 use std::collections::HashMap;
 use std::sync::Arc;
 
-pub use capture::{CaptureRequest, CapturedImage};
+pub use capture::{CaptureRequest, CapturedImage, PendingCapture};
 use capture::*;
 use fit::*;
 use floor::*;

@@ -6,7 +6,8 @@
 
 use super::DIRS;
 use super::icons::Icons;
-use crate::stage::play::Gaits;
+use super::project::Play;
+use crate::stage::play::{Gait, Gaits};
 use audio::bank::AudioIndex;
 use data::cache::Cache;
 use data::game::texture::catalog::TextureCatalog;
@@ -239,6 +240,11 @@ impl Library {
                 self.rx = None;
             }
         }
+    }
+
+    /// The clips a kid plays: its emote, or the game's idle stance when it has none.
+    pub fn clips_of(&self, play: &Play) -> Vec<ClipRef> {
+        if play.clips.is_empty() { self.gaits.clip(Gait::Idle).cloned().into_iter().collect() } else { play.clips.clone() }
     }
 
     /// The clip a project names. Files from older apps may lack the pack's name.

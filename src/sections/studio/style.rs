@@ -51,9 +51,9 @@ impl Styles {
                 }
             });
         }
-        if cx.lib.outfits.is_some() {
+        if cx.lib.outfits.is_some() && (cx.lib.anims.is_some() || !cx.lib.is_loading()) {
             let Cx { gpu, lib, ctx, .. } = cx;
-            self.pictures.work(ctx, SIZE, |name| {
+            self.pictures.work(ctx, gpu, |name| {
                 let s = RenderStyle::from_name(name).unwrap_or_default();
                 stage.style_portrait(gpu, lib, &kid, s, SIZE)
             });

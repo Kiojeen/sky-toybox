@@ -33,6 +33,8 @@ pub fn save(project: &Path, rgba: Vec<u8>) {
 #[derive(Default)]
 pub struct Thumbs {
     loaded: HashMap<PathBuf, (Option<SystemTime>, Option<egui::TextureHandle>)>,
+    /// The last frame that read a file: a long list fills up over a few frames, one each.
+    read_in: Option<u64>,
 }
 
 impl Thumbs {
@@ -43,6 +45,10 @@ impl Thumbs {
             && *seen == at
         {
             return t.clone();
+        }
+        if at.is_some() && self.read_in.replace(ctx.cumulative_pass_nr()) == Some(ctx.cumulative_pass_nr()) {
+            ctx.request_repaint();
+            return self.loaded.get(project).and_then(|(_, t)| t.clone());
         }
         let t = std::fs::read(&file).ok().and_then(|b| data::image::decode_png_rgba(&b).ok()).map(|(w, h, px)| {
             let image = egui::ColorImage::from_rgba_unmultiplied([w as usize, h as usize], &px);

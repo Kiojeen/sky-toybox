@@ -1,6 +1,6 @@
 //! The renderer's own textures, sized to the viewport.
 
-use super::{DEPTH_FORMAT, HDR_FORMAT, LUM_FORMAT, LUM_SIZE, LevelRenderer, OUTPUT_FORMAT, PREV_DEPTH_FORMAT};
+use super::{CLOUD_TILE, REACH_FORMAT, DEPTH_FORMAT, HDR_FORMAT, LUM_FORMAT, LUM_SIZE, LevelRenderer, OUTPUT_FORMAT, PREV_DEPTH_FORMAT};
 
 pub(super) struct Targets {
     pub width: u32,
@@ -17,6 +17,7 @@ pub(super) struct Targets {
     /// Depth copied out after the scene pass: the next frame's water reflections march against
     /// it (with `history` as the colour).
     pub prev_depth_view: wgpu::TextureView,
+    pub cloud_reach_view: wgpu::TextureView,
     pub lum_view: wgpu::TextureView,
     pub output: wgpu::Texture,
     pub output_view: wgpu::TextureView,
@@ -26,6 +27,7 @@ pub(super) struct Targets {
     pub ssr_bg: wgpu::BindGroup,
     /// The depth of what is solid, for surfaces that fade into it.
     pub solid_bg: wgpu::BindGroup,
+    pub cloud_reach_bg: wgpu::BindGroup,
     pub luminance_bg: wgpu::BindGroup,
     pub adapt_bg: wgpu::BindGroup,
     pub tonemap_bg: wgpu::BindGroup,
@@ -64,6 +66,7 @@ impl LevelRenderer {
         let (history, history_view) = full("taa history", HDR_FORMAT, U::COPY_DST);
         let (_, prev_depth_view) = full("previous depth", PREV_DEPTH_FORMAT, U::empty());
         let (output, output_view) = full("output", OUTPUT_FORMAT, U::COPY_SRC);
+        let (_, cloud_reach_view) = tex("cloud reach", REACH_FORMAT, width.div_ceil(CLOUD_TILE), height.div_ceil(CLOUD_TILE), U::empty());
         let (_, lum_view) = tex("luminance", LUM_FORMAT, LUM_SIZE, LUM_SIZE, U::empty());
 
         use wgpu::BindingResource as R;
@@ -86,6 +89,7 @@ impl LevelRenderer {
             (2, post_sampler),
         ]);
         let solid_bg = bg("solid depth", &l.solid, &[(0, R::TextureView(&depth_view))]);
+        let cloud_reach_bg = bg("cloud reach", &l.cloud_reach, &[(0, R::TextureView(&cloud_reach_view))]);
         let luminance_bg = bg("luminance", &l.luminance, &[(2, R::TextureView(&taa_view))]);
         let adapt_bg = bg("adapt", &l.adapt, &[(2, R::TextureView(&lum_view)), (3, self.adapt_buf.as_entire_binding())]);
         let tonemap_bg = bg("tonemap", &l.tonemap, &[(2, R::TextureView(&taa_view)), (4, R::TextureView(&self.lum1_view))]);
@@ -99,6 +103,7 @@ impl LevelRenderer {
             taa_view,
             history,
             prev_depth_view,
+            cloud_reach_view,
             lum_view,
             output,
             output_view,
@@ -106,6 +111,7 @@ impl LevelRenderer {
             taa_bg,
             ssr_bg,
             solid_bg,
+            cloud_reach_bg,
             luminance_bg,
             adapt_bg,
             tonemap_bg,

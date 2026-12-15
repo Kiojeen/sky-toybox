@@ -1,15 +1,16 @@
 //! Small pictures of one thing by itself, for lists: a kid in a render style, or a piece of
 //! scenery.
 
-use super::{KidShow, Show, Stage};
+use super::{KidShow, Show, Stage, clips};
 use super::capture::Picture;
-use crate::core::{Kid, Library, Project, Scene};
+use crate::core::{Kid, Library, Scene};
 use egui::{ColorImage, TextureHandle, TextureOptions};
 use egui_wgpu::RenderState;
 use glam::Vec3;
 use data::look::{BackgroundMode, LightRig, LightingPreset, RenderStyle};
 use data::scene::MapMeshPlacement;
 use render::camera::OrbitCamera;
+use render::stage::PendingCapture;
 use std::collections::HashMap;
 
 /// Scene id of the portrait stage; no project reaches it.
@@ -39,21 +40,21 @@ impl Stage {
     }
 
     /// The kid from the chest up in `style`.
-    pub fn style_portrait(&mut self, gpu: &RenderState, lib: &mut Library, kid: &Kid, style: RenderStyle, size: [u32; 2]) -> anyhow::Result<Vec<u8>> {
+    pub fn style_portrait(&mut self, gpu: &RenderState, lib: &mut Library, kid: &Kid, style: RenderStyle, size: [u32; 2]) -> anyhow::Result<PendingCapture> {
         let kid = Kid { visible: true, at: Default::default(), play: Default::default(), pose: Default::default(), ..kid.clone() };
         let scene = Scene { id: SCENE, active: kid.id, kids: vec![kid], pedestal: false, ..Scene::default() };
-        let show = self.portrait_show(bust(), style, 1);
-        self.picture(gpu, lib, &Project::default(), &scene, &show, Picture { oversample: 1, ..Picture::new(size[0], size[1]) })
+        let mut show = self.portrait_show(bust(), style, 1);
+        show.kids[0].clip = clips::at(&lib.clips_of(&scene.kids[0].play), 0.0, true, lib);
+        self.picture_later(gpu, lib, &scene, &show, Picture { oversample: 1, ..Picture::new(size[0], size[1]) })
     }
 
     /// One piece of scenery, framed to fit, on a clear background.
-    pub fn piece_portrait(&mut self, gpu: &RenderState, lib: &mut Library, piece: MapMeshPlacement, size: [u32; 2]) -> anyhow::Result<Vec<u8>> {
+    pub fn piece_portrait(&mut self, gpu: &RenderState, lib: &mut Library, piece: MapMeshPlacement, size: [u32; 2]) -> anyhow::Result<PendingCapture> {
         let scene = Scene { id: SCENE, kids: Vec::new(), props: vec![piece], pedestal: false, ..Scene::default() };
         let mut show = self.portrait_show(OrbitCamera::default(), RenderStyle::Original, 0);
         show.transparent = true;
-        let project = Project::default();
         // The first, tiny picture only loads the mesh so it can be measured.
-        self.picture(gpu, lib, &project, &scene, &show, Picture { oversample: 1, ..Picture::new(64, 64) })?;
+        self.picture_later(gpu, lib, &scene, &show, Picture { oversample: 1, ..Picture::new(64, 64) })?;
         let (lo, hi) = self.portrait_bounds;
         let r = (hi - lo).length() * 0.5;
         anyhow::ensure!(r > 0.0 && r.is_finite(), "nothing to show");
@@ -66,14 +67,19 @@ impl Stage {
             fov_deg: fov,
             ..OrbitCamera::default()
         };
-        self.picture(gpu, lib, &project, &scene, &show, Picture::new(size[0], size[1]))
+        self.picture_later(gpu, lib, &scene, &show, Picture::new(size[0], size[1]))
     }
 }
+
+/// Pictures on their way back from the graphics card at once.
+const AT_ONCE: usize = 3;
 
 /// Portraits by name, drawn a few at a time as lists ask for them.
 #[derive(Default)]
 pub struct Portraits {
     done: HashMap<String, Option<TextureHandle>>,
+    /// Drawn, and not here yet.
+    coming: Vec<(String, PendingCapture)>,
     /// Asked for this frame and not drawn yet.
     wanted: Vec<String>,
 }
@@ -84,31 +90,42 @@ impl Portraits {
         match self.done.get(key) {
             Some(t) => t.clone(),
             None => {
-                self.wanted.push(key.to_owned());
+                if self.coming.iter().all(|(k, _)| k != key) {
+                    self.wanted.push(key.to_owned());
+                }
                 None
             }
         }
     }
 
     pub fn clear(&mut self) {
-        self.done.clear();
-        self.wanted.clear();
+        *self = Self::default();
     }
 
-    /// Draws wanted pictures for a few milliseconds. `draw` may fail; the tile then stays empty.
-    pub fn work(&mut self, ctx: &egui::Context, size: [u32; 2], mut draw: impl FnMut(&str) -> anyhow::Result<Vec<u8>>) {
-        let begun = std::time::Instant::now();
-        let wanted = std::mem::take(&mut self.wanted);
-        for key in wanted {
-            if begun.elapsed().as_millis() > 8 {
-                ctx.request_repaint();
-                break;
-            }
-            let picture = draw(&key).ok().map(|px| {
-                let image = ColorImage::from_rgba_unmultiplied([size[0] as usize, size[1] as usize], &px);
+    /// Takes in pictures that arrived and draws wanted ones for a few milliseconds. `draw` may
+    /// fail; the tile then stays empty.
+    pub fn work(&mut self, ctx: &egui::Context, gpu: &RenderState, mut draw: impl FnMut(&str) -> anyhow::Result<PendingCapture>) {
+        let done = &mut self.done;
+        self.coming.retain(|(key, p)| {
+            let Some(picture) = p.poll(&gpu.device) else { return true };
+            let texture = picture.ok().map(|c| {
+                let image = ColorImage::from_rgba_unmultiplied([c.width as usize, c.height as usize], &c.rgba);
                 ctx.load_texture(format!("portrait {key}"), image, TextureOptions::LINEAR)
             });
-            self.done.insert(key, picture);
+            done.insert(key.clone(), texture);
+            false
+        });
+        let begun = std::time::Instant::now();
+        for key in std::mem::take(&mut self.wanted) {
+            if self.coming.len() >= AT_ONCE || begun.elapsed().as_millis() > 8 {
+                break;
+            }
+            match draw(&key) {
+                Ok(p) => self.coming.push((key, p)),
+                Err(_) => drop(self.done.insert(key, None)),
+            }
+        }
+        if !self.coming.is_empty() {
             ctx.request_repaint();
         }
     }

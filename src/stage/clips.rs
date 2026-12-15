@@ -81,10 +81,11 @@ pub struct Clock {
 impl Clock {
     /// Moves on by `dt` seconds and returns the clip to show with the one fading out under it.
     pub fn step(&mut self, play: &Play, lib: &mut Library, dt: f32) -> (Option<Playing>, Option<(Playing, f32)>) {
+        let own = lib.clips_of(play);
         let walk = self.instead.clone();
         let (clips, looping, rate, paused) = match &walk {
             Some((c, pace)) => (std::slice::from_ref(c), true, *pace, None),
-            None => (play.clips.as_slice(), play.looping, play.speed.max(0.0), play.paused),
+            None => (own.as_slice(), play.looping, play.speed.max(0.0), play.paused),
         };
         if self.clips != clips {
             self.clips = clips.to_vec();
@@ -110,7 +111,7 @@ impl Clock {
 
     /// Place in the whole emote (0 to 1) and its length in seconds at its own speed.
     pub fn progress(&self, play: &Play, lib: &mut Library) -> (f32, f32) {
-        let lens = lengths(&play.clips, play.looping, lib);
+        let lens = lengths(&lib.clips_of(play), play.looping, lib);
         let total: f32 = lens.iter().sum();
         if total <= 0.0 {
             return (0.0, 0.0);
@@ -134,7 +135,7 @@ impl Clock {
 
     /// Continues from `place`, after scrubbing ends with the emote running.
     pub fn seek(&mut self, play: &Play, place: f32, lib: &mut Library) {
-        self.secs = place.clamp(0.0, 1.0) * lengths(&play.clips, play.looping, lib).iter().sum::<f32>();
+        self.secs = place.clamp(0.0, 1.0) * lengths(&lib.clips_of(play), play.looping, lib).iter().sum::<f32>();
         self.fading = None;
     }
 }

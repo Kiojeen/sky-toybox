@@ -98,7 +98,7 @@ impl Props {
             r.on_hover_text(format!("{}\nClick to place it by the kid, or drag it into the view", m.name));
         });
         let crate::core::Cx { gpu, lib, ctx, .. } = cx;
-        self.pictures.work(ctx, SIZE, |name| {
+        self.pictures.work(ctx, gpu, |name| {
             let e = meshes.iter().find(|m| m.name == name).ok_or_else(|| anyhow::anyhow!("gone"))?;
             let piece = scenery(e, &lib.world_textures, [0.0; 3]);
             stage.piece_portrait(gpu, lib, piece, SIZE)

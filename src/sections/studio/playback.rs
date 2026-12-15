@@ -84,7 +84,7 @@ fn transport(ui: &mut egui::Ui, scene: &mut crate::core::Scene, stage: &mut Stag
                 kid.play = crate::core::Play { speed, ..Default::default() };
                 return;
             }
-            if secs > 0.0 {
+            if !still && secs > 0.0 {
                 ui.label(Type::Caption.weak(format!("{:.2} / {:.2} s", at * secs, secs)).monospace());
             }
         });
@@ -105,8 +105,9 @@ fn track(ui: &mut egui::Ui, kid: &mut Kid, on: bool, stage: &mut Stage, lib: &mu
     let bar = Rect::from_min_max(pos2(head.right() + space::S, r.top() + 2.0), pos2(r.right(), r.bottom() - 2.0));
     ui.painter().rect_filled(bar, 3.0, p.inset);
     let (at, secs) = stage.progress(kid, lib);
-    if secs <= 0.0 {
-        let what = if kid.play.clips.is_empty() { "Standing" } else { "Holds a pose" };
+    let still = kid.play.clips.is_empty();
+    if still || secs <= 0.0 {
+        let what = if still { "Standing" } else { "Holds a pose" };
         ui.painter().text(bar.left_center() + vec2(space::S, 0.0), Align2::LEFT_CENTER, what, Type::Caption.font(), p.text_weak);
         return resp.clicked();
     }
@@ -168,7 +169,7 @@ fn ticks(ui: &egui::Ui, bar: Rect, secs: f32) {
 
 /// How long one round of a kid's emote takes to watch, for recordings that loop.
 pub fn round_secs(kid: &Kid, lib: &mut Library) -> f32 {
-    let lens = crate::stage::clips::lengths(&kid.play.clips, kid.play.looping, lib);
+    let lens = crate::stage::clips::lengths(&lib.clips_of(&kid.play), kid.play.looping, lib);
     let secs = if kid.play.looping { lens.last().copied().unwrap_or(0.0) } else { lens.iter().sum() };
     secs / (CLIP_RATE * kid.play.speed.max(0.05))
 }

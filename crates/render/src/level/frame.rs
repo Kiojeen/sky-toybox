@@ -329,6 +329,17 @@ impl LevelRenderer {
                 self.draw_opaque(&mut pass, scene, targets, visible);
             }
         }
+        if let Some(c) = visible.clouds {
+            {
+                let mut pass = color_pass(encoder, "cloud reach", &targets.cloud_reach_view, CLEAR, None);
+                pass.set_bind_group(2, &targets.solid_bg, &[]);
+                self.triangle(&mut pass, &self.pipelines.cloud_reach, &c.bind_group);
+            }
+            let depth = Some((&targets.depth_view, Some(wgpu::LoadOp::Load)));
+            let mut pass = color_pass(encoder, "clouds", &targets.hdr_view, wgpu::LoadOp::Load, depth);
+            pass.set_bind_group(2, &targets.cloud_reach_bg, &[]);
+            self.triangle(&mut pass, &self.pipelines.clouds, &c.bind_group);
+        }
         if keep_depth {
             // For the next pass's water reflections.
             self.full(encoder, "copy depth", &targets.prev_depth_view, &self.pipelines.copy_depth, &targets.atmosphere_bg);
@@ -396,11 +407,6 @@ impl LevelRenderer {
         if let Some(p) = visible.plants {
             pass.set_pipeline(&self.pipelines.plants);
             p.draw(pass);
-        }
-        if let Some(c) = visible.clouds {
-            pass.set_pipeline(&self.pipelines.clouds);
-            pass.set_bind_group(1, &c.bind_group, &[]);
-            pass.draw(0..3, 0..1);
         }
         if let Some((vertices, count)) = visible.water {
             pass.set_pipeline(&self.pipelines.water);

@@ -78,6 +78,70 @@ pub(super) fn srgb_byte_lut() -> [f32; 256] {
     lut
 }
 
+/// A `SCENE_FORMAT` texture on its way back to the CPU.
+struct Readback {
+    buffer: wgpu::Buffer,
+    size: [u32; 2],
+    padded_bpr: u32,
+    mapped: std::sync::mpsc::Receiver<Result<(), wgpu::BufferAsyncError>>,
+}
+
+impl Readback {
+    fn start(device: &wgpu::Device, queue: &wgpu::Queue, texture: &wgpu::Texture, size: [u32; 2]) -> anyhow::Result<Self> {
+        let [width, height] = size;
+        let padded_bpr = (width * 4).next_multiple_of(wgpu::COPY_BYTES_PER_ROW_ALIGNMENT);
+        let bytes = u64::from(padded_bpr) * u64::from(height);
+        if bytes > device.limits().max_buffer_size {
+            anyhow::bail!("{width}x{height} is too large to read back on this GPU");
+        }
+        let buffer = device.create_buffer(&wgpu::BufferDescriptor {
+            label: Some("frame_readback"),
+            size: bytes,
+            usage: wgpu::BufferUsages::COPY_DST | wgpu::BufferUsages::MAP_READ,
+            mapped_at_creation: false,
+        });
+        let mut encoder = device.create_command_encoder(&wgpu::CommandEncoderDescriptor { label: Some("frame_readback_encoder") });
+        encoder.copy_texture_to_buffer(
+            texture.as_image_copy(),
+            wgpu::TexelCopyBufferInfo {
+                buffer: &buffer,
+                layout: wgpu::TexelCopyBufferLayout { offset: 0, bytes_per_row: Some(padded_bpr), rows_per_image: Some(height) },
+            },
+            wgpu::Extent3d { width, height, depth_or_array_layers: 1 },
+        );
+        queue.submit(Some(encoder.finish()));
+        let (tx, mapped) = std::sync::mpsc::channel();
+        buffer.map_async(wgpu::MapMode::Read, .., move |r| {
+            let _ = tx.send(r);
+        });
+        Ok(Self { buffer, size, padded_bpr, mapped })
+    }
+
+    /// The pixels as tightly packed sRGB bytes, once `mapped` has said they are there.
+    fn bytes(&self) -> anyhow::Result<Vec<u8>> {
+        let mapped = self.buffer.get_mapped_range(..).map_err(|e| anyhow::anyhow!("get_mapped_range failed: {e:?}"))?;
+        let row = self.size[0] as usize * 4;
+        Ok(mapped.chunks_exact(self.padded_bpr as usize).flat_map(|r| &r[..row]).copied().collect())
+    }
+
+    /// The pixels if they have arrived. Asks the device for news but does not wait.
+    fn poll(&self, device: &wgpu::Device) -> Option<anyhow::Result<Vec<u8>>> {
+        let _ = device.poll(wgpu::PollType::Poll);
+        match self.mapped.try_recv() {
+            Ok(Ok(())) => Some(self.bytes()),
+            Ok(Err(e)) => Some(Err(anyhow::anyhow!("buffer map failed: {e:?}"))),
+            Err(std::sync::mpsc::TryRecvError::Empty) => None,
+            Err(e) => Some(Err(anyhow::anyhow!("readback channel error: {e}"))),
+        }
+    }
+
+    fn wait(&self, device: &wgpu::Device) -> anyhow::Result<Vec<u8>> {
+        let _ = device.poll(wgpu::PollType::wait_indefinitely());
+        self.poll(device).unwrap_or_else(|| anyhow::bail!("the GPU did not hand the picture back"))
+    }
+}
+
+#[cfg(test)]
 /// Copy a `SCENE_FORMAT` texture back to the CPU as tightly packed sRGB bytes.
 pub(super) fn read_texture_bytes(
     device: &wgpu::Device,
@@ -85,65 +149,27 @@ pub(super) fn read_texture_bytes(
     texture: &wgpu::Texture,
     size: [u32; 2],
 ) -> anyhow::Result<Vec<u8>> {
-    let [w, h] = size;
-    let unpadded_bpr = w * 4;
-    let align = wgpu::COPY_BYTES_PER_ROW_ALIGNMENT;
-    let padded_bpr = unpadded_bpr.div_ceil(align) * align;
-    let buf_size = (padded_bpr as u64) * (h as u64);
-    if buf_size > device.limits().max_buffer_size {
-        anyhow::bail!("{w}x{h} is too large to read back on this GPU");
+    Readback::start(device, queue, texture, size)?.wait(device)
+}
+
+/// A drawn capture whose pixels are still on the GPU.
+pub struct PendingCapture {
+    read: Readback,
+    out_size: [u32; 2],
+    supersample: u32,
+    transparent: bool,
+}
+
+impl PendingCapture {
+    /// The picture if it has arrived; never waits.
+    pub fn poll(&self, device: &wgpu::Device) -> Option<anyhow::Result<CapturedImage>> {
+        Some(self.read.poll(device)?.map(|b| self.resolve(&b)))
     }
-    let staging = device.create_buffer(&wgpu::BufferDescriptor {
-        label: Some("frame_readback"),
-        size: buf_size,
-        usage: wgpu::BufferUsages::COPY_DST | wgpu::BufferUsages::MAP_READ,
-        mapped_at_creation: false,
-    });
-    let mut encoder = device.create_command_encoder(&wgpu::CommandEncoderDescriptor {
-        label: Some("frame_readback_encoder"),
-    });
-    encoder.copy_texture_to_buffer(
-        wgpu::TexelCopyTextureInfo {
-            texture,
-            mip_level: 0,
-            origin: wgpu::Origin3d::ZERO,
-            aspect: wgpu::TextureAspect::All,
-        },
-        wgpu::TexelCopyBufferInfo {
-            buffer: &staging,
-            layout: wgpu::TexelCopyBufferLayout {
-                offset: 0,
-                bytes_per_row: Some(padded_bpr),
-                rows_per_image: Some(h),
-            },
-        },
-        wgpu::Extent3d {
-            width: w,
-            height: h,
-            depth_or_array_layers: 1,
-        },
-    );
-    queue.submit(Some(encoder.finish()));
-    let slice = staging.slice(..);
-    let (tx, rx) = std::sync::mpsc::channel();
-    slice.map_async(wgpu::MapMode::Read, move |res| {
-        let _ = tx.send(res);
-    });
-    let _ = device.poll(wgpu::PollType::wait_indefinitely());
-    rx.recv()
-        .map_err(|e| anyhow::anyhow!("readback channel error: {e}"))?
-        .map_err(|e| anyhow::anyhow!("buffer map failed: {e:?}"))?;
-    let mapped = slice
-        .get_mapped_range()
-        .map_err(|e| anyhow::anyhow!("get_mapped_range failed: {e:?}"))?;
-    let mut out = Vec::with_capacity((unpadded_bpr * h) as usize);
-    for row in 0..h as usize {
-        let start = row * padded_bpr as usize;
-        out.extend_from_slice(&mapped[start..start + unpadded_bpr as usize]);
+
+    fn resolve(&self, bytes: &[u8]) -> CapturedImage {
+        let ([width, height], ss) = (self.out_size, self.supersample);
+        CapturedImage { width, height, rgba: resolve_capture_pixels(bytes, width * ss, self.out_size, ss, self.transparent) }
     }
-    drop(mapped);
-    staging.unmap();
-    Ok(out)
 }
 
 /// Turn premultiplied sRGB texels into straight-alpha RGBA8 of the values the viewport
@@ -258,32 +284,21 @@ impl AvatarRenderState {
     /// viewport targets. Alpha is only meaningful with [`BackgroundMode::Transparent`];
     /// otherwise it is 255 everywhere.
     pub fn finish_capture(&mut self, render_state: &egui_wgpu::RenderState) -> anyhow::Result<CapturedImage> {
+        let pending = self.finish_capture_later(render_state)?;
+        Ok(pending.resolve(&pending.read.wait(&render_state.device)?))
+    }
+
+    /// [`Self::finish_capture`] without waiting for the GPU: the pixels come later.
+    pub fn finish_capture_later(&mut self, render_state: &egui_wgpu::RenderState) -> anyhow::Result<PendingCapture> {
         let Some(session) = self.capture.take() else {
             anyhow::bail!("no capture in progress");
         };
         let transparent = self.background == BackgroundMode::Transparent;
-        let read = read_texture_bytes(
-            &render_state.device,
-            &render_state.queue,
-            &self.targets.output,
-            self.targets.size,
-        );
+        let read = Readback::start(&render_state.device, &render_state.queue, &self.targets.output, self.targets.size);
         self.targets = session.viewport_targets;
         self.viewport_size = session.viewport_size;
         self.background = session.prev_background;
-        let bytes = read?;
-        let rgba = resolve_capture_pixels(
-            &bytes,
-            session.out_size[0] * session.supersample,
-            session.out_size,
-            session.supersample,
-            transparent,
-        );
-        Ok(CapturedImage {
-            width: session.out_size[0],
-            height: session.out_size[1],
-            rgba,
-        })
+        Ok(PendingCapture { read: read?, out_size: session.out_size, supersample: session.supersample, transparent })
     }
 
 #[cfg(test)]

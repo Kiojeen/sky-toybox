@@ -84,6 +84,14 @@ impl Window {
         self.frames(4);
     }
 
+    /// Gives the small pictures in lists time to be drawn and come back from the GPU.
+    pub fn pictures(&mut self) {
+        for _ in 0..60 {
+            self.frame();
+            std::thread::sleep(std::time::Duration::from_millis(10));
+        }
+    }
+
     pub fn press(&mut self, key: Key, modifiers: Modifiers) {
         for pressed in [true, false] {
             self.events.push(Event::Key { key, physical_key: None, pressed, repeat: false, modifiers });
@@ -287,7 +295,7 @@ fn avatar_at_every_size() {
         for tab in ["Suggest", "Looks", "Pose", "Style", "Light", "Capture"] {
             w.tab(tab);
             w.settle();
-            w.frames(60);
+            w.pictures();
             w.shot(&format!("avatar-{}", tab.to_lowercase()));
         }
     }
@@ -311,7 +319,7 @@ fn world_at_every_size() {
         for tab in ["Props", "Camera"] {
             w.tab(tab);
             w.settle();
-            w.frames(60);
+            w.pictures();
             w.shot(&format!("world-{}", tab.to_lowercase()));
         }
     }
@@ -342,7 +350,8 @@ impl Times {
             v.sort_by(f64::total_cmp);
             format!("{:6.1} {:6.1} {:6.1}", v[v.len() / 2], v[v.len() * 95 / 100], v[v.len() - 1])
         };
-        println!("{what:<34} app {}   card {}", of(|t| t.0), of(|t| t.1));
+        let slow: Vec<usize> = (0..self.0.len()).filter(|&i| self.0[i].0 + self.0[i].1 > 40.0).collect();
+        println!("{what:<34} app {}   card {}   {slow:?}", of(|t| t.0), of(|t| t.1));
     }
 }
 
@@ -372,7 +381,8 @@ fn frame_times() {
                 continue;
             }
             for i in 0..w.tabs().len() {
-                let at = w.tabs()[i];
+                // Closing one panel may hide another's tab.
+                let Some(at) = w.tabs().get(i).copied() else { break };
                 w.click(at);
                 Times::take(&mut w, 60, |_, _| ()).say(&format!("{section:?} panel {i}"));
             }

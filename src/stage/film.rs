@@ -66,16 +66,12 @@ fn playing(what: Doing, role: Option<&Role>, kid: &Kid, t: f32, lib: &mut Librar
         }
         Doing::Own => {
             let p = &kid.play;
-            if p.clips.is_empty() {
-                // A kid that stands still in a film still breathes.
-                let clip = lib.gaits.clip(Gait::Idle)?.clone();
-                return clips::at(std::slice::from_ref(&clip), t * CLIP_RATE, true, lib);
-            }
+            let own = lib.clips_of(p);
             let secs = match p.paused {
-                Some(at) => at * clips::lengths(&p.clips, p.looping, lib).iter().sum::<f32>(),
+                Some(at) => at * clips::lengths(&own, p.looping, lib).iter().sum::<f32>(),
                 None => t * CLIP_RATE * p.speed,
             };
-            clips::at(&p.clips, secs, p.looping, lib)
+            clips::at(&own, secs, p.looping, lib)
         }
     }
 }

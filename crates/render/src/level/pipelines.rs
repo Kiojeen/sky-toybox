@@ -5,7 +5,7 @@ use std::collections::HashMap;
 use data::game::terrain::TerrainKind;
 
 use super::scene::MeshVertex;
-use super::{DEPTH_FORMAT, HDR_FORMAT, LUM_FORMAT, OUTPUT_FORMAT, PREV_DEPTH_FORMAT};
+use super::{DEPTH_FORMAT, HDR_FORMAT, LUM_FORMAT, OUTPUT_FORMAT, PREV_DEPTH_FORMAT, REACH_FORMAT};
 
 pub(super) struct Layouts {
     pub frame: wgpu::BindGroupLayout,
@@ -20,6 +20,7 @@ pub(super) struct Layouts {
     pub ssr: wgpu::BindGroupLayout,
     pub solid: wgpu::BindGroupLayout,
     pub clouds: wgpu::BindGroupLayout,
+    pub cloud_reach: wgpu::BindGroupLayout,
 }
 
 pub(super) struct Pipelines {
@@ -35,6 +36,8 @@ pub(super) struct Pipelines {
     pub mesh_spirit: wgpu::RenderPipeline,
     /// Grass blades and flowers.
     pub plants: wgpu::RenderPipeline,
+    /// Finds where clouds may begin, a tile of pixels at a time.
+    pub cloud_reach: wgpu::RenderPipeline,
     pub clouds: wgpu::RenderPipeline,
     pub water: wgpu::RenderPipeline,
     pub atmosphere: wgpu::RenderPipeline,
@@ -134,6 +137,7 @@ impl Layouts {
             taa: layout("taa", &[tex_entry(0, false), depth_entry(1, f), tex_entry(5, true), sampler_entry(6)]),
             ssr: layout("water reflections", &[tex_entry(0, true), tex_entry(1, false), sampler_entry(2)]),
             solid: layout("solid depth", &[depth_entry(0, f)]),
+            cloud_reach: layout("cloud reach", &[tex_entry(0, false)]),
             clouds: layout("clouds", &[
                 tex3d_entry(0),
                 tex3d_entry(1),
@@ -246,7 +250,9 @@ impl Pipelines {
         let mesh_sh = shader("mesh.wgsl", include_str!("shaders/mesh.wgsl"));
         let water_sh = shader("water.wgsl", include_str!("shaders/water.wgsl"));
         let plants_sh = shader("plants.wgsl", include_str!("shaders/plants.wgsl"));
-        let clouds_sh = shader("clouds.wgsl", include_str!("shaders/clouds.wgsl"));
+        let cloud_shader = |label: &str, body: &str| shader(label, &format!("{}\n{body}", include_str!("shaders/cloud_field.wgsl")));
+        let clouds_sh = cloud_shader("clouds.wgsl", include_str!("shaders/clouds.wgsl"));
+        let reach_sh = cloud_shader("cloud_reach.wgsl", include_str!("shaders/cloud_reach.wgsl"));
         let post_sh = shader("post.wgsl", include_str!("shaders/post.wgsl"));
 
         let layout = |label: &str, groups: &[&wgpu::BindGroupLayout]| pipeline_layout(device, label, groups);
@@ -255,7 +261,8 @@ impl Pipelines {
         let mesh_layout = layout("mesh", &[&layouts.frame, &layouts.mesh_tex]);
         let blend_layout = layout("mesh blended", &[&layouts.frame, &layouts.mesh_tex, &layouts.solid]);
         let water_layout = layout("water", &[&layouts.frame, &layouts.water_tex, &layouts.ssr]);
-        let clouds_layout = layout("clouds", &[&layouts.frame, &layouts.clouds]);
+        let clouds_layout = layout("clouds", &[&layouts.frame, &layouts.clouds, &layouts.cloud_reach]);
+        let reach_layout = layout("cloud reach", &[&layouts.frame, &layouts.clouds, &layouts.solid]);
 
         let vertex = |array_stride: u64, attributes: &'static [wgpu::VertexAttribute]| {
             Some(wgpu::VertexBufferLayout { array_stride, step_mode: wgpu::VertexStepMode::Vertex, attributes })
@@ -343,6 +350,18 @@ impl Pipelines {
                 format: HDR_FORMAT,
                 blend: None,
                 depth: depth_state(true, Greater),
+                constants: &[],
+            }),
+            cloud_reach: pipeline(device, PipeDesc {
+                label: "cloud reach",
+                layout: &reach_layout,
+                module: &reach_sh,
+                vs: "vs_fullscreen",
+                fs: Some("fs_reach"),
+                buffers: &[],
+                format: REACH_FORMAT,
+                blend: None,
+                depth: None,
                 constants: &[],
             }),
             clouds: pipeline(device, PipeDesc {

@@ -8,7 +8,7 @@ use crate::core::project::{Project, Scene};
 use egui_wgpu::RenderState;
 use data::look::BackgroundMode;
 use render::camera::CameraCrop;
-use render::stage::CaptureRequest;
+use render::stage::{CaptureRequest, PendingCapture};
 
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Picture {
@@ -32,14 +32,28 @@ impl Stage {
     pub fn picture(&mut self, gpu: &RenderState, lib: &mut Library, project: &Project, scene: &Scene, show: &Show, p: Picture) -> anyhow::Result<Vec<u8>> {
         let was = self.set.scene;
         let out = self.picture_of(gpu, lib, project, &[(scene, show)], p);
-        // Pictures of other scenes leave the open one on the stage, as panels read it.
-        if scene.id == super::portrait::SCENE {
-            let boxes = self.render.map_layer_world_bounds();
-            self.portrait_bounds = boxes.iter().fold((glam::Vec3::INFINITY, glam::Vec3::NEG_INFINITY), |(lo, hi), b| (lo.min(b.1), hi.max(b.2)));
+        self.back_to(gpu, was);
+        out
+    }
+
+    /// Pictures of other scenes leave the open one on the stage, as panels read it.
+    fn back_to(&mut self, gpu: &RenderState, scene: u64) {
+        if scene != 0 {
+            self.bring(gpu, scene);
         }
-        if was != 0 {
-            self.bring(gpu, was);
-        }
+    }
+
+    /// Draws a small picture of a portrait scene without waiting for its pixels.
+    pub(super) fn picture_later(&mut self, gpu: &RenderState, lib: &mut Library, scene: &Scene, show: &Show, p: Picture) -> anyhow::Result<PendingCapture> {
+        let was = self.set.scene;
+        let [width, height] = p.size;
+        let background = show.transparent.then_some(BackgroundMode::Transparent);
+        self.render.begin_capture(gpu, CaptureRequest { width, height, supersample: p.oversample, background })?;
+        self.draw(gpu, lib, &Project::default(), scene, show, &egui::Context::default(), &mut Jobs::default());
+        let out = self.render.finish_capture_later(gpu);
+        let boxes = self.render.map_layer_world_bounds();
+        self.portrait_bounds = boxes.iter().fold((glam::Vec3::INFINITY, glam::Vec3::NEG_INFINITY), |(lo, hi), b| (lo.min(b.1), hi.max(b.2)));
+        self.back_to(gpu, was);
         out
     }
 

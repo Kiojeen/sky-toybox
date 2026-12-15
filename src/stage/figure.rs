@@ -45,8 +45,9 @@ impl Stage {
     pub fn hold(&mut self, gpu: &RenderState, lib: &mut Library, project: &Project, kid: &Kid, how: &Hold, size: [u32; 2], meshes: bool) -> anyhow::Result<Held> {
         let mut kid = bare(kid);
         // Just short of the end, where a repeating clip would be back at its beginning.
-        let secs = clips::lengths(&kid.play.clips, kid.play.looping, lib).iter().sum::<f32>() * how.moment.clamp(0.0, 0.9999);
-        let clip = clips::at(&kid.play.clips, secs, kid.play.looping, lib);
+        let own = lib.clips_of(&kid.play);
+        let secs = clips::lengths(&own, kid.play.looping, lib).iter().sum::<f32>() * how.moment.clamp(0.0, 0.9999);
+        let clip = clips::at(&own, secs, kid.play.looping, lib);
         // Springs of its own, always from rest: the same choices make the same figure.
         let key = kid.id | (1 << 60);
         rest_springs(key);

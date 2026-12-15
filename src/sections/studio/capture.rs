@@ -180,7 +180,7 @@ impl Capture {
                 }
             });
             if whole {
-                hint(ui, if round > 0.0 { format!("The emote takes {round:.1} s and loops without a jump.") } else { "The kid stands still, so this records 4 s of wind.".into() });
+                hint(ui, if round > 0.0 { format!("One round takes {round:.1} s and loops without a jump.") } else { "The kid stands still, so this records 4 s of wind.".into() });
             } else {
                 slider_row(ui, "Seconds", &mut s.secs, 0.5..=30.0, 4.0, ValueFormat::unit(1, " s"));
             }
@@ -386,7 +386,8 @@ impl Capture {
 
 /// A kid `secs` into a recording: its emote from the start of its repeating part, or held.
 fn moment(stage: &mut Stage, lib: &mut crate::core::Library, k: &crate::core::Kid, scene: &crate::core::Scene, secs: f32, dt: f32) -> KidShow {
-    let lens = clips::lengths(&k.play.clips, k.play.looping, lib);
+    let own = lib.clips_of(&k.play);
+    let lens = clips::lengths(&own, k.play.looping, lib);
     let all: f32 = lens.iter().sum();
     // Skip the intro of something that repeats, so the last frame meets the first.
     let from = if k.play.looping { all - lens.last().copied().unwrap_or(0.0) } else { 0.0 };
@@ -396,7 +397,7 @@ fn moment(stage: &mut Stage, lib: &mut crate::core::Library, k: &crate::core::Ki
     };
     KidShow {
         visible: k.visible,
-        clip: clips::at(&k.play.clips, at, k.play.looping, lib),
+        clip: clips::at(&own, at, k.play.looping, lib),
         fade: None,
         at: k.at,
         wind: stage.step_wind(k.id, &scene.wind, k.at, dt, false),

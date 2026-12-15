@@ -80,9 +80,9 @@ fn fs_copy_depth(i: FsOut) -> @location(0) vec4f {
 fn fs_luminance(i: FsOut) -> @location(0) vec4f {
     var sum = 0.0;
     var wsum = 0.0;
-    for (var y = 0; y < 2; y++) {
-        for (var x = 0; x < 2; x++) {
-            let uv = (floor(i.clip.xy) + (vec2f(f32(x), f32(y)) + 0.5) * 0.5) / 64.0;
+    for (var y = 0; y < 8; y++) {
+        for (var x = 0; x < 8; x++) {
+            let uv = (floor(i.clip.xy) + (vec2f(f32(x), f32(y)) + 0.5) * 0.125) / 16.0;
             let lum = luminance(textureSampleLevel(hdr_tex, samp, uv, 0.0).rgb);
             if lum == lum {
                 let l = clamp(lum, 0.00390625, 200.0);
@@ -105,8 +105,8 @@ struct AdaptParams {
 @fragment
 fn fs_adapt(i: FsOut) -> @location(0) vec4f {
     var sum = vec2f(0.0);
-    for (var y = 0; y < 64; y++) {
-        for (var x = 0; x < 64; x++) {
+    for (var y = 0; y < 16; y++) {
+        for (var x = 0; x < 16; x++) {
             sum += textureLoad(hdr_tex, vec2i(x, y), 0).rg;
         }
     }
