@@ -62,8 +62,6 @@ pub struct Program {
     /// Built-in inputs: number and register.
     pub given: Vec<(u32, u32)>,
     pub position: u32,
-    /// Matrix times vector with four rows: result and vector.
-    pub products: Vec<(u32, u32)>,
     pub blocks: Vec<Where>,
     /// It reads textures, which are taken as empty here.
     pub samples: bool,
@@ -130,7 +128,6 @@ pub fn compile(m: &Module) -> Result<Program> {
             outputs: Vec::new(),
             given: Vec::new(),
             position: u32::MAX,
-            products: Vec::new(),
             blocks: Vec::new(),
             samples: false,
         },
@@ -180,8 +177,7 @@ impl Program {
             ensure!(good, "a step with parts that are not there");
         }
         let ports = self.inputs.iter().chain(&self.outputs).all(|p| inside(p.reg, p.words));
-        let products = self.products.iter().all(|p| inside(p.0, 4) && inside(p.1, 4));
-        ensure!(ports && products && inside(self.position, 4) && self.given.iter().all(|g| inside(g.1, 1)), "a port without registers");
+        ensure!(ports && inside(self.position, 4) && self.given.iter().all(|g| inside(g.1, 1)), "a port without registers");
         ensure!(self.preset.iter().all(|p| inside(p.0, 1)), "a constant without registers");
         Ok(())
     }
@@ -679,9 +675,6 @@ impl Builder<'_> {
                     }
                 };
                 ensure!(rows * inner == nx && inner * columns == ny, "shapes that do not fit");
-                if kind != 146 && n == 4 && inner == 4 {
-                    self.p.products.push((to, if kind == 145 { y } else { x }));
-                }
                 Step::Product { to, a: x, rows, inner, b: y, columns }
             }
             // OpOuterProduct

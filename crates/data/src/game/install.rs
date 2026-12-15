@@ -254,6 +254,11 @@ impl GameInstall {
         self.images.get(stem).map(PathBuf::as_path)
     }
 
+    /// Every `.ktx` file by the name it is found under.
+    pub fn images(&self) -> impl Iterator<Item = (&str, &Path)> {
+        self.images.iter().map(|(n, p)| (n.as_str(), p.as_path()))
+    }
+
     pub fn level(&self, id: &str) -> Option<&LevelInfo> {
         self.levels.iter().find(|l| l.id.eq_ignore_ascii_case(id))
     }

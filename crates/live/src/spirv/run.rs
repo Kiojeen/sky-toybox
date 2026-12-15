@@ -97,7 +97,6 @@ impl<'p> Machine<'p> {
         let p = self.p;
         let mut all: Vec<u32> = (p.position..p.position + 4).collect();
         all.extend(p.outputs.iter().flat_map(|o| o.reg..o.reg + o.words));
-        all.extend(p.products.iter().flat_map(|(to, v)| (*to..to + 4).chain(*v..v + 4)));
         all
     }
 
@@ -114,17 +113,8 @@ impl<'p> Machine<'p> {
         std::array::from_fn(|i| f32::from_bits(self.regs[reg as usize + i][lane]))
     }
 
-    /// The vector that a matrix turned into the position: the place in the world, when the last
-    /// matrix is the camera's. Shaders may still change the depth afterwards.
-    pub fn before_camera(&self, lane: usize) -> Option<[f32; 4]> {
-        let at = self.position(lane);
-        let same = |a: f32, b: f32| (a - b).abs() <= 1e-5 * a.abs().max(b.abs()).max(1e-3);
-        self.p.products.iter().rev().find_map(|&(to, v)| {
-            let got = self.floats(to, lane);
-            (same(got[0], at[0]) && same(got[1], at[1]) && same(got[3], at[3])).then(|| self.floats(v, lane))
-        })
-    }
-
+    // Lanes run across registers, so they are counted rather than iterated.
+    #[allow(clippy::needless_range_loop)]
     fn go(&mut self, lanes: usize, blocks: &[&[u8]]) -> Result<End> {
         let r = &mut self.regs;
         let mut at = 0;

@@ -16,4 +16,5 @@ glam.workspace = true
 windows-sys = { version = "0.61", features = ["Win32_Foundation", "Win32_System_Diagnostics_ToolHelp", "Win32_System_Registry"] }
 
 [dev-dependencies]
+ash = { workspace = true, features = ["debug", "loaded"] }
 naga = { version = "30", features = ["wgsl-in", "spv-out"] }

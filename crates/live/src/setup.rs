@@ -80,7 +80,7 @@ impl Places {
     }
 
     fn manifest_text(&self) -> String {
-        let path = serde_free_string(&self.library.display().to_string());
+        let path = json_string(&self.library.display().to_string());
         format!(
             r#"{{
   "file_format_version": "1.2.0",
@@ -102,7 +102,7 @@ impl Places {
 }
 
 /// A JSON string of a path.
-fn serde_free_string(s: &str) -> String {
+fn json_string(s: &str) -> String {
     let escaped: String = s
         .chars()
         .map(|c| match c {

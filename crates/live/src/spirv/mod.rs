@@ -1,9 +1,9 @@
 //! Runs vertex shaders on the processor, to learn where in the world a draw's vertices are.
 //!
 //! The game moves its vertices in many ways: bones, wind, waves, cards that face the camera. To
-//! show them as they were, the same shader is run over the same data here, up to the point where
-//! the camera comes in. Many vertices go through each step together, which makes it fast enough
-//! to follow a running game.
+//! show them as they were, the same shader is run over the same data here; where the camera put a
+//! vertex on the screen then tells where it was in the world. Many vertices go through each step
+//! together, which makes it fast enough to follow a running game.
 
 mod compile;
 mod maths;

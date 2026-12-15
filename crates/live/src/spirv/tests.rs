@@ -23,7 +23,7 @@ fn near(a: &[f32], b: &[f32]) {
 }
 
 #[test]
-fn a_placed_vertex_gives_its_place_in_the_world() {
+fn a_vertex_is_placed_and_projected() {
     let shader = Shader::new(
         &compiled(
             r"
@@ -57,7 +57,6 @@ fn turn(m: mat4x4f, n: vec3f) -> vec3f { return normalize((m * vec4f(n, 0.0)).xy
     m.run(LANES, &[&object, &frame]).unwrap();
     for lane in [0, 1, 37, LANES - 1] {
         let world = model * glam::vec4(lane as f32, 1.0, 2.0, 1.0);
-        near(&m.before_camera(lane).unwrap(), &world.to_array());
         near(&m.position(lane), &(proj * view * world).to_array());
         near(&m.output(0, lane), &[0.0, 1.0, 0.0, 0.0]);
     }
@@ -203,7 +202,7 @@ fn every_shader_of_the_game_runs() {
     let files = crate::shaders::files(&data::game::install::resolve_assets_dir(&root));
     let vertex: Vec<_> = files.into_iter().filter(|f| f.to_string_lossy().ends_with(".vs.spv")).collect();
     assert!(vertex.len() > 500, "{} shaders", vertex.len());
-    let (mut direct, mut failed) = (0, Vec::new());
+    let mut failed = Vec::new();
     for (n, f) in vertex.iter().enumerate() {
         let bytes = std::fs::read(f).unwrap();
         let mut code: Vec<u32> = bytes.as_chunks::<4>().0.iter().map(|w| u32::from_le_bytes(*w)).collect();
@@ -223,9 +222,8 @@ fn every_shader_of_the_game_runs() {
             (0..shader.inputs().len()).for_each(|i| m.set_input(i, lane, words([lane as f32 * 0.01, 0.5, 0.25, 1.0])));
             m.set_numbers(lane, lane as u32, 0);
         }
-        match m.run(LANES, &blocks) {
-            Ok(()) => direct += usize::from(m.before_camera(0).is_some()),
-            Err(e) => failed.push(format!("{name}: {e:#}")),
+        if let Err(e) = m.run(LANES, &blocks) {
+            failed.push(format!("{name}: {e:#}"));
         }
         // A word changed here and there.
         if n % 25 == 0 {
@@ -239,10 +237,9 @@ fn every_shader_of_the_game_runs() {
             }
         }
     }
-    println!("{} shaders, {direct} end with the camera's matrix, {} cannot be run", vertex.len(), failed.len());
+    println!("{} shaders, {} cannot be run", vertex.len(), failed.len());
     failed.iter().take(20).for_each(|f| println!("{f}"));
     assert!(failed.len() * 50 < vertex.len(), "too many cannot be run");
-    assert!(direct * 2 > vertex.len());
 }
 
 fn bytes_of_ones() -> Vec<u8> {
