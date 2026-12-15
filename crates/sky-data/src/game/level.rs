@@ -7,6 +7,7 @@ use std::collections::{HashMap, HashSet};
 
 use super::env::{EnvZone, Environment};
 use super::install::LevelInfo;
+use super::plants::PlantPatch;
 use super::tgcl::{self, FieldsExt, Object, Value};
 use crate::world::tgcl_scan::{Scan, Val};
 
@@ -138,6 +139,8 @@ pub struct Level {
     pub objects: Vec<PlacedObject>,
     pub terrain_materials: HashMap<u8, TerrainMaterial>,
     pub waters: Vec<Water>,
+    /// Where grass blades and flowers grow.
+    pub plants: Vec<PlantPatch>,
     pub spawns: Vec<SpawnPoint>,
     pub env: Environment,
     /// Every `EnvNode`: environments that apply inside boxes in the level.
@@ -154,6 +157,54 @@ pub struct Level {
     pub ooze_default: bool,
     /// Scheduled events that change which objects are present, by name.
     pub events: Vec<LevelEvent>,
+}
+
+/// A readable name for an event's id.
+pub fn event_title(id: &str) -> String {
+    const NAMES: &[(&str, &str)] = &[
+        ("rainbow", "Days of Rainbow"),
+        ("bloom", "Days of Bloom"),
+        ("daysoffortune", "Days of Fortune"),
+        ("daysoflove", "Days of Love"),
+        ("daysofloveblizz", "Days of Love"),
+        ("halloween", "Days of Mischief"),
+        ("feast", "Days of Feast"),
+        ("summer", "Days of Sunlight"),
+        ("moonlight", "Days of Moonlight"),
+        ("nature", "Days of Nature"),
+        ("fashion", "Days of Style"),
+        ("treasure", "Days of Treasure"),
+        ("skyfest", "Sky Fest"),
+        ("aurora", "AURORA"),
+        ("music", "Music"),
+        ("season", "Season"),
+        ("quest", "Quest"),
+        ("farmers", "Farmers' market"),
+    ];
+    let rest = id.strip_prefix("global_").unwrap_or(id);
+    let mut words = rest.split('_').filter(|w| !w.is_empty());
+    let Some(first) = words.next() else {
+        return id.to_string();
+    };
+    let tail: Vec<&str> = words.collect();
+    let head = match NAMES.iter().find(|(k, _)| *k == first) {
+        Some((_, name)) => name.to_string(),
+        None => {
+            let mut c = first.chars();
+            c.next().map(|f| f.to_uppercase().chain(c).collect()).unwrap_or_default()
+        }
+    };
+    match (first, tail.as_slice()) {
+        ("season", [n, more @ ..]) if n.chars().all(|c| c.is_ascii_digit()) => {
+            let mut t = format!("Season {}", n.trim_start_matches('0'));
+            if !more.is_empty() {
+                t += &format!(": {}", more.join(" "));
+            }
+            t
+        }
+        (_, []) => head,
+        _ => format!("{head}: {}", tail.join(" ")),
+    }
 }
 
 fn non_empty(s: Option<&str>) -> Option<String> {
@@ -195,8 +246,8 @@ fn read_params(arr: &[tgcl::Fields]) -> MaterialParams {
 }
 
 /// Classes [`Level::from_objects`] looks at.
-const CLASSES: [&str; 14] = [
-    "LevelMesh", "Beamo", "BeamoDecal", "CloudCard", "LevelMaterial", "Water", "SetOceanRender", "SetEnvDefault", "EnvNode",
+const CLASSES: [&str; 15] = [
+    "LevelMesh", "Beamo", "BeamoDecal", "CloudCard", "LevelMaterial", "Water", "SetOceanRender", "SetEnvDefault", "EnvNode", "FlowerPatch",
     "AvatarSetPos", "Marker", "Clump", "ScheduledEvent", "Enable",
 ];
 
@@ -262,6 +313,7 @@ impl Level {
         let mut placed = Vec::new();
         let mut terrain_materials: HashMap<u8, TerrainMaterial> = HashMap::new();
         let mut waters = Vec::new();
+        let mut plants = Vec::new();
         let mut env = None;
         let mut env_zones: Vec<EnvZone> = Vec::new();
         let mut spawn_refs = Vec::new();
@@ -363,6 +415,7 @@ impl Level {
                         waters.push(Water { transform, ooze });
                     }
                 }
+                "FlowerPatch" => plants.extend(PlantPatch::from_fields(f)),
                 "SetOceanRender" => {
                     // Event-driven nodes switch the ocean later; the ones that
                     // auto-start set its state when the level opens.
@@ -473,6 +526,7 @@ impl Level {
             objects: placed,
             terrain_materials,
             waters,
+            plants,
             spawns,
             env,
             env_zones,
@@ -572,12 +626,20 @@ fn resolve_events(objects: &[Object], placed_of_node: &HashMap<usize, usize>) ->
 mod tests {
     use super::*;
 
+    #[test]
+    fn event_titles() {
+        assert_eq!(event_title("global_rainbow"), "Days of Rainbow");
+        assert_eq!(event_title("bloom_2022_wisteriafall_1"), "Days of Bloom: 2022 wisteriafall 1");
+        assert_eq!(event_title("season_06_ever_started"), "Season 6: ever started");
+        assert_eq!(event_title("sunset_village_fishing"), "Sunset: village fishing");
+    }
+
     /// Everything in a level as text, hash maps in order.
     fn describe(l: &Level) -> String {
         let mut materials: Vec<_> = l.terrain_materials.iter().collect();
         materials.sort_by_key(|(id, _)| **id);
         let flags = (l.ocean, l.ooze_default);
-        format!("{:?} {materials:?} {:?} {:?} {:?} {:?} {:?} {flags:?} {:?}", l.objects, l.waters, l.spawns, l.env, l.env_zones, l.env_presets, l.events)
+        format!("{:?} {materials:?} {:?} {:?} {:?} {:?} {:?} {flags:?} {:?} {:?}", l.objects, l.waters, l.plants, l.spawns, l.env, l.env_zones, l.env_presets, l.events)
     }
 
     #[test]

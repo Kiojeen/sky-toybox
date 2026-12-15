@@ -55,6 +55,8 @@ pub struct FrameInput<'a> {
     pub show_clouds: bool,
     pub show_water: bool,
     pub show_terrain: bool,
+    /// Grass blades and flowers (they need the terrain too).
+    pub show_plants: bool,
     /// Per scene object ([`SceneData::objects`](super::scene::SceneData::objects)): hidden by
     /// the user.
     pub hidden: &'a [bool],

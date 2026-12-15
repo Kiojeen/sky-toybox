@@ -18,6 +18,7 @@ use sky_data::game::terrain;
 
 use super::clouds::{self, CloudVolume};
 use super::par;
+use super::plants::Meadow;
 use super::scene::{
     DEFAULT_LIGHT, MeshData, ObjectData, SceneData, TEX_BLACK, TEX_FLAT_NORMAL, TEX_WHITE, TerrainData, TerrainLayer, TerrainPiece,
     TexId, TextureData, convert_mesh, expand_light, terrain_vertices, transform_aabb, trimmed_bounds,
@@ -425,6 +426,9 @@ fn assemble(
             }),
         })
         .collect();
+    let plants = terrain.as_ref().and_then(|t| {
+        Meadow::new(&level.plants, &t.vertices, t.layers.iter().map(|l| (l.material, l.def.color, &l.indices[..])))
+    });
     progress.done.store(TOTAL, Ordering::Relaxed);
     Ok(SceneData {
         level,
@@ -432,6 +436,7 @@ fn assemble(
         meshes,
         objects,
         textures,
+        plants: plants.map(std::sync::Arc::new),
         clouds,
         ocean_normal,
         bounds_min,

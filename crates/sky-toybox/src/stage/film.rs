@@ -193,6 +193,10 @@ impl Stage {
                 lighting: shot.look.lighting.unwrap_or(scene.lighting),
                 style: shot.look.style.unwrap_or(scene.style),
                 rig: shot.look.rig.unwrap_or(scene.rig),
+                level: match &shot.look.level {
+                    Some(l) => scene.level_look.clone().with_light_of(l),
+                    None => scene.level_look.clone(),
+                },
                 background: scene.background,
                 pedestal: scene.pedestal,
                 kids,

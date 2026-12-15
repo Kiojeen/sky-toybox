@@ -175,7 +175,7 @@ impl Stage {
         let install = lib.install.clone()?;
         let info = install.level(&level.id)?.clone();
         let luminance = self.render.level.adapted_luminance(&gpu.device, &gpu.queue)?;
-        Some(LevelSource { install, info, origin, exposure: show.rig.exposure.clamp(0.1, 4.0), luminance })
+        Some(LevelSource { install, info, origin, look: show.level.clone(), exposure: show.rig.exposure.clamp(0.1, 4.0), luminance })
     }
 }
 

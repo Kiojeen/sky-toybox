@@ -6,7 +6,7 @@ use std::ops::Range;
 
 use sky_data::game::baked::{self, TerrainVertex};
 use sky_data::game::ktx::Upload;
-use sky_data::game::level::Level;
+use sky_data::game::level::{Level, LevelEvent};
 use sky_data::game::mesh;
 use sky_data::game::terrain::TerrainMaterialDef;
 
@@ -109,6 +109,8 @@ pub struct SceneData {
     pub meshes: Vec<MeshData>,
     pub objects: Vec<ObjectData>,
     pub textures: Vec<TextureData>,
+    /// The ground grass blades and flowers grow on.
+    pub plants: Option<std::sync::Arc<super::plants::Meadow>>,
     /// Signed distance volume of the level's cloud surfaces, for the volumetric cloud pass
     /// (`None` when the level has no clouds).
     pub clouds: Option<super::clouds::CloudVolume>,
@@ -144,12 +146,12 @@ pub fn transform_aabb(m: Mat4, lo: Vec3, hi: Vec3) -> (Vec3, Vec3) {
     (out_lo, out_hi)
 }
 
-/// Per `Level::objects` entry, what the running events make of it: shown (`Some(true)`),
+/// Per `Level::objects` entry (there are `objects` of them), what the running events make of it: shown (`Some(true)`),
 /// removed (`Some(false)`) or as the level starts (`None`). An object one running event shows
 /// stays shown even if another removes it.
-pub fn event_state(level: &Level, running: impl Fn(&str) -> bool) -> Vec<Option<bool>> {
-    let mut state: Vec<Option<bool>> = vec![None; level.objects.len()];
-    for e in level.events.iter().filter(|e| running(&e.name)) {
+pub fn event_state(events: &[LevelEvent], objects: usize, running: impl Fn(&str) -> bool) -> Vec<Option<bool>> {
+    let mut state: Vec<Option<bool>> = vec![None; objects];
+    for e in events.iter().filter(|e| running(&e.name)) {
         for &h in &e.hide {
             if let Some(s @ None) = state.get_mut(h) {
                 *s = Some(false);

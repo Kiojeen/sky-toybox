@@ -8,6 +8,7 @@ use sky_data::game::terrain::TerrainKind;
 use super::LevelRenderer;
 use super::cull::View;
 use super::input::FrameInput;
+use super::plants::GpuMeadow;
 use super::targets::Targets;
 use super::upload::{CloudGpu, DrawItem, GpuScene, TerrainDraw};
 
@@ -117,6 +118,7 @@ struct Visible<'a> {
     opaque: [Vec<&'a DrawItem>; 3],
     /// Back to front.
     blended: Vec<&'a DrawItem>,
+    plants: Option<&'a GpuMeadow>,
     clouds: Option<&'a CloudGpu>,
     water: Option<&'a (wgpu::Buffer, u32)>,
 }
@@ -158,6 +160,7 @@ impl<'a> Visible<'a> {
         }
         let far = |d: &DrawItem| d.center.distance_squared(input.eye);
         out.blended.sort_by(|a, b| far(b).total_cmp(&far(a)));
+        out.plants = scene.plants.as_ref().filter(|_| input.show_terrain && input.show_plants);
         let show_banks = input.show_clouds && !hidden(input.hidden_layers, scene.layer_count);
         out.clouds = scene.clouds.as_ref().filter(|_| show_banks);
         out.water = scene.water.as_ref().filter(|_| input.show_water);
@@ -232,6 +235,9 @@ impl LevelRenderer {
         };
         if let Some(scene) = self.scene.as_mut() {
             scene.select(queue, input.selected);
+            if let Some(p) = scene.plants.as_mut().filter(|_| input.show_terrain && input.show_plants) {
+                p.prepare(device, input.eye, &View::new(input.proj, input.view, input.eye, height));
+            }
         }
         let visible = self.scene.as_ref().map(|s| Visible::new(s, input, height)).unwrap_or_default();
         let reflects = input.screen_reflections && visible.water.is_some() && self.scene.as_ref().is_some_and(|s| s.clear_water);
@@ -377,6 +383,10 @@ impl LevelRenderer {
             for d in draws {
                 meshes.draw(pass, d);
             }
+        }
+        if let Some(p) = visible.plants {
+            pass.set_pipeline(&self.pipelines.plants);
+            p.draw(pass);
         }
         if let Some(c) = visible.clouds {
             pass.set_pipeline(&self.pipelines.clouds);

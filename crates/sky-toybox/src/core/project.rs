@@ -7,6 +7,7 @@ use serde::{Deserialize, Serialize};
 use sky_data::kid::catalog::{AssetCatalog, OutfitSlot};
 use sky_data::kid::pose::CustomPoseState;
 use sky_data::kid::wind::WindSettings;
+use sky_data::level_look::LevelLook;
 use sky_data::look::{BackgroundMode, LightRig, LightingPreset, RenderStyle};
 use sky_data::scene::{
     AvatarSceneTransform, CameraShotDef, LEVEL_SCALE, MapMeshPlacement, SceneCamera, SceneFile, SceneGroup,
@@ -158,6 +159,8 @@ pub struct Scene {
     pub style: RenderStyle,
     pub lighting: LightingPreset,
     pub rig: LightRig,
+    /// Light of the level and what it shows.
+    pub level_look: LevelLook,
     pub background: BackgroundMode,
     pub pedestal: bool,
     pub wind: WindSettings,
@@ -180,6 +183,7 @@ impl Default for Scene {
             style: RenderStyle::default(),
             lighting: LightingPreset::default(),
             rig: LightRig::default(),
+            level_look: LevelLook::default(),
             background: BackgroundMode::default(),
             pedestal: true,
             wind: WindSettings::default(),

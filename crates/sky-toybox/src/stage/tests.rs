@@ -160,3 +160,41 @@ fn levels_are_pictured_beside_the_open_scene() {
     }
     b.stage.end_tour();
 }
+
+#[test]
+fn a_level_takes_its_light_events_and_parts_from_the_scene() {
+    let Some(mut b) = bench("level look") else { return };
+    b.load_level("Prairie_Village");
+    for _ in 0..20 {
+        b.frame(0.05);
+    }
+    let mut look = |name: &str, change: &dyn Fn(&mut sky_data::level_look::LevelLook, &Stage)| {
+        let mut l = Default::default();
+        change(&mut l, &b.stage);
+        b.project.scene_mut().level_look = l;
+        for _ in 0..12 {
+            b.frame(0.2);
+        }
+        let mut show = b.frame(0.0);
+        (show.time, show.camera.distance) = (4.0, 140.0);
+        (show.kids[0].wind, show.camera.pitch) = (None, 0.35);
+        b.shot(&show, &format!("look-{name}"))
+    };
+    let plain = look("plain", &|_, _| {});
+    let off = |a: &[u8]| a.iter().zip(&plain).filter(|(a, b)| a.abs_diff(**b) > 10).count() as f32 / plain.len() as f32;
+    let again = look("plain", &|_, _| {});
+    assert!(off(&again) < 0.01, "the same settings give the same picture: {}", off(&again));
+    assert!(off(&look("low-sun", &|l, _| (l.sun_height, l.sun_direction) = (Some(2.0), Some(150.0)))) > 0.1);
+    assert!(off(&look("no-plants", &|l, _| l.plants = false)) > 0.02);
+    assert!(off(&look("no-ground", &|l, _| l.terrain = false)) > 0.1);
+    assert!(off(&look("area", &|l, s| {
+        let (name, _) = s.render.level.choices().unwrap().presets.last().unwrap();
+        l.light = sky_data::level_look::LevelLight::Area(name.clone());
+    })) > 0.1);
+    let all = look("events", &|l, s| {
+        for e in s.render.level.choices().unwrap().events {
+            l.set_running(&e.name, true);
+        }
+    });
+    assert!(off(&all) > 0.002, "events bring something: {}", off(&all));
+}

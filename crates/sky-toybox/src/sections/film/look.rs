@@ -2,7 +2,7 @@
 
 use super::Film;
 use crate::core::Cx;
-use crate::sections::studio::light::mood;
+use crate::sections::studio::light::{level_light, mood};
 use crate::stage::Stage;
 use sky_data::kid::wind::WindPreset;
 use sky_data::look::{LightRig, LightingPreset};
@@ -45,6 +45,7 @@ impl Film {
         let scene = cx.session.project.film.shots[i].scene;
         let scene = cx.session.project.scene_by_id(scene).unwrap_or(cx.session.project.scene());
         let (style, lighting, rig, wind) = (scene.style, scene.lighting, scene.rig, scene.wind);
+        let level = scene.level.is_some().then(|| scene.level_look.clone());
         scroll_body(ui, "film-look", |ui| {
             let shots = &mut cx.session.project.film.shots;
             fold(ui, "Colour", true, |ui| {
@@ -71,6 +72,15 @@ impl Film {
                 }
             });
             let look = &mut cx.session.project.film.shots[i].look;
+            if let Some(scenes) = level {
+                fold(ui, "Level light", true, |ui| {
+                    if own(ui, "Light", &mut look.level, || scenes)
+                        && let Some(l) = &mut look.level
+                    {
+                        level_light(ui, l, stage);
+                    }
+                });
+            }
             fold(ui, "Light", true, |ui| {
                 if own(ui, "Mood", &mut look.lighting, || lighting)
                     && let Some(l) = &mut look.lighting

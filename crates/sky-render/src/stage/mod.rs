@@ -52,6 +52,7 @@ use capture::*;
 use fit::*;
 use floor::*;
 pub use floor::ray_box;
+pub use level_layer::LevelChoices;
 use level_layer::{LevelFrame, LevelLayer, LevelTarget};
 use pipelines::*;
 use pose::PoseCx;

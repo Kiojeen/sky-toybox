@@ -31,6 +31,7 @@ use level::Set;
 use sky_data::kid::catalog::{AssetCatalog, OutfitSlot};
 use sky_data::kid::pose::{AvatarPose, AvatarSize};
 use sky_data::kid::wind::{WindFrame, WindRuntime, WindSettings};
+use sky_data::level_look::LevelLook;
 use sky_data::look::{BackgroundMode, LightRig, LightingPreset, RenderStyle};
 use sky_data::scene::{AvatarSceneTransform, MapMeshPlacement, MapStagePreset, SceneCamera};
 use sky_render::camera::OrbitCamera;
@@ -137,6 +138,7 @@ pub struct Show {
     pub lighting: LightingPreset,
     pub style: RenderStyle,
     pub rig: LightRig,
+    pub level: LevelLook,
     pub background: BackgroundMode,
     pub pedestal: bool,
     /// One per kid of the scene, in order.
@@ -256,6 +258,7 @@ impl Stage {
             lighting: scene.lighting,
             style: scene.style,
             rig: scene.rig,
+            level: scene.level_look.clone(),
             background: scene.background,
             pedestal: scene.pedestal,
             kids,
@@ -360,6 +363,7 @@ impl Stage {
             })
             .collect();
         self.render.light_rig = show.rig;
+        self.render.level.look = show.level.clone();
         self.render.background = show.background;
         self.render.render_scene(
             &gpu.device,

@@ -20,7 +20,7 @@
 //!
 //! What lives where: [`input`] what a frame is made from, `frame` the passes, `temporal` jitter,
 //! history and exposure, `host` pass 7, `pipelines` / `targets` the GPU objects, `upload` /
-//! `textures` a level's GPU copy, `probe` reading back, `cull` visibility; [`load`](mod@load),
+//! `textures` a level's GPU copy, `probe` reading back, `cull` visibility, `plants` grass and flowers; [`load`](mod@load),
 //! [`scene`] and [`clouds`] the CPU side.
 
 pub mod clouds;
@@ -31,6 +31,7 @@ pub mod input;
 mod load;
 mod par;
 mod pipelines;
+mod plants;
 mod probe;
 pub mod scene;
 mod targets;

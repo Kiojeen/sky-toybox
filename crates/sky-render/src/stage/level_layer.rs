@@ -7,13 +7,15 @@
 //! Its pieces are also studio placements (`MapMeshPlacement::level_piece`) for the outliner,
 //! floor queries and export; hiding or moving one there hides or moves it here.
 
+use sky_data::level_look::LevelLook;
 use sky_data::look::MapAtmosphere;
 use sky_data::scene::{LEVEL_SCALE, LevelPiece, MapMeshPlacement, level_to_studio};
 use crate::camera::OrbitCamera;
 use glam::{Mat4, Vec3};
-use sky_data::game::env::{EnvZone, Environment, environment_at};
+use sky_data::game::env::{EnvZone, Environment};
+use sky_data::game::level::LevelEvent;
 use sky_data::game::terrain::TerrainKind;
-use crate::level::scene::SceneData;
+use crate::level::scene::{SceneData, event_state};
 use crate::level::{FrameInput, FrameMode, HostTarget, LevelRenderer};
 
 /// Near plane of the level camera, in level units (the studio's 0.2).
@@ -53,6 +55,8 @@ pub struct LevelLayer {
     /// films, whose frames must depend on the film alone; off, so that the tiles of one picture
     /// match.
     pub meter_captures: bool,
+    /// The light asked for, and what is shown.
+    pub look: LevelLook,
     bc_supported: bool,
     renderer: Option<LevelRenderer>,
     level: Option<Loaded>,
@@ -64,6 +68,12 @@ struct Loaded {
     origin: [f32; 3],
     env: Environment,
     zones: Vec<EnvZone>,
+    presets: Vec<(String, Environment)>,
+    events: Vec<LevelEvent>,
+    /// Per scene object: its index in the level and whether the level starts with it.
+    starts: Vec<(usize, bool)>,
+    /// Objects of the level, drawn or not.
+    level_objects: usize,
     to_level: Mat4,
     /// Each scene object's own model (level space).
     object_models: Vec<Mat4>,
@@ -80,11 +90,39 @@ struct Loaded {
     last_time: Option<f32>,
 }
 
+/// What there is to choose in a level.
+pub struct LevelChoices<'a> {
+    /// Areas with a light of their own.
+    pub areas: usize,
+    /// The distinct ones, by name.
+    pub presets: &'a [(String, Environment)],
+    pub events: &'a [LevelEvent],
+}
+
+impl Loaded {
+    fn light_at(&self, look: &LevelLook, p: Vec3) -> Environment {
+        look.environment(&self.env, &self.zones, &self.presets, p)
+    }
+
+    /// Per scene object: what the user hid, then what the running events bring and take away.
+    fn hidden_now(&self, look: &LevelLook) -> Vec<bool> {
+        let state = event_state(&self.events, self.level_objects, |e| look.is_running(e));
+        let one = |(&hidden, &(object, starts)): (&bool, &(usize, bool))| match state.get(object).copied().flatten() {
+            Some(false) => true,
+            Some(true) if !starts => false,
+            _ if starts => hidden,
+            _ => !look.every_event,
+        };
+        self.hidden.iter().zip(&self.starts).map(one).collect()
+    }
+}
+
 impl LevelLayer {
     pub fn new(device: &wgpu::Device) -> Self {
         Self {
             antialias: true,
             meter_captures: false,
+            look: LevelLook::default(),
             bc_supported: device.features().contains(wgpu::Features::TEXTURE_COMPRESSION_BC),
             renderer: None,
             level: None,
@@ -123,6 +161,10 @@ impl LevelLayer {
             origin,
             env: scene.level.env.clone(),
             zones: scene.level.env_zones.clone(),
+            presets: scene.level.env_presets.clone(),
+            events: scene.level.events.clone(),
+            starts: scene.objects.iter().map(|o| (o.object, scene.level.objects[o.object].enabled)).collect(),
+            level_objects: scene.level.objects.len(),
             to_level: to_studio.inverse(),
             object_models: scene.objects.iter().map(|o| scene.level.objects[o.object].transform).collect(),
             cloud_layers,
@@ -215,8 +257,20 @@ impl LevelLayer {
     /// The level's light where the studio point `at` is, for the "Map Matched" lighting.
     pub fn atmosphere(&self, at: Vec3) -> Option<MapAtmosphere> {
         let level = self.level.as_ref()?;
-        let env = environment_at(&level.env, &level.zones, level.to_level.transform_point3(at));
-        Some(atmosphere_of(&env))
+        Some(atmosphere_of(&level.light_at(&self.look, level.to_level.transform_point3(at))))
+    }
+
+    /// What the loaded level offers to choose from.
+    pub fn choices(&self) -> Option<LevelChoices<'_>> {
+        let l = self.level.as_ref()?;
+        Some(LevelChoices { areas: l.zones.iter().filter(|z| z.enabled).count(), presets: &l.presets, events: &l.events })
+    }
+
+    /// Height and direction of the sun at the studio point `at`, degrees.
+    pub fn sun(&self, look: &LevelLook, at: Vec3) -> Option<(f32, f32)> {
+        let level = self.level.as_ref()?;
+        let env = level.light_at(look, level.to_level.transform_point3(at));
+        Some((env.sun_elevation, env.sun_azimuth))
     }
 
     /// Draws the level into `target` (clearing it) when one is loaded and any of it is shown.
@@ -249,7 +303,9 @@ impl LevelLayer {
         if !frame.frozen {
             level.last_time = Some(frame.time);
         }
-        let env = environment_at(&level.env, &level.zones, eye);
+        let look = &self.look;
+        let env = level.light_at(look, eye);
+        let hidden = level.hidden_now(look);
         let derived = env.derived();
         let input = FrameInput {
             view,
@@ -268,19 +324,21 @@ impl LevelLayer {
             } else {
                 FrameMode::Live
             },
-            auto_exposure: !frame.frozen || self.meter_captures,
+            auto_exposure: if frame.frozen { self.meter_captures } else { look.auto_exposure },
             taa: self.antialias,
             // A cropped capture is one tile of a picture: tiles only match when none of them
             // reflects its own part of the screen.
             screen_reflections: !(frame.frozen && camera.crop.is_some()),
             undulation: env.undulation_scale,
             exposure: env.exposure * frame.exposure,
-            fog: true,
-            show_disabled: false,
-            show_clouds: true,
-            show_water: true,
-            show_terrain: true,
-            hidden: &level.hidden,
+            fog: look.fog,
+            // `hidden` has the last word on what an event brings.
+            show_disabled: true,
+            show_clouds: look.clouds,
+            show_water: look.water,
+            show_terrain: look.terrain,
+            show_plants: look.plants,
+            hidden: &hidden,
             hidden_layers: &level.hidden_layers,
             selected: &[],
         };

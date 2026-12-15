@@ -26,6 +26,7 @@ impl Stage {
             lighting: LightingPreset::DaylightPrairie,
             style,
             rig: LightRig::default(),
+            level: Default::default(),
             background: BackgroundMode::Environment,
             pedestal: false,
             kids: vec![KidShow { visible: true, clip: None, fade: None, at: Default::default(), wind: None }; kids],

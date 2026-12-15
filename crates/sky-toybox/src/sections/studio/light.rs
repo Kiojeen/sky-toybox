@@ -4,8 +4,10 @@ use super::tiles::{colour, swatch};
 use crate::core::Cx;
 use crate::stage::Stage;
 use sky_data::kid::wind::WindPreset;
+use sky_data::game::level::event_title;
+use sky_data::level_look::{LevelLight, LevelLook};
 use sky_data::look::{BackgroundMode, LightRig, LightingPreset};
-use sky_ui::theme::space;
+use sky_ui::theme::{Type, space};
 use sky_ui::widgets::{ValueFormat, fold, hint, property_with, scroll_body, segmented, slider_row, toggle_row};
 
 /// Backdrop colours worth a click: green and blue screen, white, grey, black, and two papers.
@@ -15,7 +17,10 @@ const FLAT: [[f32; 3]; 7] =
 pub fn show(ui: &mut egui::Ui, cx: &mut Cx, stage: &mut Stage) {
     scroll_body(ui, "light", |ui| {
         let scene = cx.session.project.scene_mut();
-        fold(ui, "Light", true, |ui| {
+        if scene.level.is_some() {
+            level_folds(ui, &mut scene.level_look, stage);
+        }
+        fold(ui, if scene.level.is_some() { "Light on the kid" } else { "Light" }, true, |ui| {
             property_with(ui, "Mood", |ui| {
                 egui::ComboBox::from_id_salt("mood").width(ui.available_width()).selected_text(mood(scene.lighting)).show_ui(ui, |ui| {
                     for l in LightingPreset::ALL {
@@ -75,6 +80,108 @@ pub fn show(ui: &mut egui::Ui, cx: &mut Cx, stage: &mut Stage) {
         });
         ui.add_space(space::M);
     });
+}
+
+/// What a level can change about itself: its light, what is shown, and its events.
+fn level_folds(ui: &mut egui::Ui, look: &mut LevelLook, stage: &Stage) {
+    fold(ui, "Level light", true, |ui| level_light(ui, look, stage));
+    fold(ui, "Shown in the level", true, |ui| {
+        toggle_row(ui, "Ground", &mut look.terrain);
+        toggle_row(ui, "Grass and flowers", &mut look.plants);
+        toggle_row(ui, "Clouds", &mut look.clouds);
+        toggle_row(ui, "Water", &mut look.water);
+        toggle_row(ui, "Air and fog", &mut look.fog);
+    });
+    fold(ui, "Events and seasons", true, |ui| events(ui, look, stage));
+}
+
+/// Where the level's light comes from, and the sun set by hand.
+pub fn level_light(ui: &mut egui::Ui, look: &mut LevelLook, stage: &Stage) {
+    let level = stage.render.is_ready().then(|| &stage.render.level);
+    let Some((level, choices)) = level.and_then(|l| Some((l, l.choices()?))) else {
+        hint(ui, "The choices appear when the level has loaded.");
+        return;
+    };
+    let name = |l: &LevelLight| match l {
+        LevelLight::Areas => "As in the game".to_owned(),
+        LevelLight::Base => "The level's own, everywhere".to_owned(),
+        LevelLight::Area(n) => n.clone(),
+    };
+    property_with(ui, "From", |ui| {
+        egui::ComboBox::from_id_salt("level-light").width(ui.available_width()).height(320.0).selected_text(name(&look.light)).show_ui(ui, |ui| {
+            let areas = choices.presets.iter().map(|(n, _)| LevelLight::Area(n.clone()));
+            for l in [LevelLight::Areas, LevelLight::Base].into_iter().chain(areas) {
+                let text = name(&l);
+                if ui.selectable_label(look.light == l, text).clicked() {
+                    look.light = l;
+                    (look.sun_height, look.sun_direction) = (None, None);
+                }
+            }
+        });
+    });
+    hint(ui, match (&look.light, choices.areas) {
+        (LevelLight::Areas, 0) => "This level has one light everywhere.".to_owned(),
+        (LevelLight::Areas, n) => format!("{n} areas have a light of their own; it changes as the camera moves."),
+        (LevelLight::Base, _) => "Without the light of any area.".to_owned(),
+        (LevelLight::Area(_), _) => "The light of one area, used everywhere.".to_owned(),
+    });
+    let own = LevelLook { sun_height: None, sun_direction: None, ..look.clone() };
+    let at = stage.camera.eye();
+    if let (Some(now), Some(own)) = (level.sun(look, at), level.sun(&own, at)) {
+        let sun = |ui: &mut egui::Ui, name, v: f32, range, own: f32, set: &mut Option<f32>| {
+            let mut to = v;
+            slider_row(ui, name, &mut to, range, own, ValueFormat::DEGREES);
+            if to != v {
+                *set = (to != own).then_some(to);
+            }
+        };
+        sun(ui, "Sun height", now.0, -10.0..=90.0, own.0, &mut look.sun_height);
+        sun(ui, "Sun direction", wrapped(now.1), -180.0..=180.0, wrapped(own.1), &mut look.sun_direction);
+    }
+    slider_row(ui, "Brightness", &mut look.brightness, -3.0..=3.0, 0.0, ValueFormat::plain(1));
+    slider_row(ui, "Haze", &mut look.haze, 0.0..=4.0, 1.0, ValueFormat::PERCENT);
+    toggle_row(ui, "Adapt to the picture", &mut look.auto_exposure);
+    let plain = look.clone().with_light_of(&LevelLook::default());
+    if *look != plain && ui.button("Reset the level's light").clicked() {
+        *look = plain;
+    }
+}
+
+/// Degrees from -180 to 180.
+fn wrapped(deg: f32) -> f32 {
+    (deg + 180.0).rem_euclid(360.0) - 180.0
+}
+
+fn events(ui: &mut egui::Ui, look: &mut LevelLook, stage: &Stage) {
+    let Some(choices) = stage.render.is_ready().then(|| stage.render.level.choices()).flatten() else {
+        hint(ui, "The choices appear when the level has loaded.");
+        return;
+    };
+    if choices.events.is_empty() {
+        hint(ui, "No event changes this level.");
+    } else {
+        ui.horizontal(|ui| {
+            let running = choices.events.iter().filter(|e| look.is_running(&e.name)).count();
+            ui.label(Type::Caption.weak(format!("{running} of {} running", choices.events.len())));
+            if !look.events.is_empty() && ui.small_button("Stop all").clicked() {
+                look.events.clear();
+            }
+        });
+        for e in choices.events {
+            let mut on = look.is_running(&e.name);
+            let count = |n: usize, what: &str| format!("{what} {n} thing{}", if n == 1 { "" } else { "s" });
+            let tip = match (e.show.len(), e.hide.len()) {
+                (s, 0) => count(s, "Adds"),
+                (0, h) => count(h, "Takes away"),
+                (s, h) => format!("{}, takes away {h}", count(s, "Adds")),
+            };
+            if ui.checkbox(&mut on, event_title(&e.name)).on_hover_text(tip).changed() {
+                look.set_running(&e.name, on);
+            }
+        }
+    }
+    toggle_row(ui, "Everything at once", &mut look.every_event);
+    hint(ui, "Shows all the game keeps back until an event, season or quest.");
 }
 
 pub fn mood(l: LightingPreset) -> &'static str {

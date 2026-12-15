@@ -12,6 +12,7 @@ use sky_data::game::terrain::{self, TerrainKind};
 use super::LevelRenderer;
 use super::clouds::CloudVolume;
 use super::frame::{self, CLOUD_NOISE, CloudParams, LayerGpu, ObjectGpu};
+use super::plants::GpuMeadow;
 use super::scene::{self, SceneData};
 use super::textures::{self, Textures};
 
@@ -91,6 +92,7 @@ pub(super) struct GpuScene {
     pub terrain_draws: Vec<TerrainDraw>,
     /// Number of terrain layers; hiding "layer" `layer_count` hides the clouds.
     pub layer_count: usize,
+    pub plants: Option<GpuMeadow>,
     pub clouds: Option<CloudGpu>,
     pub water: Option<(wgpu::Buffer, u32)>,
     /// Some of the water is clear, so it reflects the screen (ooze does not).
@@ -262,6 +264,7 @@ impl LevelRenderer {
                 .collect(),
             terrain_draws: terrain.draws,
             layer_count: scene.terrain.as_ref().map_or(0, |t| t.layers.len()),
+            plants: scene.plants.clone().map(GpuMeadow::new),
             clouds: match &scene.clouds {
                 Some(c) => Some(self.upload_clouds(device, queue, c)?),
                 None => None,

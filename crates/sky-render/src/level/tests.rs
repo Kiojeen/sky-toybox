@@ -127,6 +127,7 @@ fn with_input<T>(
         show_disabled: true,
         show_clouds: true,
         show_water: true,
+        show_plants: true,
         show_terrain: true,
         hidden,
         hidden_layers: &[],
@@ -375,7 +376,8 @@ impl Host {
         let drew = with_input(scene, (Self::SIZE[0], Self::SIZE[1]), eye, &[], &[], |mut f| {
             f.mode = mode;
             // Their surface is traced through noise, so it never repeats to the last digit.
-            f.show_clouds = false;
+            // Blades of grass are thinner than a pixel, so theirs does not either.
+            (f.show_clouds, f.show_plants) = (false, false);
             r.render_into(device, queue, &mut encoder, &f, &target)
         });
         assert!(drew);
@@ -512,4 +514,28 @@ fn every_level_loads() {
         eprintln!("{:<32} {:>5} objects {:>4} textures {missing:>3} missing {cloud}", info.id, scene.objects.len(), scene.textures.len());
     }
     assert!(failures.is_empty(), "{}", failures.join("\n"));
+}
+
+/// Ground level pictures for judging grass. `SKY_LEVELS` picks the levels.
+#[test]
+#[ignore = "for looking at"]
+fn ground_pictures() {
+    let Some(rig) = Rig::new("ground_pictures") else { return };
+    let dir = target_dir("shots-ground");
+    let only = std::env::var("SKY_SPOT").ok().and_then(|s| s.parse::<usize>().ok());
+    let levels = std::env::var("SKY_LEVELS").unwrap_or_else(|_| "Prairie_ButterflyFields,Rain,DayEnd".into());
+    for name in levels.split(',') {
+        let scene = rig.load(name);
+        let mut r = rig.renderer(&scene, (960, 540));
+        for (n, yaw) in [0.6f32, 2.2, 3.7, 5.2, 1.4, 3.0].into_iter().enumerate() {
+            let mut eye = Eye { yaw, pitch: -0.18, ..Eye::spawn(&scene) };
+            if let Some(p) = only.and_then(|i| scene.level.plants.get(i + n)) {
+                eye.at = p.center - eye.forward() * 5.0 + Vec3::Y * 0.5;
+            }
+            for _ in 0..12 {
+                draw(&rig, &mut r, &scene, eye, |i| i.show_disabled = false);
+            }
+            write_png(&dir.join(format!("{name}-{n}.png")), 960, 540, &rig.capture(&r));
+        }
+    }
 }

@@ -7,6 +7,7 @@
 use crate::camera::CameraTrack;
 use serde::{Deserialize, Serialize};
 use sky_data::kid::wind::WindSettings;
+use sky_data::level_look::LevelLook;
 use sky_data::look::{LightRig, LightingPreset, RenderStyle};
 use std::path::PathBuf;
 
@@ -198,6 +199,8 @@ pub struct ShotLook {
     pub style: Option<RenderStyle>,
     pub lighting: Option<LightingPreset>,
     pub rig: Option<LightRig>,
+    /// Light of the level; what the level shows stays as in the scene.
+    pub level: Option<LevelLook>,
     pub wind: Option<WindSettings>,
     pub grade: Grade,
 }

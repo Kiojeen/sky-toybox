@@ -32,6 +32,8 @@ pub(super) struct Pipelines {
     pub mesh_translucent: wgpu::RenderPipeline,
     pub mesh_glow: wgpu::RenderPipeline,
     pub mesh_spirit: wgpu::RenderPipeline,
+    /// Grass blades and flowers.
+    pub plants: wgpu::RenderPipeline,
     pub clouds: wgpu::RenderPipeline,
     pub water: wgpu::RenderPipeline,
     pub atmosphere: wgpu::RenderPipeline,
@@ -224,6 +226,10 @@ const LIGHT_ATTRS: [wgpu::VertexAttribute; 3] = wgpu::vertex_attr_array![6 => Un
 /// Position, then 1 for ooze (`OceanDarkMesh`) or 0 for clear water.
 const WATER_ATTRS: [wgpu::VertexAttribute; 2] = wgpu::vertex_attr_array![0 => Float32x3, 1 => Float32];
 
+/// Position, colour and rank, baked light, size and growth.
+const PLANT_ATTRS: [wgpu::VertexAttribute; 5] =
+    wgpu::vertex_attr_array![0 => Float32x3, 1 => Unorm8x4, 2 => Unorm8x4, 3 => Unorm8x4, 4 => Float32x2];
+
 impl Pipelines {
     pub fn new(device: &wgpu::Device, layouts: &Layouts) -> Self {
         use wgpu::CompareFunction::{Greater, GreaterEqual};
@@ -237,6 +243,7 @@ impl Pipelines {
         let terrain_sh = shader("terrain.wgsl", include_str!("shaders/terrain.wgsl"));
         let mesh_sh = shader("mesh.wgsl", include_str!("shaders/mesh.wgsl"));
         let water_sh = shader("water.wgsl", include_str!("shaders/water.wgsl"));
+        let plants_sh = shader("plants.wgsl", include_str!("shaders/plants.wgsl"));
         let clouds_sh = shader("clouds.wgsl", include_str!("shaders/clouds.wgsl"));
         let post_sh = shader("post.wgsl", include_str!("shaders/post.wgsl"));
 
@@ -319,6 +326,22 @@ impl Pipelines {
             mesh_translucent: mesh("mesh translucent", 2, "fs_blend", Some(PREMULTIPLIED), false),
             mesh_glow: mesh("mesh glow", 3, "fs_blend", Some(ADDITIVE), false),
             mesh_spirit: mesh("mesh spirit", 5, "fs_blend", Some(ADDITIVE), false),
+            plants: pipeline(device, PipeDesc {
+                label: "plants",
+                layout: &frame_only,
+                module: &plants_sh,
+                vs: "vs_main",
+                fs: Some("fs_main"),
+                buffers: &[Some(wgpu::VertexBufferLayout {
+                    array_stride: std::mem::size_of::<super::plants::Plant>() as u64,
+                    step_mode: wgpu::VertexStepMode::Instance,
+                    attributes: &PLANT_ATTRS,
+                })],
+                format: HDR_FORMAT,
+                blend: None,
+                depth: depth_state(true, Greater),
+                constants: &[],
+            }),
             clouds: pipeline(device, PipeDesc {
                 label: "clouds",
                 layout: &clouds_layout,

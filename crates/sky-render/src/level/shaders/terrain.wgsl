@@ -168,24 +168,27 @@ fn shade_sand(i: TerrainOutInv, l: Layer, snow: bool) -> vec4f {
 
 fn shade_grass(i: TerrainOutInv, l: Layer) -> vec4f {
     let xz = i.world.xz * l.color.w;
-    let uv0 = vec4f(xz * 0.17, xz * vec2f(0.39, 0.25));
     let t = frame.eye.w;
-    let uvm = vec4f(xz / 18.0 + vec2f(t * 0.004, 0.0), xz / 28.8 + vec2f(0.0, t * 0.003));
-    let g1 = sample_top(l, uv0.xy);
-    let g2 = sample_top(l, uv0.zw).xy * 2.0 - vec2f(1.0);
-    let n12 = (g1.xy - vec2f(0.5)) * g2 + vec2f(0.5);
-    let blade = g1.z;
-    let m1 = sample_mask(l, uvm.xy);
-    let m2 = sample_side(l, uvm.zw - n12 * 0.01);
-    let m3 = sample_side(l, uvm.xy * 5.882353 - n12 * 0.125 + m2.xy * 0.03);
+    // Two wide waves of wind cross each other: xy bends the blades, z is how far they stand up.
+    let w1 = sample_side(l, xz / 18.0 + vec2f(t * 0.004, 0.0));
+    let w2 = sample_side(l, xz / 28.8 + vec2f(0.0, t * 0.003)).xy * 2.0 - vec2f(1.0);
+    let wind = (w1.xy - vec2f(0.5)) * w2 + vec2f(0.5);
+    let stand = w1.z;
+    let m1 = sample_mask(l, xz * 0.17);
+    let m2 = sample_top(l, xz * vec2f(0.39, 0.25) - wind * 0.01);
+    let m3 = sample_top(l, xz - wind * 0.125 + m2.xy * 0.03);
     let a = clamp((smoothstep(0.0, 0.75, i.weight) * 2.0 + m1.z * 0.5 + m2.z - 1.5) * 2.0, 0.0, 1.0);
     let rough = l.pbr.y;
-    let tilt = ((mix(m2.xy, m3.xy, vec2f(blade)) * 2.0 - vec2f(1.0)) * (3.0 - 2.0 * rough)
-        + (n12 * 2.0 - vec2f(1.0)) * blade * 0.5) * blade * (m1.y * 2.0 + 0.25);
+    let to_eye = frame.eye.xyz - i.world;
+    let dist = length(to_eye);
+    let v = to_eye / max(dist, 1e-4);
+    // From a hand's breadth away the pattern would look like ripples on water.
+    let near = smoothstep(0.5, 8.0, dist) * 0.75 + 0.25;
+    let tilt = near * ((mix(m2.xy, m3.xy, vec2f(stand)) * 2.0 - vec2f(1.0)) * (3.0 - 2.0 * rough)
+        + (wind * 2.0 - vec2f(1.0)) * stand * 0.5) * stand * (m1.y * 2.0 + 0.25);
     let n0 = normalize(i.normal);
     let n1 = n0 + vec3f(tilt.x, 0.0, tilt.y) * 0.5;
     let n2 = n0 + vec3f(tilt.x, 0.0, tilt.y) * 1.25;
-    let v = normalize(frame.eye.xyz - i.world);
     let l_sun = -frame.sun_dir.xyz;
     let albedo = l.color.rgb;
     let metal = l.pbr.x;

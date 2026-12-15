@@ -113,16 +113,21 @@ impl Panel for P {
 /// Where a panel opens when it is not on screen.
 fn home(p: P) -> Edge {
     match p {
-        P::Closet | P::Levels | P::Props => Edge::Left,
+        P::Closet | P::Outfit | P::Suggest | P::Looks | P::Levels | P::Props | P::Scene => Edge::Left,
         P::Playback => Edge::Bottom,
         _ => Edge::Right,
     }
 }
 
+/// Names the arrangements are stored under. Change them when the panels move for good, so that
+/// everyone gets the new places.
+const AVATAR_DOCK: &str = "avatar-2";
+const WORLD_DOCK: &str = "world-2";
+
 fn avatar_layout() -> DockLayout<P> {
     DockLayout {
-        left: Side::new(324.0, [Stack::new([P::Closet])]),
-        right: Side::new(324.0, [Stack::new([P::Outfit, P::Suggest, P::Looks]), Stack::new([P::Emotes, P::Pose, P::Style, P::Light, P::Capture])]),
+        left: Side::new(324.0, [Stack::new([P::Closet, P::Outfit, P::Suggest, P::Looks])]),
+        right: Side::new(324.0, [Stack::new([P::Emotes, P::Pose, P::Style, P::Light, P::Capture])]),
         bottom: Side::new(132.0, [Stack::new([P::Playback])]),
         floats: Vec::new(),
     }
@@ -130,8 +135,8 @@ fn avatar_layout() -> DockLayout<P> {
 
 fn world_layout() -> DockLayout<P> {
     DockLayout {
-        left: Side::new(308.0, [Stack::new([P::Levels, P::Props])]),
-        right: Side::new(312.0, [Stack::new([P::Scene]), Stack::new([P::Selected, P::Camera, P::Light, P::Style, P::Capture])]),
+        left: Side::new(308.0, [Stack::new([P::Levels, P::Props, P::Scene])]),
+        right: Side::new(324.0, [Stack::new([P::Light, P::Camera, P::Selected, P::Style, P::Capture])]),
         bottom: Side { collapsed: true, ..Side::new(132.0, [Stack::new([P::Playback])]) },
         floats: Vec::new(),
     }
@@ -165,8 +170,8 @@ impl Studio {
     pub fn new(prefs: &Prefs) -> Self {
         Self {
             panels: Panels::default(),
-            avatar: load_dock(prefs, "avatar", avatar_layout()),
-            world: load_dock(prefs, "world", world_layout()),
+            avatar: load_dock(prefs, AVATAR_DOCK, avatar_layout()),
+            world: load_dock(prefs, WORLD_DOCK, world_layout()),
             now: Section::Avatar,
         }
     }
@@ -311,8 +316,8 @@ impl Pane for Studio {
     }
 
     fn store(&mut self, prefs: &mut Prefs) {
-        store_dock(prefs, "avatar", &mut self.avatar);
-        store_dock(prefs, "world", &mut self.world);
+        store_dock(prefs, AVATAR_DOCK, &mut self.avatar);
+        store_dock(prefs, WORLD_DOCK, &mut self.world);
     }
 }
 

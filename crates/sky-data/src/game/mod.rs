@@ -8,6 +8,7 @@
 //! * [`meshopt`]: the meshoptimizer vertex codec used by `baked`.
 //! * [`terrain`]: the engine's built-in terrain material table.
 //! * [`mesh`]: `.mesh` geometry, skinning, skeletons and markers.
+//! * [`plants`]: where grass blades and flowers grow.
 //! * [`ktx`]: `.ktx` textures: GPU upload prep and CPU decoding.
 //! * [`texture`]: every mip/layer of a `.ktx`, formats, channels, `ImageDefs`,
 //!   UI atlas sprites, a texture catalog with usage, PNG export.
@@ -20,6 +21,7 @@ pub mod ktx;
 pub mod level;
 pub mod mesh;
 pub mod meshopt;
+pub mod plants;
 pub mod progress;
 pub mod terrain;
 pub mod texture;

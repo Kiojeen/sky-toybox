@@ -300,7 +300,7 @@ fn describe(a: &Project, b: &Project) -> &'static str {
         if s.wind != t.wind {
             return "wind";
         }
-        if s.lighting != t.lighting || s.rig != t.rig || s.background != t.background {
+        if s.lighting != t.lighting || s.rig != t.rig || s.background != t.background || s.level_look != t.level_look {
             return "light";
         }
         if s.bookmarks != t.bookmarks {

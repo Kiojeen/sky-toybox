@@ -5,11 +5,12 @@
 use crate::level::object_look;
 use crate::level::scene::{self, ObjectData, SceneData, TerrainData, TerrainLayer};
 use glam::{Mat4, Vec2, Vec3, Vec4};
-use sky_data::game::env::{Derived, environment_at};
+use sky_data::game::env::Derived;
 use sky_data::game::install::{GameInstall, LevelInfo};
 use sky_data::game::level::ShaderFamily;
 use sky_data::game::terrain::{self, TerrainKind};
 use sky_data::game::{Progress, baked, ktx};
+use sky_data::level_look::LevelLook;
 use sky_data::scene::{LevelPiece, level_to_studio};
 use sky_exchange::realm::{ExportRealm, LevelSurface};
 use sky_exchange::scene::{ExportMesh, ExportSceneData};
@@ -34,6 +35,8 @@ pub struct LevelSource {
     pub info: LevelInfo,
     /// The world point at the studio's origin.
     pub origin: [f32; 3],
+    /// The light it was given.
+    pub look: LevelLook,
     /// The light rig's exposure.
     pub exposure: f32,
     /// The average luminance the picture on stage is exposed for
@@ -56,7 +59,7 @@ pub fn light_level(out: &mut ExportSceneData, src: &LevelSource, blend: bool, pr
 fn light_from(out: &mut ExportSceneData, data: &SceneData, src: &LevelSource, blend: bool) {
     let to_level = level_to_studio(Vec3::from(src.origin)).inverse();
     let eye = to_level.transform_point3(Vec3::from(out.camera_eye));
-    let env = environment_at(&data.level.env, &data.level.env_zones, eye);
+    let env = src.look.environment(&data.level.env, &data.level.env_zones, &data.level.env_presets, eye);
     let d = env.derived();
     let texture = |name: &str| {
         let img = ktx::load(src.install.image_path(name)?).ok()?;

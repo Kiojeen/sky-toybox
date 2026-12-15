@@ -148,7 +148,17 @@ Useful classes beyond geometry:
 | `MapShrine`, `AncientSpirit`, `MeditationArea`, `SeasonMeditationShrine`, `BenchChat`, `StreamingCrystal` | Refer to a key frame each |
 | `Npc` | `defName`, the `NpcDefs` row |
 | `SoundEmitter`, `PlayMusic` | Event names; 4,140 of 4,212 uses resolve, the rest are old cut scenes |
+| `FlowerPatch` | Grass blades and flowers, see below |
 | `BirdV2`, `Crab`, `Jellyfish`, `BirdFlock` | Spawners of creatures, by mesh name |
+
+### Grass and flowers
+
+3,158 `FlowerPatch` objects in 70 levels. Each is a volume (`shape`: 0 whole level, 1 sphere, 2 box;
+`scale` is the half extent) and a terrain `material`. On ground of that material inside the volume grow
+`density` plants per square metre: round blossoms (`type` 0; `size` across, `height` above the ground)
+or blades of grass (`type` 1, about 10 cm whatever the size says). Colours are linear.
+`growPercentage` 0 means an event grows them later. Their places are not stored, so ours differ from
+the game's in detail.
 
 ### Cameras
 
