@@ -6,6 +6,7 @@
 //! * [`engine`]: plays sheets and hands, sample by sample, through [`audio::Player`] or into a file.
 //! * [`record`], [`practice`]: from playing to a sheet, and from a sheet to playing.
 //! * [`formats`]: the community's sheet files, MIDI files and note text, in and out.
+//! * [`notation`]: a sheet as staff notation, engraved, and as MusicXML or PDF.
 //! * [`midi`]: keyboards that are plugged in.
 //! * [`tunes`]: a few old tunes to begin with.
 
@@ -13,6 +14,7 @@ pub mod engine;
 pub mod formats;
 pub mod instrument;
 pub mod midi;
+pub mod notation;
 pub mod pad;
 pub mod practice;
 pub mod record;

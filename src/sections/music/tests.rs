@@ -4,7 +4,7 @@ use super::*;
 use crate::core::Section;
 use crate::dev::{SIZES, Window};
 use egui::{Pos2, pos2};
-use files::Format;
+use files::{Format, ScoreFile};
 use music::midi::{Connection, Keyboard, Port, Ports, Sink, Wanted};
 use music::sheet::{Grid, Place};
 use music::{BEAT, Layer, Note};
@@ -312,7 +312,7 @@ fn sheets_go_out_and_come_back_in() {
         w.app.with_cx(&ctx, 0.0, |cx, _, s, _| s.music.room.save(cx, f, path.clone()));
         until(&mut w, "nothing is written", |w| !room(w).files.is_busy());
         assert!(path.exists(), "{f:?}: {:?}", w.app.notes.message.as_ref().map(|m| &m.text));
-        if matches!(f, Format::Picture | Format::Sound) {
+        if matches!(f, Format::Picture | Format::Notation | Format::Sound) {
             continue;
         }
         w.app.with_cx(&ctx, 0.0, |cx, _, s, _| s.music.room.import(cx, vec![path]));
@@ -504,4 +504,144 @@ fn the_search_finds_sheets_and_instruments() {
     }
     let r = room(&mut w);
     assert!(r.desk.sheet().name == "Lullaby" && matches!(r.desk.home, Home::Own(_)));
+}
+
+/// A sheet with what notation has to cope with: two hands, held and dotted notes, triplets,
+/// sixteenths, chords with seconds, a tie over a barline and drums.
+fn exercise() -> Sheet {
+    let mut s = Sheet { name: "Exercise".into(), author: "Test".into(), bpm: 96.0, tonic: 3, layers: vec![Layer::of("Flute"), Layer::of("Cello"), Layer::of("Percussion")], ..Sheet::default() };
+    let t = |sixteenths: u32| sixteenths * BEAT / 4;
+    let mut at = |layer: usize, start: u32, key: u8, len: u32| s.layers[layer].notes.push(Note::new(start, key, len));
+    for (i, key) in [7u8, 8, 9, 10, 11, 12, 13, 14].into_iter().enumerate() {
+        at(0, t(i as u32), key, t(1));
+    }
+    at(0, t(8), 11, t(6));
+    at(0, t(14), 9, t(2));
+    for i in 0..3 {
+        at(0, t(16) + i * BEAT / 3, 9 + i as u8, BEAT / 3);
+    }
+    for key in [7, 8, 11] {
+        at(0, t(20), key, t(4));
+    }
+    at(0, t(24), 4, t(12));
+    at(0, t(38), 6, t(2));
+    at(0, t(40), 14, t(8));
+    at(0, t(52), 0, t(2));
+    at(0, t(56), 2, t(8));
+    for bar in 0..4 {
+        at(1, t(bar * 16), 7 + bar as u8 % 3, t(16));
+        at(1, t(bar * 16 + 4), 11, t(4));
+        at(1, t(bar * 16 + 8), 9, t(8));
+        for beat in 0..4 {
+            at(2, t(bar * 16 + beat * 4), if beat % 2 == 0 { 0 } else { 3 }, t(2));
+            if bar % 2 == 1 {
+                at(2, t(bar * 16 + beat * 4 + 2), 7, t(2));
+            }
+        }
+    }
+    s.settle();
+    s
+}
+
+fn score_ready(w: &mut Window) {
+    w.frames(2);
+    until(w, "the sheet is not engraved", |w| room(w).score.is_ready());
+    w.frames(2);
+}
+
+fn open_score(w: &mut Window, sheet: Sheet) {
+    let r = room(w);
+    r.desk.open(sheet, Home::New);
+    ready(w);
+    room(w).show = Show::Score;
+    score_ready(w);
+}
+
+#[test]
+fn the_sheet_as_notation_at_every_size() {
+    let sizes = SIZES.into_iter().chain([("tile", [640.0, 1054.0]), ("small", [480.0, 527.0])]);
+    for (tag, size) in sizes {
+        let Some(mut w) = open("music-score", size) else { return };
+        let ode = room(&mut w).starters[1].clone();
+        open_score(&mut w, ode);
+        w.shot(&format!("score-{tag}"));
+        assert!(room(&mut w).score.systems() > 0);
+        open_score(&mut w, exercise());
+        w.shot(&format!("score-exercise-{tag}"));
+        if tag != "m" {
+            continue;
+        }
+        for (n, name) in [(2, "round"), (3, "lullaby")] {
+            let tune = room(&mut w).starters[n].clone();
+            open_score(&mut w, tune);
+            w.shot(&format!("score-{name}"));
+        }
+        w.app.prefs.music.each_staff = true;
+        score_ready(&mut w);
+        w.shot("score-lullaby-each");
+        w.app.prefs.music.each_staff = false;
+        open_score(&mut w, Sheet::default());
+        w.shot("score-empty");
+    }
+}
+
+#[test]
+fn notation_follows_the_playhead_and_a_click_goes_there() {
+    let Some(mut w) = open("music-score-play", SIZES[1].1) else { return };
+    let tune = room(&mut w).starters[0].clone();
+    open_score(&mut w, tune);
+    w.hit("Play");
+    run(&mut w, 3.0);
+    w.shot("score-playing");
+    w.press(Key::Space, Modifiers::NONE);
+    let before = room(&mut w).stand.position();
+    assert!(before > f64::from(BEAT));
+    // Somewhere to the right on the first system is later than its start.
+    let area = room(&mut w).score.area.unwrap();
+    w.click(area.center());
+    let after = room(&mut w).stand.position();
+    assert!(after != before && after > 0.0, "{before} {after}");
+    assert_eq!(after % f64::from(BEAT / 2), 0.0, "on a note");
+    w.app.prefs.music.white = false;
+    w.frames(3);
+    w.shot("score-dark-paper");
+    // A staff for every layer, and only the selected one.
+    w.hit("A staff each");
+    score_ready(&mut w);
+    w.shot("score-each");
+    w.hit("This layer");
+    score_ready(&mut w);
+    w.shot("score-one-layer");
+}
+
+#[test]
+fn notation_in_the_light_theme_and_its_exports() {
+    let Some(mut w) = open("music-score-files", SIZES[1].1) else { return };
+    w.app.prefs.theme = ui::UiThemeId::PaperLight;
+    w.app.prefs.music.white = true;
+    let ctx = w.ctx.clone();
+    ui::apply_scaled(&ctx, 13.0, 1.0, ui::UiThemeId::PaperLight);
+    open_score(&mut w, exercise());
+    w.tab("Export");
+    w.frames(3);
+    w.shot("score-light");
+    let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("target/tests/score");
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).unwrap();
+    let ode = room(&mut w).starters[1].clone();
+    for (sheet, stem) in [(exercise(), "exercise"), (ode, "ode")] {
+        open_score(&mut w, sheet);
+        for kind in ScoreFile::ALL {
+            let f = Format::Notation;
+            (w.app.prefs.music.format, w.app.prefs.music.score_file) = (f, kind);
+            let path = dir.join(format!("{stem}.{}", kind.filter().1[0]));
+            w.app.with_cx(&ctx, 0.0, |cx, _, s, _| s.music.room.save(cx, f, path.clone()));
+            until(&mut w, "nothing is written", |w| !room(w).files.is_busy());
+            assert!(std::fs::metadata(&path).is_ok_and(|m| m.len() > 1_000), "{kind:?}: {:?}", w.app.notes.message.as_ref().map(|m| &m.text));
+        }
+    }
+    assert!(std::fs::read(dir.join("ode.pdf")).unwrap().starts_with(b"%PDF"));
+    w.app.prefs.music.score_file = ScoreFile::Pdf;
+    w.frames(3);
+    w.shot("score-export-panel");
 }

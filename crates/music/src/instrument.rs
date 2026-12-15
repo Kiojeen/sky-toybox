@@ -151,6 +151,17 @@ pub fn written(id: &str) -> (Written, u8) {
     (how, k.program)
 }
 
+/// How a sound of the program's table is tuned.
+pub fn tuning(id: &str) -> Option<Tuning> {
+    TABLE.iter().find(|k| k.id == id).map(|k| k.tuning)
+}
+
+/// Whether holding a key holds the note, for those who have no install to ask: what blows, bows
+/// or sings does.
+pub fn holds(id: &str) -> bool {
+    TABLE.iter().any(|k| k.id == id && (matches!(k.family, "wind" | "bass") || matches!(k.id, "Violin" | "MicAurora")))
+}
+
 /// The sound among `ids` that is closest to a General MIDI program.
 pub fn closest<'a>(program: u8, ids: impl Iterator<Item = &'a str>) -> Option<&'a str> {
     // Families of eight programs; strings and solo strings belong together, as do brass and reeds.

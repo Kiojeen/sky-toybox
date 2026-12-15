@@ -1,6 +1,6 @@
 //! What the Music section remembers about the user.
 
-use super::files::Format;
+use super::files::{Format, ScoreFile};
 use audio::bank::wav::WavFormat;
 use music::midi::{Map, Wanted};
 use music::sheet::Grid;
@@ -42,6 +42,10 @@ pub struct MusicPrefs {
     pub white: bool,
     /// The sheet picture shows every layer, not only the selected one.
     pub every_layer: bool,
+    /// Notation has a staff for every layer, not one pair for two hands.
+    pub each_staff: bool,
+    /// The kind of file staff notation is exported as.
+    pub score_file: ScoreFile,
     pub quality: WavFormat,
 }
 
@@ -60,6 +64,8 @@ impl Default for MusicPrefs {
             last: None,
             white: true,
             every_layer: true,
+            each_staff: false,
+            score_file: ScoreFile::Pdf,
             quality: WavFormat::Pcm16,
         }
     }

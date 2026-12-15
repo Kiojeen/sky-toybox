@@ -32,11 +32,33 @@ pub enum Format {
     Letters,
     Midi,
     Picture,
+    Notation,
     Sound,
 }
 
+/// What staff notation is written as.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub enum ScoreFile {
+    #[default]
+    Pdf,
+    MusicXml,
+    Picture,
+}
+
+impl ScoreFile {
+    pub const ALL: [Self; 3] = [Self::Pdf, Self::MusicXml, Self::Picture];
+
+    pub fn filter(self) -> Filter {
+        match self {
+            Self::Pdf => ("PDF", &["pdf"]),
+            Self::MusicXml => ("MusicXML", &["musicxml", "xml"]),
+            Self::Picture => ("PNG picture", &["png"]),
+        }
+    }
+}
+
 impl Format {
-    pub const ALL: [Self; 7] = [Self::Studio, Self::Composed, Self::Recorded, Self::Letters, Self::Midi, Self::Picture, Self::Sound];
+    pub const ALL: [Self; 8] = [Self::Studio, Self::Composed, Self::Recorded, Self::Letters, Self::Midi, Self::Picture, Self::Notation, Self::Sound];
 
     pub fn label(self) -> &'static str {
         match self {
@@ -45,7 +67,8 @@ impl Format {
             Self::Recorded => "Sky Music, recorded",
             Self::Letters => "Note text",
             Self::Midi => "MIDI file",
-            Self::Picture => "Picture",
+            Self::Picture => "Picture of pads",
+            Self::Notation => "Sheet music",
             Self::Sound => "Sound",
         }
     }
@@ -57,6 +80,8 @@ impl Format {
             Self::Letters => ("Text", &["txt"]),
             Self::Midi => ("MIDI file", &["mid", "midi"]),
             Self::Picture => ("PNG picture", &["png"]),
+            // Unless another kind was chosen: see [`ScoreFile`].
+            Self::Notation => ScoreFile::Pdf.filter(),
             Self::Sound => ("WAV sound", &["wav"]),
         }
     }
@@ -69,6 +94,7 @@ impl Format {
             Self::Letters => "A1 to C5, for a chat or a post. Notes struck together stand together",
             Self::Midi => "For music programs, with a track for each layer and the pitches you hear",
             Self::Picture => "Pages of small pads to print or to look at while playing",
+            Self::Notation => "Staff notation: A4 pages to print as PDF or pictures, or MusicXML for MuseScore and other notation programs",
             Self::Sound => "The sheet as it sounds here, with every layer",
         }
     }
@@ -330,9 +356,13 @@ impl Room {
 
     // ---- out ----
 
+    fn filter_of(&self, cx: &Cx, f: Format) -> Filter {
+        if f == Format::Notation { cx.prefs.music.score_file.filter() } else { f.filter() }
+    }
+
     fn suggestion(&self, cx: &Cx, f: Format) -> PathBuf {
         let dir = self.files.last.clone().unwrap_or_else(|| cx.prefs.exports());
-        let ext = f.filter().1[0];
+        let ext = self.filter_of(cx, f).1[0];
         dir.join(format!("{}.{ext}", safe_file_name(&self.desk.sheet().name)))
     }
 
@@ -344,7 +374,7 @@ impl Room {
         }
         if !self.files.is_busy() {
             let f = cx.prefs.music.format;
-            self.files.save = Some((f, Pick::save(cx.ctx, &self.suggestion(cx, f), "Export the sheet", Some(f.filter()))));
+            self.files.save = Some((f, Pick::save(cx.ctx, &self.suggestion(cx, f), "Export the sheet", Some(self.filter_of(cx, f)))));
         }
     }
 
@@ -367,6 +397,29 @@ impl Room {
                 self.files.writing = Some(Job::start(cx.jobs, cx.ctx, label, move |_| {
                     let n = pages::write(&ctx, &sheet, &choice, &path)?.len();
                     let text = if n > 1 { format!("{exported} and {} more pages beside it", n - 1) } else { exported };
+                    Ok((path, text))
+                }));
+                return;
+            }
+            Format::Notation => {
+                let (ctx, options, set) = (cx.ctx.clone(), self.score_options(cx), &cx.prefs.music);
+                let (kind, white) = (set.score_file, set.white);
+                self.files.remarks = None;
+                self.files.writing = Some(Job::start(cx.jobs, cx.ctx, label, move |p| {
+                    let text = match kind {
+                        ScoreFile::MusicXml => {
+                            super::score::write_musicxml(&sheet, &options, &path, p)?;
+                            exported
+                        }
+                        ScoreFile::Pdf => match super::score::write_pdf(&sheet, &options, &path, p)? {
+                            0 => exported,
+                            _ => format!("{exported}. Some letters are not in the PDF's font and show as question marks; a picture keeps them"),
+                        },
+                        ScoreFile::Picture => match super::score::write_pictures(&ctx, &sheet, &options, white, &path, p)?.len() {
+                            1 => exported,
+                            n => format!("{exported} and {} more pages beside it", n - 1),
+                        },
+                    };
                     Ok((path, text))
                 }));
                 return;
@@ -419,7 +472,8 @@ impl Room {
             section_label(ui, "As");
             let set = &mut cx.prefs.music;
             for f in Format::ALL {
-                if text_row(ui, set.format == f, None, f.label(), &format!(".{}", f.filter().1[0])).on_hover_text(f.about()).clicked() {
+                let ext = if f == Format::Notation { set.score_file.filter().1[0] } else { f.filter().1[0] };
+                if text_row(ui, set.format == f, None, f.label(), &format!(".{ext}")).on_hover_text(f.about()).clicked() {
                     set.format = f;
                 }
             }
@@ -433,6 +487,14 @@ impl Room {
                 }
                 Format::Sound => {
                     property_with(ui, "Quality", |ui| segmented(ui, &mut set.quality, &[(WavFormat::Pcm16, "16-bit"), (WavFormat::Float32, "32-bit float")]));
+                }
+                Format::Notation => {
+                    property_with(ui, "File", |ui| segmented(ui, &mut set.score_file, &[(ScoreFile::Pdf, "PDF"), (ScoreFile::MusicXml, "MusicXML"), (ScoreFile::Picture, "PNG")]));
+                    property_with(ui, "Staves", |ui| segmented(ui, &mut set.each_staff, &[(false, "Two hands"), (true, "A staff each")]));
+                    property_with(ui, "Layers", |ui| segmented(ui, &mut set.every_layer, &[(true, "All"), (false, "Selected")]));
+                    if set.score_file == ScoreFile::Picture {
+                        property_with(ui, "Paper", |ui| segmented(ui, &mut set.white, &[(true, "White"), (false, "Dark")]));
+                    }
                 }
                 _ => {}
             }

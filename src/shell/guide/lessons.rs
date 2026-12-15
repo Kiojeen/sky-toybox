@@ -471,6 +471,12 @@ pub const GUIDES: &[Guide] = &[
                 done: Done::When(|app| app.sections.music.notes() > 0),
             },
             Step {
+                title: "Read it as sheet music",
+                text: "Sheet music writes the open sheet on staves, as a pianist or violinist reads it: two hands, or a staff for every layer. Click a note to go there. Export makes MusicXML, a PDF or pictures of it.",
+                at: &[At::Named("Sheet music"), At::Named("Score")],
+                done: Done::When(|app| app.sections.music.shows_score()),
+            },
+            Step {
                 title: "Record what you play",
                 text: "Press R, wait for the count and play. Your notes appear on the timeline. R again keeps them, Esc throws them away. Begin with a new sheet, or add a layer to play along with the others.",
                 at: &[At::Named("Record")],

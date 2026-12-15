@@ -351,6 +351,14 @@ impl Canvas {
         }
     }
 
+    /// Lays a colour over the picture where `cover`, `w` pixels wide, says how much of each pixel.
+    pub fn stamp(&mut self, x: i64, y: i64, w: usize, cover: &[u8], color: egui::Color32) {
+        let c = color.to_srgba_unmultiplied();
+        for (i, &a) in cover.iter().enumerate().filter(|a| *a.1 > 0) {
+            self.blend(x + (i % w) as i64, y + (i / w) as i64, c, f32::from(a) / 255.0);
+        }
+    }
+
     /// Draws laid out text in one colour. `galley` is in points of `ctx`, `pos` in pixels.
     pub fn draw_galley(&mut self, ctx: &egui::Context, pos: egui::Pos2, galley: &egui::Galley, color: egui::Color32) {
         let atlas = ctx.fonts_mut(|f| f.image());
