@@ -1,0 +1,17 @@
+# Third-party work in Sky Toybox
+
+| What | Used for | Licence |
+| :-- | :-- | :-- |
+| IBM Plex Sans | Text of the interface | SIL Open Font License 1.1, [text](crates/ui/assets/fonts/OFL-IBMPlexSans.txt) |
+| JetBrains Mono | Numbers and code in the interface | SIL Open Font License 1.1, [text](crates/ui/assets/fonts/OFL-JetBrainsMono.txt) |
+| OpenH264 by Cisco, built from source by `openh264-sys2` | H.264 video | BSD 2-Clause |
+| `rusty_aac` | AAC sound in videos | Apache 2.0 |
+| `lewton` | Reading Ogg Vorbis | MIT or Apache 2.0 |
+| `nanomp3` | Reading MP3 | MIT or Apache 2.0 |
+| egui, wgpu and the other Rust crates | Interface, graphics and the rest | MIT, Apache 2.0, BSD, Zlib, ISC or similar |
+
+Every crate with its version is in `Cargo.lock`; `cargo metadata` prints the licence of each.
+
+OpenH264 is built from source here. Cisco pays the H.264 patent fees only for the binaries it hands
+out itself, so anyone who distributes this app commercially has to look into those fees. The
+licence of this app does not allow commercial use in any case.

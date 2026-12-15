@@ -83,6 +83,7 @@ impl Home {
             }
         });
         self.recovery(ui, cx);
+        welcome(ui, cx);
         ui.add_space(space::L);
         ui.label(Type::Strong.text("Recent"));
         ui.add_space(space::XS);
@@ -156,6 +157,43 @@ impl Home {
             });
         });
     }
+}
+
+/// Where to learn the app, until the first tour is done or the user says no.
+fn welcome(ui: &mut egui::Ui, cx: &mut Cx) {
+    const SEEN: [&str; 2] = ["guide:around", "welcome"];
+    ui.add_space(space::L);
+    if SEEN.iter().any(|s| cx.prefs.seen.contains(*s)) {
+        ui.horizontal(|ui| {
+            if icon_text_button(ui, Icon::Help, "Tutorials").clicked() {
+                cx.act(Action::Tutorials);
+            }
+            if icon_text_button(ui, Icon::Film, "Example film").on_hover_text("A short film to play, take apart and change").clicked() {
+                cx.act(Action::ExampleFilm);
+            }
+        });
+        return;
+    }
+    egui::Frame::new().fill(palette().region).stroke(Stroke::new(1.0, palette().hairline)).corner_radius(6.0).inner_margin(space::M).show(ui, |ui| {
+        ui.set_width(ui.available_width());
+        ui.label(Type::Strong.text("New here?"));
+        ui.label(Type::Body.weak("A short tour shows where things are. Each section has a tutorial of its own, and there is a film to take apart."));
+        ui.add_space(space::XS);
+        ui.horizontal_wrapped(|ui| {
+            if icon_text_button(ui, Icon::Help, "Take the tour").clicked() {
+                cx.act(Action::Guide("around"));
+            }
+            if ui.button("All tutorials").clicked() {
+                cx.act(Action::Tutorials);
+            }
+            if ui.button("Example film").clicked() {
+                cx.act(Action::ExampleFilm);
+            }
+            if ui.button("Not now").clicked() {
+                cx.prefs.seen.insert("welcome".into());
+            }
+        });
+    });
 }
 
 /// Reading, missing or damaged: what stands between the user and the rest of the app.

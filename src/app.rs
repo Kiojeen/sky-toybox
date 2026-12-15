@@ -16,6 +16,7 @@ pub enum Then {
     New,
     AskOpen,
     Open(PathBuf),
+    ExampleFilm,
     Quit,
 }
 
@@ -209,6 +210,12 @@ impl App {
                 self.pick = Some((Asking::Open, Some(Pick::open(ctx, &dir, "Open a project", Some(filter)))));
             }
             Then::Open(path) => self.open(ctx, &path),
+            Then::ExampleFilm => {
+                self.stage.reset();
+                self.session.replace(crate::sections::film::example::project(&self.lib), None);
+                self.go(ctx, Section::Film);
+                self.sections.film.rewind();
+            }
             Then::Quit => {
                 self.quitting = true;
                 ctx.send_viewport_cmd(egui::ViewportCommand::Close);
@@ -379,6 +386,18 @@ impl App {
             }
             Action::Preferences => self.shell.show = Some(shell::Window::Preferences),
             Action::Shortcuts => self.shell.show = Some(shell::Window::Shortcuts),
+            Action::Tutorials => self.shell.show = Some(shell::Window::Tutorials),
+            Action::Guide(id) => {
+                if let Some(g) = shell::guide::named(id) {
+                    self.shell.show = None;
+                    self.shell.guide = Some(shell::guide::Run::start(g));
+                    self.go(ctx, g.section);
+                }
+            }
+            Action::ExampleFilm => {
+                self.shell.show = None;
+                self.leave_project(ctx, Then::ExampleFilm);
+            }
             Action::About => self.shell.show = Some(shell::Window::About),
             Action::Palette => self.shell.search.open(),
             Action::Export => {

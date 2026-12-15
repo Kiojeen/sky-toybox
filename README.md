@@ -1,0 +1,69 @@
+# Sky Toybox
+
+One desktop app for playing with the world of *Sky: Children of the Light*: dress kids, walk
+through levels, make short films, look into textures and sounds, and print figures. It reads
+everything from your own copy of the game and ships none of it.
+
+> Unofficial and made by a fan. Not affiliated with, endorsed or supported by thatgamecompany.
+> *Sky: Children of the Light* and everything in it belong to their owners. What you export is
+> theirs too: share it within their rules.
+
+## What each section does
+
+| Section | For |
+| :-- | :-- |
+| **Home** | Recent projects, work found after a crash, tutorials, an example film |
+| **Avatar** | Every piece of clothing and every emote in the game, dyes, joint posing, 26 drawing styles, pictures up to 8K, models for Blender and other programs |
+| **World** | Levels with their own light, weather, water, clouds, grass and flowers. Walk or glide through them, move the sun, place kids and scenery |
+| **Film** | Shots on a timeline with moving cameras, emotes, walks, titles and sound, saved as video |
+| **Textures** | View, adjust, paint over and export any texture. The game's packed atlases open ready cut, with names, crops and colours from their Lua files, and loose pictures can be packed into a new atlas with its own Lua |
+| **Audio** | Listen to every sound and piece of music, cut out parts, add effects, save as WAV |
+| **Print** | A kid on a stand with a name on it, made solid, checked, and saved as 3MF or STL |
+
+They share one project. The kid you dress is the one you film and print, a texture you paint over
+is worn at once, a view of a level becomes a shot, and a sound goes to the film with one button.
+Ctrl+K searches all of it: outfits, emotes, levels, props, textures, sounds and commands.
+
+New here? The **?** at the top right explains the section you are in, step by step, with the real
+controls.
+
+## Running it
+
+You need the game installed (the Steam version is found by itself; for another place, choose the
+folder in the preferences or set `SKY_PATH`) and a graphics card with Vulkan, Metal or DirectX 12.
+The game's folder is only read, never written to.
+
+```
+cargo run --release
+```
+
+Building needs a current stable Rust, a C++ compiler and `nasm` (for the H.264 encoder). On Linux
+also the development files of ALSA, GTK 3, Wayland and xkbcommon:
+
+```
+# Arch
+sudo pacman -S nasm alsa-lib gtk3 wayland libxkbcommon
+# Debian and Ubuntu
+sudo apt install nasm libasound2-dev libgtk-3-dev libwayland-dev libxkbcommon-dev
+```
+
+Projects are saved as `.skytoy` files. Scenes from the older Sky Kid Studio open as well.
+
+## The code
+
+`src/` is the app: the frame around the sections, the sections themselves and the 3D scene they
+share. The crates beside it know nothing about the app's window: `data` reads the game's formats,
+`render` draws kids and levels, `film`, `audio`, `print`, `exchange`, `suggest` and `ui` do what
+they are called. [CLAUDE.md](CLAUDE.md) has the rules they follow, and [docs](docs) what was learnt
+about the game's files.
+
+```
+cargo test --workspace
+```
+
+Tests that need the game or a graphics card skip themselves when there is none.
+
+## Licence
+
+[PolyForm Noncommercial 1.0.0](LICENSE). Fonts and libraries keep their own licences, listed in
+[THIRD-PARTY.md](THIRD-PARTY.md).

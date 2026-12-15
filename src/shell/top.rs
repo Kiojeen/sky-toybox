@@ -21,6 +21,9 @@ pub fn show(app: &mut App, ui: &mut egui::Ui) {
     let mut right = ui.new_child(
         UiBuilder::new().id_salt("right").max_rect(rect.shrink2(vec2(space::M, 0.0))).layout(Layout::right_to_left(Align::Center)),
     );
+    if icon_button(&mut right, Icon::Help, if section == Section::Home { "Tutorials" } else { "Show me how this section works" }).clicked() {
+        app.actions.push(if section == Section::Home { Action::Tutorials } else { Action::Guide(super::guide::here(app).id) });
+    }
     search_button(&mut right, app);
     right.add_space(space::XS);
     app.with_cx(&ctx, 0.0, |cx, stage, sections, _| sections.get(section).bar(&mut right, cx, stage));
@@ -251,6 +254,17 @@ fn menus(ui: &mut egui::Ui, app: &mut App, ctx: &egui::Context) {
         }
     });
     ui.menu_button("Help", |ui| {
+        let g = super::guide::here(app);
+        if section != Section::Home && entry(ui, g.title, "") {
+            app.actions.push(Action::Guide(g.id));
+        }
+        if entry(ui, "Tutorials\u{2026}", "") {
+            app.actions.push(Action::Tutorials);
+        }
+        if entry(ui, "Open the example film", "") {
+            app.actions.push(Action::ExampleFilm);
+        }
+        ui.separator();
         if entry(ui, "Shortcuts", "F1") {
             app.actions.push(Action::Shortcuts);
         }

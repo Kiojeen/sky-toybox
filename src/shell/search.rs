@@ -1,5 +1,6 @@
 //! Ctrl+K: one field that finds commands and everything in the game and the project.
 
+use super::guide::GUIDES;
 use crate::app::App;
 use crate::core::{Action, Library, Section, Session};
 use crate::stage::clips;
@@ -38,6 +39,10 @@ impl Search {
     pub fn open(&mut self) {
         (self.open, self.fresh, self.at) = (true, true, 0);
         self.text.clear();
+    }
+
+    pub fn is_open(&self) -> bool {
+        self.open
     }
 }
 
@@ -179,9 +184,13 @@ fn find(text: &str, lib: &Library, session: &Session) -> Vec<Hit> {
         cmd(Icon::Plus, "New scene", "", Action::NewScene),
         cmd(Icon::Film, "New shot from this view", "Film", Action::ShotFromView),
         cmd(Icon::Settings, "Preferences", "Ctrl+,", Action::Preferences),
+        cmd(Icon::Info, "Tutorials", "Help", Action::Tutorials),
+        cmd(Icon::Film, "Open the example film", "Film", Action::ExampleFilm),
         cmd(Icon::Key, "Shortcuts", "F1", Action::Shortcuts),
         cmd(Icon::Folder, "Choose the Sky folder", "", Action::ChooseGameFolder),
     ];
+    let guides = GUIDES.iter().map(|g| (Icon::Help, g.title.to_owned(), "Tutorial".to_owned(), format!("tutorial help how {}", g.about), vec![Action::Guide(g.id)]));
+    let commands = commands.into_iter().chain(guides.filter(|_| !words.is_empty()));
     group(&mut sections.chain(commands), if words.is_empty() { 20 } else { PER_KIND });
     let project = &session.project;
     group(

@@ -96,6 +96,15 @@ impl Film {
         if stage.set().loading().is_some() {
             cx.ctx.request_repaint();
         }
+        // Not during a drag, which is one step of the history.
+        if !self.export.is_running()
+            && !cx.ctx.input(|i| i.pointer.any_down())
+            && let Some(scene) = stage.film_next(&cx.session.project, self.at)
+        {
+            cx.session.record();
+            stage.film_ahead(cx.gpu, cx.lib, &mut cx.session.project, scene, cx.ctx, cx.jobs);
+            cx.session.absorb();
+        }
     }
 
     /// Dragging the picture moves the camera of the shot.

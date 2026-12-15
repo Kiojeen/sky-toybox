@@ -2,6 +2,7 @@
 //!
 //! Every bar has a fixed size, so nothing moves when a section or a panel opens.
 
+pub mod guide;
 mod rail;
 mod search;
 mod status;
@@ -22,6 +23,7 @@ const STATUS: f32 = 24.0;
 pub enum Window {
     Preferences,
     Shortcuts,
+    Tutorials,
     About,
 }
 
@@ -32,12 +34,14 @@ pub struct Shell {
     pub unsaved: Option<Then>,
     /// Only the section's view, without bars.
     pub hidden: bool,
+    /// The tutorial that is running.
+    pub guide: Option<guide::Run>,
     prefs_ui: windows::PrefsUi,
 }
 
 impl Shell {
     pub fn new() -> Self {
-        Self { search: Default::default(), show: None, unsaved: None, hidden: false, prefs_ui: Default::default() }
+        Self { search: Default::default(), show: None, unsaved: None, hidden: false, guide: None, prefs_ui: Default::default() }
     }
 }
 
@@ -136,4 +140,5 @@ pub fn draw(app: &mut App, ui: &mut egui::Ui, dt: f32) {
     });
     search::show(app, &ctx, body);
     windows::show(app, &ctx);
+    guide::show(app, &ctx);
 }

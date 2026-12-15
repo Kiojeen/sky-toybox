@@ -79,6 +79,12 @@ pub enum Action {
     Redo,
     Preferences,
     Shortcuts,
+    /// The list of tutorials.
+    Tutorials,
+    /// Start the tutorial with this id.
+    Guide(&'static str),
+    /// Open a short film that shows what Film can do.
+    ExampleFilm,
     About,
     Palette,
     /// Read the game from this folder.

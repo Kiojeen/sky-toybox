@@ -36,9 +36,10 @@ pub fn show(app: &mut App, ctx: &egui::Context) {
     }
     let Some(which) = app.shell.show else { return };
     let (title, size) = match which {
-        Window::Preferences => ("Preferences", vec2(520.0, 420.0)),
+        Window::Preferences => ("Preferences", vec2(560.0, 620.0)),
         Window::Shortcuts => ("Shortcuts", vec2(620.0, 480.0)),
-        Window::About => ("About", vec2(460.0, 300.0)),
+        Window::Tutorials => ("Tutorials", vec2(560.0, 620.0)),
+        Window::About => ("About", vec2(460.0, 330.0)),
     };
     let screen = ctx.content_rect().size();
     let size = size.min(screen - vec2(80.0, 80.0));
@@ -54,6 +55,7 @@ pub fn show(app: &mut App, ctx: &egui::Context) {
         match which {
             Window::Preferences => preferences(app, ui),
             Window::Shortcuts => shortcuts(app, ui),
+            Window::Tutorials => tutorials(app, ui),
             Window::About => about(ui),
         }
     });
@@ -329,6 +331,18 @@ fn named(s: Section) -> &'static str {
     if s == Section::Avatar { "Avatar and World" } else { s.title() }
 }
 
+fn tutorials(app: &mut App, ui: &mut egui::Ui) {
+    let room = ui.available_height() - height::CONTROL - 2.0 * space::M;
+    ui.allocate_ui(vec2(ui.available_width(), room), |ui| super::guide::list(app, ui));
+    ui.add_space(space::M);
+    ui.horizontal(|ui| {
+        if ui::icon::icon_text_button(ui, Icon::Film, "Open the example film").on_hover_text("A short film to play, take apart and change").clicked() {
+            app.actions.push(Action::ExampleFilm);
+        }
+        ui.with_layout(Layout::right_to_left(Align::Center), |ui| ui.label(Type::Caption.weak("The ? at the top explains the open section")));
+    });
+}
+
 fn about(ui: &mut egui::Ui) {
     ui.label(Type::Strong.text(format!("{APP_NAME} {}", env!("CARGO_PKG_VERSION"))));
     ui.label("A toybox for Sky: Children of the Light. Dress kids, explore the levels, make short films, look into the textures and sounds, and print figures.");
@@ -337,5 +351,5 @@ fn about(ui: &mut egui::Ui) {
     ui.add_space(space::S);
     ui.label("Unofficial and made by fans. Not affiliated with or endorsed by thatgamecompany. Sky: Children of the Light and its content belong to thatgamecompany.");
     ui.add_space(space::S);
-    ui.label(Type::Body.weak("PolyForm Noncommercial License 1.0.0"));
+    ui.label(Type::Body.weak("PolyForm Noncommercial License 1.0.0. With egui, wgpu, OpenH264 by Cisco, IBM Plex Sans and JetBrains Mono, under their own licences; THIRD-PARTY.md lists them."));
 }

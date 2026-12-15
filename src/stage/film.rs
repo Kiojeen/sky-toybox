@@ -272,28 +272,58 @@ impl Stage {
     pub fn film_ready(&mut self, gpu: &RenderState, lib: &mut Library, project: &mut Project, film: &Film, t: f32, ctx: &egui::Context, jobs: &mut Jobs) -> bool {
         let Some(m) = film.at(t) else { return true };
         let shots = [Some(m.main), m.over.map(|o| o.0)];
-        shots.into_iter().flatten().all(|s| {
-            let id = film.shots[s.shot].scene;
-            let Some(scene) = project.scene_by_id(id) else { return true };
-            if scene.level.is_none() {
-                return true;
+        shots.into_iter().flatten().all(|s| self.scene_ready(gpu, lib, project, film.shots[s.shot].scene, ctx, jobs))
+    }
+
+    /// Puts a scene on the stage and gets its level ready. False while that still loads.
+    fn scene_ready(&mut self, gpu: &RenderState, lib: &mut Library, project: &mut Project, id: u64, ctx: &egui::Context, jobs: &mut Jobs) -> bool {
+        let Some(scene) = project.scene_by_id(id) else { return true };
+        if scene.level.is_none() {
+            return true;
+        }
+        self.bring(gpu, id);
+        self.follow_level(gpu, lib, scene, ctx, jobs);
+        if self.set.failed().is_some() {
+            return true;
+        }
+        if !self.set.is_ready() {
+            return false;
+        }
+        if self.set.needs_composing() {
+            // A small picture puts the pieces in place, so the ground is there to walk on.
+            let show = self.portrait_show(OrbitCamera::default(), scene.style, scene.kids.len());
+            let _ = self.picture_of(gpu, lib, project, &[(scene, &show)], Picture { oversample: 1, ..Picture::new(64, 36) });
+        }
+        self.settle_level(project);
+        true
+    }
+
+    /// The scene of a shot to come whose level is not there yet, while nothing else loads.
+    pub fn film_next(&self, project: &Project, t: f32) -> Option<u64> {
+        let (here, film) = (self.set.scene, &project.film);
+        if here == 0 || self.set.loading().is_some() {
+            return None;
+        }
+        let first = film.at(t)?.main.shot;
+        let mut scenes: Vec<u64> = Vec::new();
+        for s in film.shots[first..].iter().chain(&film.shots[..first]) {
+            if s.scene != here && !scenes.contains(&s.scene) && project.scene_by_id(s.scene).is_some_and(|s| s.level.is_some()) {
+                scenes.push(s.scene);
             }
-            self.bring(gpu, id);
-            self.follow_level(gpu, lib, scene, ctx, jobs);
-            if self.set.failed().is_some() {
-                return true;
-            }
-            if !self.set.is_ready() {
-                return false;
-            }
-            if self.set.needs_composing() {
-                // A small picture puts the pieces in place, so the ground is there to walk on.
-                let show = self.portrait_show(OrbitCamera::default(), scene.style, scene.kids.len());
-                let _ = self.picture_of(gpu, lib, project, &[(scene, &show)], Picture { oversample: 1, ..Picture::new(64, 36) });
-            }
-            self.settle_level(project);
-            true
-        })
+        }
+        // No more than the stage keeps, or they would push each other out.
+        scenes.truncate(super::PARKED);
+        let waits = |id: &u64| !self.parked.iter().any(|(s, _)| s.scene == *id && (s.is_ready() || s.failed().is_some()));
+        scenes.into_iter().find(waits)
+    }
+
+    /// Goes on loading the level of a scene that is not on the stage, so a cut to it does not
+    /// wait. `project` learns where it starts.
+    pub fn film_ahead(&mut self, gpu: &RenderState, lib: &mut Library, project: &mut Project, scene: u64, ctx: &egui::Context, jobs: &mut Jobs) {
+        let here = self.set.scene;
+        self.scene_ready(gpu, lib, project, scene, ctx, jobs);
+        self.bring(gpu, here);
+        ctx.request_repaint();
     }
 }
 

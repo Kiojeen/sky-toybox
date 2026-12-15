@@ -1,0 +1,136 @@
+use super::*;
+use crate::core::Section;
+use crate::dev::{SIZES, Window};
+
+fn at(w: &Window) -> Option<usize> {
+    w.app.shell.guide.as_ref().map(|r| r.at)
+}
+
+/// The card's place on screen.
+fn card_rect(w: &Window) -> Rect {
+    w.ctx.memory(|m| m.area_rect(Id::unique("guide-card"))).unwrap()
+}
+
+#[test]
+fn texts_are_whole() {
+    let keys = Keys::default();
+    let mut ids = std::collections::BTreeSet::new();
+    for g in GUIDES {
+        assert!(ids.insert(g.id), "{} is there twice", g.id);
+        assert!(g.steps.len() >= 3, "{}", g.id);
+        for s in g.steps {
+            let t = filled(s.text, &keys);
+            assert!(!t.contains(['{', '}', '!']), "{}: {t}", s.title);
+            assert!(t.len() < 330, "{} is long: {}", s.title, t.len());
+            assert!(!s.title.ends_with('.'));
+        }
+    }
+    for s in Section::ALL {
+        assert!(s == Section::Home || of(s).section == s, "{s:?} has no tutorial");
+    }
+}
+
+#[test]
+fn cards_stand_beside_what_they_point_at() {
+    let area = Rect::from_min_size(pos2(0.0, 0.0), vec2(1280.0, 720.0));
+    let size = vec2(340.0, 200.0);
+    for t in [
+        Rect::from_min_size(pos2(68.0, 68.0), vec2(290.0, 600.0)),
+        Rect::from_min_size(pos2(970.0, 68.0), vec2(300.0, 600.0)),
+        Rect::from_min_size(pos2(360.0, 430.0), vec2(600.0, 270.0)),
+        Rect::from_min_size(pos2(1000.0, 4.0), vec2(90.0, 26.0)),
+        Rect::from_min_size(pos2(4.0, 690.0), vec2(40.0, 26.0)),
+    ] {
+        let r = Rect::from_min_size(place(Some(t), None, size, area), size);
+        assert!(area.contains_rect(r) && !r.intersects(t), "{t:?} {r:?}");
+    }
+    // A tab: the card keeps off its panel as well.
+    let (tab, panel) = (Rect::from_min_size(pos2(120.0, 40.0), vec2(60.0, 26.0)), Rect::from_min_size(pos2(68.0, 68.0), vec2(290.0, 600.0)));
+    assert_eq!(place(Some(tab), Some(panel), size, area), pos2(panel.right() + GAP, tab.top()));
+}
+
+/// Every step of every guide points at something that is there, and the card keeps off it.
+#[test]
+fn every_step_finds_its_control() {
+    for (tag, window) in [SIZES[0], SIZES[1]] {
+        let Some(mut w) = Window::open("guides", window) else { return };
+        w.settle();
+        for g in GUIDES {
+            w.app.actions.push(Action::Guide(g.id));
+            w.settle();
+            for (i, s) in g.steps.iter().enumerate() {
+                // What the step before asks for.
+                if (g.id, i) == ("atlas", 1) {
+                    w.hit("Atlases");
+                    w.settle();
+                }
+                if (g.id, i) == ("atlas", 2) {
+                    w.hit("UIPackedAtlas1");
+                    w.settle();
+                }
+                if (g.id, i) == ("textures", 1) {
+                    let name = w.app.lib.outfits.as_ref().unwrap().items[0].raw.diffuse_tex.clone();
+                    w.app.actions.push(Action::ShowTexture(name));
+                    w.settle();
+                }
+                if let Some(run) = &mut w.app.shell.guide {
+                    run.turn(i);
+                }
+                w.frames(40);
+                let area = w.ctx.content_rect();
+                let t = find::find(&w.ctx, s.at, area);
+                // Some controls come with the step before them.
+                let later = ["Make the video", "Add a second shot", "Let the camera move", "Play it", "Write a title", "Add sound", "That is a film"];
+                assert!(s.at.is_empty() || t.is_some() || later.contains(&s.title), "{tag} {}: nothing to point at for {:?}", g.id, s.title);
+                let card = card_rect(&w);
+                assert!(area.contains_rect(card), "{tag} {} {}: {card:?}", g.id, s.title);
+                if let Some(t) = t {
+                    assert!(!card.intersects(t), "{tag} {} {}: the card covers {t:?}", g.id, s.title);
+                }
+                if tag == "m" && std::env::var_os("TOYBOX_SHOT_DIR").is_some() {
+                    w.shot(&format!("guide-{}-{i}", g.id));
+                }
+            }
+        }
+    }
+}
+
+/// The film tutorial from its first step to its last, doing what it says.
+#[test]
+fn the_film_guide_can_be_followed() {
+    let Some(mut w) = Window::open("guide-film", SIZES[1].1) else { return };
+    w.settle();
+    w.app.actions.push(Action::Guide("film"));
+    w.settle();
+    assert_eq!((w.app.section, at(&w)), (Section::Film, Some(0)));
+    w.hit("Next");
+    w.hit("Next");
+    w.hit("Add this view as a shot");
+    assert_eq!(w.app.session.project.film.shots.len(), 1);
+    w.frames(90);
+    assert_eq!(at(&w), Some(3), "a finished step goes on by itself");
+    w.hit("Push in");
+    w.frames(90);
+    assert_eq!(at(&w), Some(4));
+    w.tab("Emotes");
+    w.settle();
+    w.hit("Bow");
+    w.frames(90);
+    assert_eq!(at(&w), Some(5));
+    w.press(egui::Key::Space, egui::Modifiers::NONE);
+    w.frames(90);
+    assert_eq!(at(&w), Some(6));
+    w.hit("Shot");
+    w.frames(90);
+    w.hit("Title");
+    w.frames(90);
+    assert_eq!(at(&w), Some(8));
+    w.hit("Skip");
+    w.hit("Export film");
+    w.frames(90);
+    assert_eq!(at(&w), Some(10));
+    w.press(egui::Key::Escape, egui::Modifiers::NONE);
+    w.hit("Finish");
+    assert_eq!(at(&w), None);
+    assert!(w.app.prefs.seen.contains("guide:film"));
+}

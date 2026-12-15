@@ -129,6 +129,11 @@ impl Sounds {
         };
         Self { dock: load_dock(prefs, "audio", layout()).keeping(Edge::Left), room }
     }
+
+    /// A sound is open.
+    pub fn is_open(&self) -> bool {
+        self.room.deck.open.is_some()
+    }
 }
 
 /// The list of sounds and their names, once both are read.

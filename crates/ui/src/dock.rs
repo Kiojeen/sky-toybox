@@ -665,6 +665,7 @@ impl<T: Panel> Dock<T> {
                 let r = ui
                     .interact(cell, ui.scope_id().with(("dock-rail", *tab)), Sense::click_and_drag())
                     .on_hover_text(tab.purpose());
+                r.widget_info(|| egui::WidgetInfo::selected(egui::Role::Tab, true, false, tab.title()));
                 if r.hovered() {
                     ui.painter().rect_filled(cell, 0.0, p.widget);
                 }
@@ -886,6 +887,8 @@ fn panel_body<T: Panel>(ui: &mut egui::Ui, panel: T, rect: Rect, body: &mut dyn 
     if rect.width() < 2.0 || rect.height() < 2.0 {
         return;
     }
+    let r = ui.interact(rect, ui.scope_id().with(("panel-body", panel)), Sense::hover());
+    r.widget_info(|| egui::WidgetInfo::labeled(egui::Role::TabPanel, true, panel.title()));
     let mut child = ui.new_child(
         egui::UiBuilder::new()
             .id_salt(("panel", panel))

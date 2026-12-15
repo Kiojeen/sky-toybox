@@ -2,7 +2,8 @@
 //! regions, names, unused space and found sprites.
 
 use super::jobs::Wants;
-use super::{Ask, Editor, Tool, sprites};
+use super::gallery::Tiles;
+use super::{Ask, Editor, SURROUND, Tool, sprites};
 use crate::core::Cx;
 use crate::sections::textures::gpu::{self, Uniforms, ViewCallback};
 use crate::sections::textures::parts::swatch;
@@ -18,8 +19,6 @@ use ui::widgets::{empty_state, paint_text};
 
 const BAR: f32 = 36.0;
 const FOOT: f32 = 26.0;
-/// Around the sheet, as in the viewer.
-const SURROUND: Color32 = Color32::from_rgb(19, 20, 22);
 /// How close to a handle counts as on it, in points.
 const GRAB: f32 = 7.0;
 /// Regions narrower than this on screen have only corner handles, so those stay easy to hit.
@@ -152,8 +151,13 @@ fn corners(r: &PixelRect) -> [f64; 4] {
 }
 
 impl Editor {
-    pub(super) fn viewport(&mut self, ui: &mut egui::Ui, cx: &mut Cx, full: Rect, asked: &mut Option<Ask>) {
+    pub(super) fn viewport(&mut self, ui: &mut egui::Ui, cx: &mut Cx, full: Rect, asked: &mut Option<Ask>, tiles: &mut Tiles) {
         let p = palette();
+        if self.browsing() {
+            ui.painter().rect_filled(full, 0.0, p.window);
+            self.gallery(ui, cx, full, tiles);
+            return;
+        }
         let bar = Rect::from_min_size(full.min, vec2(full.width(), BAR));
         let foot = Rect::from_min_max(pos2(full.left(), full.bottom() - FOOT), full.max);
         let area = Rect::from_min_max(pos2(full.left(), bar.bottom()), pos2(full.right(), foot.top()));
@@ -162,44 +166,12 @@ impl Editor {
         ui.painter().hline(bar.x_range(), bar.bottom() - 0.5, Stroke::new(1.0, p.hairline));
         ui.scope_builder(UiBuilder::new().id_salt("atlas-sheet-view").max_rect(area), |ui| {
             ui.set_clip_rect(area.intersect(ui.clip_rect()));
-            ui.painter().rect_filled(area, 0.0, if self.project.sheet().is_some() { SURROUND } else { p.window });
-            if self.project.sheet().is_some() {
-                self.canvas(ui, cx, area, asked);
-            } else {
-                self.nothing_open(ui, cx, area);
-            }
+            ui.painter().rect_filled(area, 0.0, SURROUND);
+            self.canvas(ui, cx, area, asked);
         });
         ui.painter().rect_filled(foot, 0.0, p.region);
         ui.painter().hline(foot.x_range(), foot.top() + 0.5, Stroke::new(1.0, p.hairline));
         self.caption(ui, foot.shrink2(vec2(space::M, 0.0)));
-    }
-
-    /// Nothing open: the ways to start.
-    fn nothing_open(&mut self, ui: &mut egui::Ui, cx: &mut Cx, area: Rect) {
-        (self.canvas_hover, self.pointer) = (None, None);
-        if self.game_loading {
-            ui.put(Rect::from_center_size(area.center(), Vec2::splat(22.0)), egui::Spinner::new().size(20.0));
-            return;
-        }
-        // The text keeps clear of the two buttons under it.
-        let wide = 360.0f32.min(area.width());
-        let upper = Rect::from_min_max(pos2(area.center().x - wide * 0.5, area.top()), pos2(area.center().x + wide * 0.5, area.bottom() - 40.0));
-        ui.scope_builder(UiBuilder::new().max_rect(upper), |ui| {
-            empty_state(ui, Icon::Atlas, "Open an atlas", "Pick one of the game's from the list on the left, or bring a picture of your own and the Lua file that cuts it up. Files can be dropped here too.", None);
-            ui.add_space(space::M);
-            let (open, pack) = ("Open files\u{2026}", "Pack pictures\u{2026}");
-            let w = 132.0;
-            ui.horizontal(|ui| {
-                ui.add_space(((ui.available_width() - 2.0 * w - space::S) * 0.5).max(0.0));
-                ui.spacing_mut().item_spacing.x = space::S;
-                if ui.add_sized([w, 26.0], egui::Button::new(open)).on_hover_text("A picture, its Lua, or both  Ctrl+O").clicked() {
-                    self.ask(Wants::Open, cx);
-                }
-                if ui.add_sized([w, 26.0], egui::Button::new(pack)).on_hover_text("Make a new atlas from loose pictures").clicked() {
-                    self.pack.open = true;
-                }
-            });
-        });
     }
 
     fn tools(&mut self, ui: &mut egui::Ui, cx: &mut Cx) {
@@ -226,14 +198,15 @@ impl Editor {
         let mut ui = ui.new_child(UiBuilder::new().id_salt("tools").max_rect(row).layout(Layout::left_to_right(Align::Center)));
         ui.set_clip_rect(row.intersect(ui.clip_rect()));
         ui.spacing_mut().item_spacing.x = 2.0;
-        if self.project.sheet().is_none() {
-            ui.disable();
-        }
         let ui = &mut ui;
+        if icon_button(ui, Icon::Grid, "All atlases  G").clicked() {
+            self.gallery.on = true;
+        }
+        line(ui);
         if icon_button(ui, Icon::Focus, "Fit the sheet  F").clicked() {
             self.view.fit = true;
         }
-        if icon_toggle(ui, ui.is_enabled() && (self.view.zoom - 1.0).abs() < 1e-3, Icon::OneToOne, "Actual size  0").clicked() {
+        if icon_toggle(ui, (self.view.zoom - 1.0).abs() < 1e-3, Icon::OneToOne, "Actual size  0").clicked() {
             self.view.zoom = 1.0;
         }
         let zoom = self.view.zoom * 100.0;

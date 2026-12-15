@@ -276,6 +276,10 @@ fn the_shell_at_every_size() {
             w.app.actions.push(crate::core::Action::Shortcuts);
             w.frames(3);
             w.shot("shortcuts");
+            w.press(Key::Escape, Modifiers::NONE);
+            w.app.actions.push(crate::core::Action::Tutorials);
+            w.frames(3);
+            w.shot("tutorials");
         }
     }
 }
@@ -412,7 +416,7 @@ fn names_on_screen() {
             w.hit("Add this view as a shot");
         }
         for i in 0..w.tabs().len() {
-            let at = w.tabs()[i];
+            let Some(at) = w.tabs().get(i).copied() else { break };
             w.click(at);
             w.frames(20);
             let names = w.names();
