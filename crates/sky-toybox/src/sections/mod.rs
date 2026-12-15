@@ -2,6 +2,7 @@
 //! project and the library through [`Cx`].
 
 pub mod home;
+pub mod studio;
 
 use crate::core::{Action, Cx, Prefs, Section};
 use crate::stage::Stage;
@@ -34,15 +35,20 @@ pub trait Pane {
 
 pub struct Sections {
     pub home: home::Home,
+    pub studio: studio::Studio,
 }
 
 impl Sections {
-    pub fn new(_prefs: &Prefs) -> Self {
-        Self { home: home::Home::default() }
+    pub fn new(prefs: &Prefs) -> Self {
+        Self { home: home::Home::default(), studio: studio::Studio::new(prefs) }
     }
 
     pub fn get(&mut self, section: Section) -> &mut dyn Pane {
         match section {
+            Section::Avatar | Section::World => {
+                self.studio.now = section;
+                &mut self.studio
+            }
             _ => &mut self.home,
         }
     }

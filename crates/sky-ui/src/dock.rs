@@ -143,6 +143,11 @@ impl<T: Panel> Dock<T> {
     }
 
     /// The centre view's rectangle in the last frame.
+    /// Has the layout saved, after it was replaced from outside.
+    pub fn mark_changed(&mut self) {
+        self.changed = true;
+    }
+
     pub fn centre(&self) -> Rect {
         self.centre
     }

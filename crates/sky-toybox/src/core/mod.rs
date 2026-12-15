@@ -6,8 +6,10 @@
 //! * [`cx`]: what a section gets to draw itself, and [`cx::Action`]s between sections.
 //! * [`jobs`]: long work with progress and cancel.
 //! * [`pick`]: file dialogs that do not stop the window.
+//! * [`audio`]: the one sound output and the film's mix.
 //! * [`icons`], [`prefs`], [`pixels`].
 
+pub mod audio;
 pub mod cx;
 pub mod icons;
 pub mod jobs;
@@ -19,6 +21,7 @@ pub mod project;
 pub mod session;
 pub mod thumbs;
 
+pub use audio::{Audio, SoundPick};
 pub use cx::{Action, Cx, Notes, Section};
 pub use jobs::{Job, Jobs};
 pub use library::Library;

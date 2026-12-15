@@ -24,7 +24,7 @@ pub enum Dragged {
     Emote { label: String, clips: Vec<sky_film::ClipRef> },
     Level(String),
     Texture(String),
-    Sound { bank: String, name: String, secs: f32 },
+    Sound(crate::core::SoundPick),
 }
 
 impl Dragged {
@@ -35,7 +35,7 @@ impl Dragged {
             Self::Kid { copy: false } => "New kid".into(),
             Self::Kid { copy: true } => "Copy of the kid".into(),
             Self::Emote { label, .. } => label.clone(),
-            Self::Sound { name, .. } => name.clone(),
+            Self::Sound(s) => s.label.clone(),
         }
     }
 }
@@ -176,6 +176,30 @@ impl Stage {
         if scene.active == id {
             scene.active = scene.kids.get(i.min(scene.kids.len().saturating_sub(1))).map_or(0, |k| k.id);
         }
+        self.selection = Selection::Kid;
+    }
+
+    /// Stands every visible kid side by side, facing the camera, and frames the row.
+    pub fn line_up(&mut self, project: &mut Project) {
+        const GAP: f32 = 9.0;
+        let (right, _, _) = self.camera.basis();
+        let right = Vec3::new(right.x, 0.0, right.z).normalize_or(Vec3::NEG_X);
+        let yaw = (-self.camera.yaw.to_degrees() + 180.0).rem_euclid(360.0) - 180.0;
+        let scene = project.scene_mut();
+        let n = scene.kids.iter().filter(|k| k.visible).count();
+        if n == 0 {
+            return;
+        }
+        let seen = || scene.kids.iter().filter(|k| k.visible);
+        let middle = seen().map(|k| Vec3::from(k.at.offset)).sum::<Vec3>() / n as f32;
+        let scale = seen().map(|k| k.at.scale).fold(0.5f32, f32::max);
+        for (i, k) in scene.kids.iter_mut().filter(|k| k.visible).enumerate() {
+            let p = middle + right * ((i as f32 - (n as f32 - 1.0) * 0.5) * GAP * scale);
+            let y = self.render.map_floor_height_at(p.x, p.z, middle.y + 6.0).unwrap_or(middle.y);
+            k.at = sky_data::scene::AvatarSceneTransform { offset: [p.x, y, p.z], yaw_deg: yaw, scale: k.at.scale, pitch_deg: 0.0, roll_deg: 0.0 };
+        }
+        self.camera.target = middle + Vec3::Y * 7.8 * scale;
+        self.camera.distance = (30.0 * scale).max((n as f32 * GAP * scale + 8.0) * 1.5);
         self.selection = Selection::Kid;
     }
 

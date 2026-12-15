@@ -316,7 +316,7 @@ impl Stage {
                         egui::Popup::menu(&camera)
                             .close_behavior(egui::PopupCloseBehavior::CloseOnClickOutside)
                             .show(|ui| self.camera_menu(ui, cx));
-                        if icon_toggle(ui, self.overlays, Icon::Select, "Show handles and marks").clicked() {
+                        if icon_toggle(ui, self.overlays, Icon::Eye, "Show handles and marks").clicked() {
                             self.overlays = !self.overlays;
                         }
                     });

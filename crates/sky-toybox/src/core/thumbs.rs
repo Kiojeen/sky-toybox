@@ -13,6 +13,11 @@ fn file(project: &Path) -> Option<PathBuf> {
     Some(sky_data::paths::cache_base()?.join(DIRS.dir_name).join("projects").join(format!("{h:016x}.png")))
 }
 
+/// Whether there is a picture from earlier.
+pub fn exists(project: &Path) -> bool {
+    file(project).is_some_and(|f| f.is_file())
+}
+
 /// Writes the picture on a worker.
 pub fn save(project: &Path, rgba: Vec<u8>) {
     let Some(to) = file(project) else { return };

@@ -2,7 +2,7 @@
 
 use crate::core::cx::Notes;
 use crate::core::session::{EXTENSION, projects_dir};
-use crate::core::{Action, Cx, DIRS, Jobs, Library, Pick, Prefs, Project, Scene, Section, Session, pick, thumbs};
+use crate::core::{Action, Audio, Cx, DIRS, Jobs, Library, Pick, Prefs, Project, Scene, Section, Session, pick, thumbs};
 use crate::sections::Sections;
 use crate::shell::{self, Shell};
 use crate::stage::Stage;
@@ -35,6 +35,7 @@ pub struct App {
     pub jobs: Jobs,
     pub notes: Notes,
     pub actions: Vec<Action>,
+    pub audio: Audio,
     pub stage: Stage,
     pub sections: Sections,
     pub shell: Shell,
@@ -73,6 +74,7 @@ impl App {
             jobs: Jobs::default(),
             notes: Notes::default(),
             actions: Vec::new(),
+            audio: Audio::default(),
             started: now,
             last: now,
             typing: None,
@@ -116,6 +118,7 @@ impl App {
 
     /// Runs `f` with what a section gets.
     pub fn with_cx<R>(&mut self, ctx: &egui::Context, dt: f32, f: impl FnOnce(&mut Cx, &mut Stage, &mut Sections, &mut Shell) -> R) -> R {
+        self.audio.player.set_volume(self.prefs.volume);
         let mut cx = Cx {
             ctx,
             gpu: &self.gpu,
@@ -125,6 +128,7 @@ impl App {
             jobs: &mut self.jobs,
             notes: &mut self.notes,
             actions: &mut self.actions,
+            audio: &self.audio,
             dt,
             now: self.started.elapsed().as_secs_f64(),
         };

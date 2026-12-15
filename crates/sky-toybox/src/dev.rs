@@ -16,17 +16,21 @@ pub struct Window {
     pub size: Vec2,
     events: Vec<Event>,
     time: f64,
+    /// The device and its font texture are shared, so one window draws at a time.
+    _alone: std::sync::MutexGuard<'static, ()>,
 }
 
 impl Window {
     /// `None` without an install or a graphics device.
     pub fn open(name: &str, size: [f32; 2]) -> Option<Self> {
+        static ALONE: std::sync::Mutex<()> = std::sync::Mutex::new(());
+        let alone = ALONE.lock().unwrap_or_else(|e| e.into_inner());
         let root = sky_data::testing::sky_root(name)?;
         let gpu = sky_render::headless::gpu()?;
         let ctx = egui::Context::default();
         let prefs = Prefs { sky_path: Some(root), ..Prefs::default() };
         let app = App::with(&ctx, gpu.clone(), prefs);
-        Some(Self { app, ctx, gpu, size: size.into(), events: Vec::new(), time: 0.0 })
+        Some(Self { app, ctx, gpu, size: size.into(), events: Vec::new(), time: 0.0, _alone: alone })
     }
 
     /// Draws a frame and returns what to put on screen.
@@ -106,8 +110,18 @@ impl Window {
         self.click(at);
     }
 
+    /// Opens the panel called `title`, which may share its name with a heading.
+    pub fn tab(&mut self, title: &str) {
+        let at = self.seek(title, |r| r == egui::Role::Tab).unwrap_or_else(|| panic!("no panel is called {title:?}"));
+        self.click(at);
+    }
+
     /// The middle of the widget that says `label`.
     pub fn find(&mut self, label: &str) -> Option<Pos2> {
+        self.seek(label, |_| true)
+    }
+
+    fn seek(&mut self, label: &str, role: impl Fn(egui::Role) -> bool) -> Option<Pos2> {
         self.ctx.enable_accesskit();
         self.frame();
         let out = self.frame();
@@ -115,7 +129,7 @@ impl Window {
         let mut best = None;
         for (_, n) in &tree.nodes {
             let name = n.label().or(n.value()).unwrap_or_default();
-            if name == label && let Some(b) = n.bounds() {
+            if name == label && role(n.role()) && let Some(b) = n.bounds() {
                 let c = Pos2::new(((b.x0 + b.x1) * 0.5) as f32, ((b.y0 + b.y1) * 0.5) as f32);
                 // Accesskit bounds are in pixels.
                 best = Some((c.to_vec2() / self.ctx.pixels_per_point()).to_pos2());
@@ -213,6 +227,51 @@ fn the_shell_at_every_size() {
             w.app.actions.push(crate::core::Action::Shortcuts);
             w.frames(3);
             w.shot("shortcuts");
+        }
+    }
+}
+
+#[test]
+fn avatar_at_every_size() {
+    use crate::core::{Action, Section};
+    for (tag, size) in SIZES {
+        let Some(mut w) = Window::open("avatar", size) else { return };
+        w.app.actions.push(Action::Go(Section::Avatar));
+        w.settle();
+        w.frames(40);
+        w.shot(&format!("avatar-{tag}"));
+        if tag != "m" {
+            continue;
+        }
+        for tab in ["Suggest", "Looks", "Pose", "Style", "Light", "Capture"] {
+            w.tab(tab);
+            w.settle();
+            w.frames(60);
+            w.shot(&format!("avatar-{}", tab.to_lowercase()));
+        }
+    }
+}
+
+#[test]
+fn world_at_every_size() {
+    use crate::core::{Action, Section};
+    for (tag, size) in SIZES {
+        let Some(mut w) = Window::open("world", size) else { return };
+        w.app.actions.push(Action::Go(Section::World));
+        w.settle();
+        w.app.actions.push(Action::UseLevel("Prairie_ButterflyFields".into()));
+        w.frames(3);
+        w.settle();
+        w.frames(40);
+        w.shot(&format!("world-{tag}"));
+        if tag != "m" {
+            continue;
+        }
+        for tab in ["Props", "Camera"] {
+            w.tab(tab);
+            w.settle();
+            w.frames(60);
+            w.shot(&format!("world-{}", tab.to_lowercase()));
         }
     }
 }

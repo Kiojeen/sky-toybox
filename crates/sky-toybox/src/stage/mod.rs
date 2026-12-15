@@ -12,9 +12,12 @@ mod gizmo;
 pub mod level;
 pub mod place;
 pub mod play;
+pub mod portrait;
 mod pose_gizmo;
+pub mod record;
 #[cfg(test)]
 mod tests;
+pub mod tour;
 pub mod view;
 
 use crate::core::{Jobs, Library};
@@ -80,6 +83,8 @@ pub struct Stage {
     pub(crate) imports: exchange::Imports,
     ghost: Option<MapMeshPlacement>,
     view: view::ViewState,
+    /// Size of the last piece drawn by itself.
+    portrait_bounds: (Vec3, Vec3),
 }
 
 /// A kid's outfit as catalogue indices.
@@ -163,6 +168,7 @@ impl Stage {
             imports: Default::default(),
             ghost: None,
             view: Default::default(),
+            portrait_bounds: Default::default(),
         }
     }
 

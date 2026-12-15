@@ -68,6 +68,14 @@ impl Set {
         }
     }
 
+    /// The loaded level's world point at the scene's origin, and the game's own start there.
+    pub(super) fn start(&self) -> Option<([f32; 3], Option<[f32; 3]>)> {
+        match &self.level {
+            Some(Level { state: State::Ready { origin, spawn, .. }, .. }) => Some((*origin, *spawn)),
+            _ => None,
+        }
+    }
+
     pub fn is_ready(&self) -> bool {
         matches!(&self.level, Some(Level { state: State::Ready { .. }, .. }))
     }

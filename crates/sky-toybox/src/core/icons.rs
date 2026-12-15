@@ -85,7 +85,22 @@ impl Icons {
         img
     }
 
-    fn cut(&mut self, ctx: &egui::Context, name: &str, small: bool) -> Option<GameIcon> {
+    /// The icon `name` as straight-alpha pixels, for pictures made away from the window. A one-colour
+    /// icon is given in `tint`.
+    pub fn pixels(&mut self, name: &str, tint: [f32; 3]) -> Option<([usize; 2], Vec<u8>)> {
+        let (size, mut rgba, tintable) = self.texels(name)?;
+        if tintable {
+            for p in rgba.as_chunks_mut::<4>().0 {
+                for c in 0..3 {
+                    p[c] = (f32::from(p[c]) * tint[c].clamp(0.0, 1.0)).round() as u8;
+                }
+            }
+        }
+        Some((size, rgba))
+    }
+
+    /// The icon cut from its sheet: size, pixels and whether it has one colour.
+    fn texels(&mut self, name: &str) -> Option<([usize; 2], Vec<u8>, bool)> {
         let region = self.catalog.as_ref()?.icon_regions.get(name).map(|r| (r.atlas_name.clone(), r.uv));
         let (sheet, uv) = region.unwrap_or((name.to_owned(), [0.0, 0.0, 1.0, 1.0]));
         let img = self.sheet(&sheet)?;
@@ -104,7 +119,11 @@ impl Icons {
                 *p = [shade, shade, shade, (m.powf(0.55).clamp(0.0, 1.0) * 255.0).round() as u8];
             }
         }
-        let mut size = [w as usize, h as usize];
+        Some(([w as usize, h as usize], rgba, tintable))
+    }
+
+    fn cut(&mut self, ctx: &egui::Context, name: &str, small: bool) -> Option<GameIcon> {
+        let (mut size, mut rgba, tintable) = self.texels(name)?;
         if small {
             // Aim for about twice the largest small size, for high-density screens.
             while size[0].min(size[1]) >= 2 * (SMALL as usize * 2) {

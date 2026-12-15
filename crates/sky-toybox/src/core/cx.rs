@@ -1,9 +1,9 @@
 //! What a section works with, and how sections hand things to each other.
 
 use super::jobs::Jobs;
-use super::{Library, Prefs, Session};
+use super::{Audio, Library, Prefs, Session, SoundPick};
 use serde::{Deserialize, Serialize};
-use sky_film::{ClipRef, SoundSource};
+use sky_film::ClipRef;
 use sky_ui::Icon;
 use sky_ui::widgets::StatusMessage;
 use std::path::PathBuf;
@@ -103,7 +103,7 @@ pub enum Action {
     /// Open a sound in Audio.
     ShowSound { bank: String, name: String },
     /// Put a sound on the film's timeline at the playhead.
-    SoundToFilm { source: SoundSource, label: String, secs: f32 },
+    SoundToFilm(SoundPick),
     /// A new shot from what the stage shows now.
     ShotFromView,
     /// Put a kid on the print stand.
@@ -122,6 +122,8 @@ pub struct Cx<'a> {
     pub jobs: &'a mut Jobs,
     pub notes: &'a mut Notes,
     pub actions: &'a mut Vec<Action>,
+    /// The sound output and decoded sounds, shared by Audio and Film.
+    pub audio: &'a Audio,
     /// Seconds since the last frame, at most 0.1.
     pub dt: f32,
     /// Seconds since the app started.

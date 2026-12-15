@@ -133,3 +133,30 @@ fn pictures_repeat_exactly_and_can_be_see_through() {
     assert_eq!(p[3], 0, "the corner is empty");
     assert!(p.chunks(4).filter(|p| p[3] == 255).count() > 2000, "the kid is there");
 }
+
+#[test]
+fn levels_are_pictured_beside_the_open_scene() {
+    let Some(mut b) = bench("tour") else { return };
+    b.frame(0.016);
+    let open = b.stage.set().scene;
+    let world = b.lib.world.clone();
+    for id in ["Dawn", "Prairie_ButterflyFields", "Rain", "Sunset"] {
+        let start = std::time::Instant::now();
+        let spot = world.as_ref().and_then(|w| w.spots_in(id).find(|s| s.kind == sky_data::world::camera_spots::SpotKind::Shrine));
+        let px = loop {
+            if let Some(r) = b.stage.level_picture(&b.gpu, &mut b.lib, id, spot, [320, 180]) {
+                break r.unwrap();
+            }
+            assert!(start.elapsed().as_secs() < 60);
+            std::thread::sleep(std::time::Duration::from_millis(5));
+        };
+        println!("{id}: {:.2} s", start.elapsed().as_secs_f32());
+        assert_eq!(b.stage.set().scene, open);
+        let (lo, hi) = px.chunks_exact(4).fold((255, 0), |(l, h), p| (p[1].min(l), p[1].max(h)));
+        assert!(hi - lo > 40, "{id} is one flat colour");
+        if let Some(dir) = std::env::var_os("SKY_SHOT_DIR") {
+            sky_data::image::write_png(&std::path::Path::new(&dir).join(format!("tour-{id}.png")), 320, 180, &px).unwrap();
+        }
+    }
+    b.stage.end_tour();
+}

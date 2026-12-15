@@ -56,9 +56,9 @@ pub fn scroll_body<R>(ui: &mut egui::Ui, salt: impl std::hash::Hash + std::fmt::
         .show(ui, |ui| {
             let w = ui.available_width();
             egui::Frame::new()
-                .inner_margin(egui::Margin { left: 10, right: 6, top: 8, bottom: 16 })
+                .inner_margin(egui::Margin { left: 10, right: 10, top: 8, bottom: 16 })
                 .show(ui, |ui| {
-                    ui.set_width((w - 16.0).max(1.0));
+                    ui.set_width((w - 20.0).max(1.0));
                     add(ui)
                 })
                 .inner

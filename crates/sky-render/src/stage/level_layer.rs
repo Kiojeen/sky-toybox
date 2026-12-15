@@ -342,7 +342,7 @@ fn atmosphere_of(env: &Environment) -> MapAtmosphere {
         sky_bottom: srgb_capped(sky_bottom, 1.0),
         sun_dir: d.to_sun.to_array(),
         sun_color: srgb_capped(sun, 1.0),
-        ambient_color: srgb_capped(d.sky_color * sky_scale * 0.6, 1.0),
+        ambient_color: srgb_capped(d.sky_color * sky_scale * 0.8, 1.0),
         rim_color: srgb_capped(d.atmosphere_sun / d.atmosphere_sun.max_element().max(1e-4), 1.0),
         floor_tint: srgb_capped(sky_bottom * 0.55, 1.0),
     }

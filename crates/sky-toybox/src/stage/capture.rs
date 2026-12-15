@@ -30,6 +30,20 @@ impl Stage {
     /// Renders `show` of `scene` as straight-alpha RGBA rows from the top. The window's own
     /// picture is left alone.
     pub fn picture(&mut self, gpu: &RenderState, lib: &mut Library, project: &Project, scene: &Scene, show: &Show, p: Picture) -> anyhow::Result<Vec<u8>> {
+        let was = self.set.scene;
+        let out = self.picture_of(gpu, lib, project, scene, show, p);
+        // Pictures of other scenes leave the open one on the stage, as panels read it.
+        if scene.id == super::portrait::SCENE {
+            let boxes = self.render.map_layer_world_bounds();
+            self.portrait_bounds = boxes.iter().fold((glam::Vec3::INFINITY, glam::Vec3::NEG_INFINITY), |(lo, hi), b| (lo.min(b.1), hi.max(b.2)));
+        }
+        if was != 0 {
+            self.bring(gpu, was);
+        }
+        out
+    }
+
+    fn picture_of(&mut self, gpu: &RenderState, lib: &mut Library, project: &Project, scene: &Scene, show: &Show, p: Picture) -> anyhow::Result<Vec<u8>> {
         let [w, h] = p.size;
         let limit = render_limit(w, h, p.oversample, gpu.device.limits().max_texture_dimension_2d);
         let plan = plan_tiles(w, h, p.oversample, limit);

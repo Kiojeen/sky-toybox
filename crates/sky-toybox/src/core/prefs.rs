@@ -1,6 +1,7 @@
 //! Preferences: what the app remembers about the user, not about a project.
 
 use super::{DIRS, Section};
+use crate::sections::studio::capture::CaptureSettings;
 use serde::{Deserialize, Serialize};
 use sky_ui::UiThemeId;
 use std::collections::{BTreeSet, HashMap};
@@ -30,6 +31,7 @@ pub struct Prefs {
     /// Tips the user has dismissed.
     pub seen: BTreeSet<String>,
     pub window: Option<[f32; 2]>,
+    pub capture: CaptureSettings,
 }
 
 impl Default for Prefs {
@@ -49,6 +51,7 @@ impl Default for Prefs {
             favourite_sounds: BTreeSet::new(),
             seen: BTreeSet::new(),
             window: None,
+            capture: CaptureSettings::default(),
         }
     }
 }
