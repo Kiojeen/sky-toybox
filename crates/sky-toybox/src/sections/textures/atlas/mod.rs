@@ -521,7 +521,6 @@ impl Editor {
                 self.focus_search = true;
                 self.dock.reveal(P::Sprites, Edge::Left);
             }
-            (true, Key::E) => self.export_now(cx),
             _ if typing => {}
             (true, Key::A) => self.selected = self.order(cx),
             (true, Key::D) => self.duplicate(),

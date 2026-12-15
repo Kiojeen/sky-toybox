@@ -2,6 +2,7 @@
 //! cancelled. The status bar lists whatever is registered here.
 
 use sky_data::game::Progress;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::{Receiver, TryRecvError, channel};
 use std::sync::{Arc, Weak};
 
@@ -21,13 +22,15 @@ impl<T: Send + 'static> Job<T> {
     ) -> Self {
         let label = label.into();
         let progress = Arc::new(Progress::default());
-        jobs.list.push(Entry { label: label.clone(), progress: Arc::downgrade(&progress) });
+        let done = Arc::new(AtomicBool::new(false));
+        jobs.list.push(Entry { label: label.clone(), progress: Arc::downgrade(&progress), done: done.clone() });
         let (tx, rx) = channel();
         let (p, ctx) = (progress.clone(), ctx.clone());
         std::thread::spawn(move || {
             let out = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| work(&p)))
                 .unwrap_or_else(|_| Err(anyhow::anyhow!("something went wrong inside the app")));
             let _ = tx.send(out);
+            done.store(true, Ordering::Release);
             ctx.request_repaint();
         });
         Self { label, progress, rx }
@@ -50,6 +53,8 @@ impl<T: Send + 'static> Job<T> {
 struct Entry {
     label: String,
     progress: Weak<Progress>,
+    /// The work ended. Whoever asked may not have looked yet, as when their panel is hidden.
+    done: Arc<AtomicBool>,
 }
 
 /// Every running job, for the status bar.
@@ -59,9 +64,9 @@ pub struct Jobs {
 }
 
 impl Jobs {
-    /// Running jobs: label and progress. A job whose handle was dropped is cancelled and gone.
+    /// Jobs still working: label and progress.
     pub fn running(&mut self) -> Vec<(String, Arc<Progress>)> {
-        self.list.retain(|e| e.progress.strong_count() > 1 || (e.progress.strong_count() == 1 && e.progress.upgrade().is_some_and(|p| !p.is_cancelled())));
+        self.list.retain(|e| !e.done.load(Ordering::Acquire));
         self.list.iter().filter_map(|e| Some((e.label.clone(), e.progress.upgrade()?))).collect()
     }
 }

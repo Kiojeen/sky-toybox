@@ -479,9 +479,10 @@ pub(super) fn create_pedestal(
     let r_pad = 5.6f32;
     let r_step = 6.4f32;
     let r_foot = 6.7f32;
-    let y_pad = 0.22f32;
-    let y_step = 0.0f32;
-    let y_foot = -0.35f32;
+    // The soles of a standing kid are at -0.19. `sky-exchange`'s `world.py` has the same numbers.
+    let y_pad = -0.18f32;
+    let y_step = -0.4f32;
+    let y_foot = -0.75f32;
     let mut verts = Vec::with_capacity(segs * 8 + 3);
     let mut indices = Vec::with_capacity(segs * 30);
 

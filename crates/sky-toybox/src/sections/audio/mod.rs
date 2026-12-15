@@ -127,7 +127,7 @@ impl Sounds {
             file: None,
             loud: 0.8,
         };
-        Self { dock: load_dock(prefs, "audio", layout()), room }
+        Self { dock: load_dock(prefs, "audio", layout()).keeping(Edge::Left), room }
     }
 }
 
@@ -400,9 +400,6 @@ impl Room {
 
     fn keys(&mut self, ui: &egui::Ui, cx: &mut Cx, game: Option<&Game>) {
         let ctx = cx.ctx;
-        if ctx.input_mut(|i| i.consume_key(Modifiers::COMMAND, Key::E)) {
-            self.output.ask_open(cx, &self.deck);
-        }
         if ctx.input_mut(|i| i.consume_key(Modifiers::COMMAND, Key::F)) {
             ctx.memory_mut(|m| m.request_focus(list::search_id()));
         }
@@ -524,7 +521,7 @@ impl Pane for Sounds {
         let room = &mut self.room;
         let open = room.deck.open.is_some();
         let r = ui.add_enabled_ui(open && !room.output.is_busy(), |ui| icon_text_button(ui, Icon::Export, "Export")).inner;
-        if r.on_hover_text("Save the open sound as a WAV file, as the Export panel is set (Ctrl+E)").on_disabled_hover_text("Pick a sound first").clicked() {
+        if r.on_hover_text("Save the open sound as a WAV file, as the Export panel is set  Ctrl+E").on_disabled_hover_text("Pick a sound first").clicked() {
             room.output.ask_open(cx, &room.deck);
         }
         let r = ui.add_enabled_ui(open, |ui| icon_text_button(ui, Icon::Film, "Add to film")).inner;
@@ -539,11 +536,35 @@ impl Pane for Sounds {
     fn view_menu(&mut self, ui: &mut egui::Ui, cx: &mut Cx, _stage: &mut Stage) {
         ui.menu_button("Panels", |ui| panels_menu(ui, &mut self.dock, home));
         if ui.button("Put panels back").on_hover_text("The arrangement this section came with").clicked() {
-            self.dock = Dock::new(layout());
+            self.dock = Dock::new(layout()).keeping(Edge::Left);
             self.dock.mark_changed();
         }
         ui.checkbox(&mut cx.prefs.audio.file_names, "The game's own names in the list");
         ui.checkbox(&mut cx.prefs.audio.autoplay, "Play sounds as they are picked");
+    }
+
+    fn shortcuts(&self, k: &Keys) -> Vec<(String, &'static str)> {
+        super::keys_and_moves(&[
+            (&k.play, "Play or pause"),
+            ("Enter", "Play from the start"),
+            ("Esc", "Stop"),
+            ("Up and Down", "Sound before or after"),
+            ("L", "Repeat"),
+            ("B", "Hear it without effects"),
+            ("F", "Mark as a favourite"),
+            ("Home", "To the start"),
+            ("Drag", "Select a part of the wave"),
+            ("Shift+drag", "Make the part longer or shorter"),
+            ("Ctrl+A", "Select all of it"),
+            ("Z", "Zoom to the part"),
+            ("+ and -", "Zoom"),
+            ("Ctrl+F", "Search"),
+            ("Ctrl+C", "Copy its name"),
+        ])
+    }
+
+    fn export(&mut self, cx: &mut Cx) {
+        self.room.output.ask_open(cx, &self.room.deck);
     }
 
     fn hint(&self, _cx: &Cx, _stage: &Stage) -> String {

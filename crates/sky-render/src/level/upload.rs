@@ -355,6 +355,15 @@ fn material(placed: &PlacedObject, masks: u32) -> (ObjectGpu, ShaderFamily) {
     (object, if unlit_alpha { ShaderFamily::Translucent } else { placed.family })
 }
 
+/// For exports: the colour and opacity an object is drawn with, whether it is unlit, and the
+/// family it is drawn with.
+pub(crate) fn object_look(placed: &PlacedObject) -> (Vec4, bool, ShaderFamily) {
+    let (o, family) = material(placed, 0);
+    let mut tint = Vec4::from(o.tint);
+    tint.w *= o.anim[2];
+    (tint, o.info[0] == family_code(ShaderFamily::Unlit), family)
+}
+
 fn family_code(f: ShaderFamily) -> u32 {
     match f {
         ShaderFamily::Lit => 0,

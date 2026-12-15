@@ -3,6 +3,7 @@
 use super::{DIRS, Section};
 use crate::sections::audio::prefs::AudioPrefs;
 use crate::sections::film::FilmOutput;
+use crate::sections::print::Printing;
 use crate::sections::studio::capture::CaptureSettings;
 use crate::sections::textures::prefs::TexturePrefs;
 use serde::{Deserialize, Serialize};
@@ -38,6 +39,7 @@ pub struct Prefs {
     pub film: FilmOutput,
     pub audio: AudioPrefs,
     pub textures: TexturePrefs,
+    pub print: Printing,
 }
 
 impl Default for Prefs {
@@ -61,6 +63,7 @@ impl Default for Prefs {
             film: FilmOutput::default(),
             audio: AudioPrefs::default(),
             textures: TexturePrefs::default(),
+            print: Printing::default(),
         }
     }
 }

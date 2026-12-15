@@ -10,7 +10,7 @@ use sky_audio::bank::{AudioIndex, Category};
 use sky_ui::icon::{Icon, icon_toggle, paint_icon};
 use sky_ui::palette;
 use sky_ui::theme::{Type, height, space};
-use sky_ui::widgets::{empty_state, paint_text, row, search_field_id, segmented};
+use sky_ui::widgets::{count, empty_state, paint_text, row, search_field_id, segmented};
 use std::collections::BTreeSet;
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -507,18 +507,6 @@ pub fn toggle_favourite(cx: &mut Cx, index: &AudioIndex, names: &Names, i: usize
     }
 }
 
-/// `14,014`.
-pub fn count(n: usize) -> String {
-    let s = n.to_string();
-    let mut out = String::new();
-    for (i, c) in s.chars().enumerate() {
-        if i > 0 && (s.len() - i).is_multiple_of(3) {
-            out.push(',');
-        }
-        out.push(c);
-    }
-    out
-}
 
 /// A realm or bank line that folds.
 fn header(ui: &mut egui::Ui, name: &str, note: &str, indent: f32, open: bool) -> egui::Response {

@@ -85,6 +85,8 @@ pub enum Action {
     UseGameFolder(PathBuf),
     ChooseGameFolder,
     HideUi,
+    /// Export what the open section makes.
+    Export,
     Quit,
 
     /// Load a level into the open scene.

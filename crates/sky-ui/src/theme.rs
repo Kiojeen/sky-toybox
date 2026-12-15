@@ -508,6 +508,9 @@ impl Type {
     }
 }
 
+/// The heavier weight of the interface font, as a file.
+pub const SEMIBOLD: &[u8] = include_bytes!("../assets/fonts/IBMPlexSans-SemiBold.ttf");
+
 /// Installs the app's fonts. Once per context, before the first frame.
 pub fn install_fonts(ctx: &egui::Context) {
     use egui::{FontData, FontDefinitions, FontFamily};
@@ -516,7 +519,7 @@ pub fn install_fonts(ctx: &egui::Context) {
         fonts.font_data.insert(name.to_owned(), std::sync::Arc::new(FontData::from_static(bytes)));
     };
     add("plex", include_bytes!("../assets/fonts/IBMPlexSans-Regular.ttf"));
-    add("plex-semibold", include_bytes!("../assets/fonts/IBMPlexSans-SemiBold.ttf"));
+    add("plex-semibold", SEMIBOLD);
     add("mono", include_bytes!("../assets/fonts/JetBrainsMono.ttf"));
     fonts.families.insert(FontFamily::Proportional, vec!["plex".into(), "mono".into()]);
     fonts.families.insert(semibold(), vec!["plex-semibold".into(), "plex".into()]);

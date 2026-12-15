@@ -115,7 +115,7 @@ impl Editor {
         property_row(ui, |ui| {
             backdrops(ui, prefs);
             ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                toggle_switch(ui, &mut prefs.tints).on_hover_text("Sprites in their Lua colour  T");
+                toggle_switch(ui, "Tints", &mut prefs.tints).on_hover_text("Sprites in their Lua colour  T");
                 ui.add_space(space::XS);
                 ui.label(Type::Body.weak("Lua colour"));
             });

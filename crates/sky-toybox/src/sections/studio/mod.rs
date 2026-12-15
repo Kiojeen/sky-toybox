@@ -254,7 +254,7 @@ impl Pane for Studio {
     }
 
     fn bar(&mut self, ui: &mut egui::Ui, _cx: &mut Cx, _stage: &mut Stage) {
-        if icon_text_button(ui, Icon::Export, "Export").on_hover_text("Save the kid or the scene as a 3D model").clicked() {
+        if icon_text_button(ui, Icon::Export, "Export").on_hover_text("Save the kid or the scene as a 3D model  Ctrl+E").clicked() {
             self.panels.export.open = true;
         }
         if icon_button(ui, Icon::Camera, "Pictures and recordings").clicked() {
@@ -269,6 +269,32 @@ impl Pane for Studio {
             self.dock().mark_changed();
         }
         ui.checkbox(&mut stage.overlays, "Handles and marks");
+    }
+
+    fn shortcuts(&self, k: &Keys) -> Vec<(String, &'static str)> {
+        super::keys_and_moves(&[
+            ("Drag", "Turn the view"),
+            ("Right-drag", "Slide the view"),
+            ("Wheel", "Zoom"),
+            ("Double-click", "Look at what is selected"),
+            (&k.play, "Play or pause the emote"),
+            (&k.select, "Select"),
+            (&k.move_tool, "Move"),
+            (&k.turn, "Turn"),
+            (&k.size, "Size"),
+            (&k.frame, "Frame the selection"),
+            (&k.walk, "Walk as the kid"),
+            (&k.fly, "Fly the camera"),
+            ("W A S D", "Walk or fly"),
+            ("Shift", "Run, or fly faster"),
+            (&k.capture, "Take a picture"),
+            ("Ctrl+D", "Duplicate"),
+            ("Delete", "Remove what is selected"),
+        ])
+    }
+
+    fn export(&mut self, _cx: &mut Cx) {
+        self.panels.export.open = true;
     }
 
     fn hint(&self, cx: &Cx, stage: &Stage) -> String {

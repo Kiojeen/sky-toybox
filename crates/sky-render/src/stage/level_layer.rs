@@ -153,6 +153,11 @@ impl LevelLayer {
         self.level.as_ref().map(|l| (l.id.as_str(), l.origin))
     }
 
+    /// The average luminance the level's picture is exposed for now.
+    pub fn adapted_luminance(&self, device: &wgpu::Device, queue: &wgpu::Queue) -> Option<f32> {
+        self.renderer.as_ref().filter(|_| self.is_loaded())?.adapted_luminance(device, queue).ok()
+    }
+
     /// Whether [`Self::sync_pieces`] has to run even if the placements did not change.
     pub fn needs_sync(&self) -> bool {
         self.level.as_ref().is_some_and(|l| !l.synced)

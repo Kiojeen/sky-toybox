@@ -2,8 +2,8 @@
 
 use super::Window;
 use crate::app::App;
-use crate::core::prefs::{FIXED, Keys};
-use crate::core::{APP_NAME, Action, Pick, pick};
+use crate::core::prefs::Keys;
+use crate::core::{APP_NAME, Action, Pick, Section, pick};
 use egui::{Align, Button, Key, Layout, Modal, vec2};
 use sky_ui::UiThemeId;
 use sky_ui::icon::{Icon, icon_button};
@@ -26,6 +26,8 @@ pub struct PrefsUi {
     asking: Option<&'static str>,
     refused: Option<String>,
     folder: Option<Pick>,
+    /// The section whose shortcuts are listed, once the user picked one.
+    keys_of: Option<Section>,
 }
 
 pub fn show(app: &mut App, ctx: &egui::Context) {
@@ -36,7 +38,7 @@ pub fn show(app: &mut App, ctx: &egui::Context) {
     let Some(which) = app.shell.show else { return };
     let (title, size) = match which {
         Window::Preferences => ("Preferences", vec2(520.0, 420.0)),
-        Window::Shortcuts => ("Shortcuts", vec2(560.0, 460.0)),
+        Window::Shortcuts => ("Shortcuts", vec2(620.0, 480.0)),
         Window::About => ("About", vec2(460.0, 300.0)),
     };
     let screen = ctx.content_rect().size();
@@ -59,6 +61,7 @@ pub fn show(app: &mut App, ctx: &egui::Context) {
     if close || (m.should_close() && app.shell.prefs_ui.asking.is_none()) {
         app.shell.show = None;
         app.shell.prefs_ui.refused = None;
+        app.shell.prefs_ui.keys_of = None;
     }
 }
 
@@ -217,11 +220,12 @@ fn keys(s: &mut PrefsUi, keys: &mut Keys, ui: &mut egui::Ui) {
     }
 }
 
-fn shortcuts(app: &App, ui: &mut egui::Ui) {
-    let k = &app.prefs.keys;
+/// The app's keys on the left, those of one section on the right.
+fn shortcuts(app: &mut App, ui: &mut egui::Ui) {
     let everywhere = [
         ("Ctrl+K", "Search everything"),
         ("Ctrl+1 to 7", "Go to a section"),
+        ("Ctrl+E", "Export what the section makes"),
         ("Ctrl+N", "New project"),
         ("Ctrl+O", "Open"),
         ("Ctrl+S", "Save"),
@@ -229,15 +233,10 @@ fn shortcuts(app: &App, ui: &mut egui::Ui) {
         ("Ctrl+Z", "Undo"),
         ("Ctrl+Shift+Z", "Redo"),
         ("Ctrl+,", "Preferences"),
-        ("Ctrl+E", "Export what the section makes"),
-    ];
-    let view = [
-        ("Drag", "Orbit"),
-        ("Middle drag", "Pan"),
-        ("Wheel", "Zoom"),
-        ("Ctrl+D", "Duplicate"),
-        ("W A S D", "Walk or fly"),
-        ("Shift", "Run, or fly faster"),
+        ("Ctrl+Q", "Quit"),
+        ("F1", "This list"),
+        ("Tab", "Move the focus"),
+        ("Esc", "Close or cancel"),
     ];
     let line = |ui: &mut egui::Ui, keys: &str, what: &str| {
         ui.allocate_ui_with_layout(vec2(ui.available_width(), height::CONTROL), Layout::left_to_right(Align::Center), |ui| {
@@ -245,6 +244,13 @@ fn shortcuts(app: &App, ui: &mut egui::Ui) {
             ui.with_layout(Layout::right_to_left(Align::Center), |ui| key_hint(ui, keys));
         });
     };
+    // The film and the world share the stage's keys with Avatar.
+    let tabs = [Section::Avatar, Section::Film, Section::Textures, Section::Audio, Section::Print];
+    let now = match app.section {
+        Section::Home | Section::World => Section::Avatar,
+        s => s,
+    };
+    let mut shown = app.shell.prefs_ui.keys_of.unwrap_or(now);
     egui::ScrollArea::vertical().id_salt("keys").auto_shrink(false).show(ui, |ui| {
         ui.spacing_mut().item_spacing.x = space::XL;
         ui.columns(2, |c| {
@@ -252,20 +258,28 @@ fn shortcuts(app: &App, ui: &mut egui::Ui) {
             for (keys, what) in everywhere {
                 line(&mut c[0], keys, what);
             }
-            for (key, what) in FIXED {
-                let mut w = what.to_string();
-                w[..1].make_ascii_uppercase();
-                line(&mut c[0], key.name(), &w);
-            }
-            section_label(&mut c[1], "In the 3D view");
-            for (keys, what) in view {
-                line(&mut c[1], keys, what);
-            }
-            for (_, what, key) in k.rows() {
-                line(&mut c[1], key, what);
+            line(&mut c[0], &app.prefs.keys.hide_ui, "Hide the interface");
+            let ui = &mut c[1];
+            ui.add_space(space::S);
+            ui.spacing_mut().item_spacing.x = space::S;
+            egui::ComboBox::from_id_salt("keys-of").width(ui.available_width()).selected_text(named(shown)).show_ui(ui, |ui| {
+                for s in tabs {
+                    ui.selectable_value(&mut shown, s, named(s));
+                }
+            });
+            ui.add_space(2.0);
+            for (keys, what) in app.sections.get(shown).shortcuts(&app.prefs.keys) {
+                line(ui, &keys, what);
             }
         });
     });
+    if shown != now || app.shell.prefs_ui.keys_of.is_some() {
+        app.shell.prefs_ui.keys_of = Some(shown);
+    }
+}
+
+fn named(s: Section) -> &'static str {
+    if s == Section::Avatar { "Avatar and World" } else { s.title() }
 }
 
 fn about(ui: &mut egui::Ui) {

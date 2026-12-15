@@ -8,6 +8,9 @@ use sky_ui::theme::{Type, space};
 use sky_ui::{palette, theme};
 
 const ITEM: f32 = 56.0;
+/// Below this height an item has no room for its name.
+const NAMED: f32 = 46.0;
+const SETTINGS: f32 = 44.0;
 
 pub fn show(app: &mut App, ui: &mut egui::Ui) {
     let p = palette();
@@ -15,9 +18,13 @@ pub fn show(app: &mut App, ui: &mut egui::Ui) {
     ui.painter().rect_filled(rect, 0.0, p.header);
     ui.painter().vline(rect.right() - 0.5, rect.y_range(), Stroke::new(1.0, p.hairline));
     let mut y = rect.top() + space::XS;
+    let (n, gaps) = (Section::ALL.len() as f32, 3.0 * space::XS);
+    let tall = ((rect.height() - SETTINGS - gaps) / n).min(ITEM);
+    // In a very low window the sections need the room of the settings button, which is in the menu too.
+    let tall = if tall < 28.0 { ((rect.height() - gaps) / n).clamp(20.0, 28.0) } else { tall };
     for (i, s) in Section::ALL.into_iter().enumerate() {
-        let r = Rect::from_min_size(pos2(rect.left(), y), vec2(rect.width() - 1.0, ITEM));
-        y += ITEM;
+        let r = Rect::from_min_size(pos2(rect.left(), y), vec2(rect.width() - 1.0, tall));
+        y += tall;
         if s == Section::Home {
             // Home stands apart: the six below are places to work.
             y += space::XS;
@@ -29,8 +36,8 @@ pub fn show(app: &mut App, ui: &mut egui::Ui) {
             app.actions.push(Action::Go(s));
         }
     }
-    let r = Rect::from_min_size(pos2(rect.left(), rect.bottom() - 44.0), vec2(rect.width() - 1.0, 40.0));
-    if r.top() > y && item(ui, r, Icon::Settings, "", false, "Preferences", "Ctrl+,") {
+    let r = Rect::from_min_size(pos2(rect.left(), rect.bottom() - SETTINGS), vec2(rect.width() - 1.0, 40.0));
+    if r.top() >= y - 1.0 && item(ui, r, Icon::Settings, "", false, "Preferences", "Ctrl+,") {
         app.actions.push(Action::Preferences);
     }
 }
@@ -49,9 +56,10 @@ fn item(ui: &mut egui::Ui, r: Rect, icon: Icon, name: &str, on: bool, tip: &str,
         ui.painter().rect_stroke(inner, theme::RADIUS, Stroke::new(1.0, p.focus), egui::StrokeKind::Inside);
     }
     let ink = if on || resp.hovered() { p.text } else { p.text_weak };
-    let c = if name.is_empty() { r.center() } else { pos2(r.center().x, r.top() + 21.0) };
+    let named = !name.is_empty() && r.height() >= NAMED;
+    let c = if named { pos2(r.center().x, r.top() + r.height() * 0.375) } else { r.center() };
     paint_icon(ui.painter(), Rect::from_center_size(c, vec2(20.0, 20.0)), icon, if on { p.accent } else { ink });
-    if !name.is_empty() {
+    if named {
         ui.painter().text(pos2(r.center().x, r.bottom() - 13.0), Align2::CENTER_CENTER, name, Type::Caption.font(), ink);
     }
     resp.on_hover_ui_at_pointer(|ui| {

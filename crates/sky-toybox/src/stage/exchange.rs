@@ -11,9 +11,13 @@ use sky_exchange::import::{ImportedModel, is_model_file, load_model};
 use sky_exchange::scene::ExportSceneData;
 use sky_render::stage::AvatarRenderState;
 use sky_render::stage::maps::infer_world_mesh_texture;
+use sky_render::stage::realm::LevelSource;
 use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
+
+#[cfg(test)]
+mod tests;
 
 /// Mesh name of a placed file of the user's: this and the file's full path.
 pub const IMPORT_PREFIX: &str = "import:";
@@ -142,11 +146,12 @@ impl Stage {
         Ok(())
     }
 
-    /// The scene as it stands on the stage, ready for `sky_exchange::export_scene_to`.
+    /// The scene as it stands on the stage, ready for `sky_exchange::export_scene_to`. A level
+    /// in it still lacks its own light: see [`Stage::level_source`].
     pub fn export_scene(&self, lib: &Library, scene: &Scene, show: &Show, what: ExportParts) -> anyhow::Result<ExportSceneData> {
         let catalog = lib.outfits.as_ref().ok_or_else(|| anyhow::anyhow!("the closet is still loading"))?;
         let preset = self.presets.iter().find(|p| p.id == scene.stage).unwrap_or(&self.presets[0]);
-        Ok(self.render.build_export_scene_opts(
+        let mut out = self.render.build_export_scene_opts(
             catalog,
             what.scenery,
             what.skeleton,
@@ -155,7 +160,22 @@ impl Stage {
             show.lighting,
             &preset.atmosphere,
             what.textures,
-        ))
+        );
+        if show.pedestal && !show.bare && scene.level.is_none() {
+            out.look.pedestal = show.kids.get(show.active).map(|k| (k.at.offset, k.at.yaw_deg, k.at.scale.clamp(0.1, 4.0)));
+        }
+        Ok(out)
+    }
+
+    /// What `sky_render::stage::realm::light_level` needs to give the exported level its own
+    /// light, when a level is on the stage and part of the export.
+    pub fn level_source(&self, gpu: &RenderState, lib: &Library, scene: &Scene, show: &Show, what: ExportParts) -> Option<LevelSource> {
+        let level = scene.level.as_ref().filter(|_| what.scenery && !show.bare && self.set.scene == scene.id)?;
+        let (origin, _) = self.set.start()?;
+        let install = lib.install.clone()?;
+        let info = install.level(&level.id)?.clone();
+        let luminance = self.render.level.adapted_luminance(&gpu.device, &gpu.queue)?;
+        Some(LevelSource { install, info, origin, exposure: show.rig.exposure.clamp(0.1, 4.0), luminance })
     }
 }
 

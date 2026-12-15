@@ -8,6 +8,7 @@
 pub mod capture;
 pub mod clips;
 pub mod exchange;
+pub mod figure;
 pub mod film;
 pub(crate) mod gizmo;
 pub mod level;
@@ -21,7 +22,7 @@ mod tests;
 pub mod tour;
 pub mod view;
 
-use crate::core::{Jobs, Library};
+use crate::core::{Jobs, Library, Soon};
 use crate::core::project::{Kid, Outfit, Project, Scene};
 use clips::{Clock, Playing};
 use egui_wgpu::RenderState;
@@ -55,7 +56,8 @@ pub enum Selection {
 }
 
 pub struct Stage {
-    pub render: AvatarRenderState,
+    /// Its shaders take most of a second to compile, so it is made while the window opens.
+    pub render: Soon<AvatarRenderState>,
     /// The camera the user moves.
     pub camera: OrbitCamera,
     pub tool: Tool,
@@ -148,9 +150,10 @@ pub struct Show {
 }
 
 impl Stage {
-    pub fn new(gpu: &RenderState) -> Self {
+    pub fn new(ctx: &egui::Context, gpu: &RenderState) -> Self {
+        let device = gpu.clone();
         Self {
-            render: AvatarRenderState::new(gpu),
+            render: Soon::start(ctx, move || AvatarRenderState::new(&device)),
             camera: OrbitCamera::default(),
             tool: Tool::default(),
             selection: Selection::default(),

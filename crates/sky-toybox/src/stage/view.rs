@@ -8,7 +8,7 @@ use crate::core::{Action, Cx};
 use crate::core::prefs::Keys;
 use egui::{Align2, Color32, CursorIcon, PointerButton, Rect, Response, Sense, Stroke, pos2, vec2};
 use glam::Vec3;
-use sky_render::camera::{CameraPreset, FOV_RANGE_DEG, focal_mm_to_fov, fov_to_focal_mm};
+use sky_render::camera::{CameraPreset, OrbitCamera, FOV_RANGE_DEG, focal_mm_to_fov, fov_to_focal_mm};
 use sky_ui::icon::{icon_toggle, paint_icon};
 use sky_ui::theme::{Type, space};
 use sky_ui::widgets::{centered_card, empty_state, floating_frame, hint, key_hint, progress_bar, slider_row, toggle_row};
@@ -89,13 +89,49 @@ pub struct ViewOut {
     pub show: Option<Show>,
 }
 
+/// Drag turns, right or middle drag slides, the wheel zooms.
+pub fn steer(camera: &mut OrbitCamera, ui: &egui::Ui, r: &Response, may_slide: bool) -> bool {
+    let mut moved = false;
+    let delta = ui.input(|i| i.pointer.delta());
+    if delta != egui::Vec2::ZERO {
+        let slide = r.dragged_by(PointerButton::Secondary)
+            || r.dragged_by(PointerButton::Middle)
+            || (r.dragged_by(PointerButton::Primary) && ui.input(|i| i.modifiers.shift));
+        if slide && may_slide {
+            // Keeps the point under the pointer there, whatever the view's height.
+            let k = 900.0 / r.rect.height().max(1.0);
+            camera.pan(delta.x * k, delta.y * k);
+            moved = true;
+        } else if r.dragged_by(PointerButton::Primary) || slide {
+            camera.auto_rotate = false;
+            camera.orbit(delta.x, delta.y);
+            moved = true;
+        }
+    }
+    if r.dragged() {
+        ui.ctx().set_cursor_icon(CursorIcon::Grabbing);
+    }
+    if r.contains_pointer() {
+        let (scroll, pinch) = ui.input(|i| (i.smooth_scroll_delta.y, i.zoom_delta()));
+        if scroll.abs() > 0.01 {
+            camera.zoom(scroll * 1.15);
+            moved = true;
+        }
+        if pinch != 1.0 {
+            camera.distance = (camera.distance / pinch).clamp(2.5, 600.0);
+            moved = true;
+        }
+    }
+    moved
+}
+
 impl Stage {
     /// Fills the space left in `ui` with the stage.
     pub fn view(&mut self, ui: &mut egui::Ui, cx: &mut Cx, opts: ViewOpts) -> ViewOut {
         let size = ui.available_size().max(vec2(64.0, 64.0));
         let (rect, response) = ui.allocate_exact_size(size, Sense::click_and_drag());
         let mut out = ViewOut { rect, response, steered: false, show: None };
-        if cx.lib.outfits.is_none() {
+        if cx.lib.outfits.is_none() || !self.render.is_ready() {
             self.waiting(ui, rect, cx);
             return out;
         }
@@ -176,40 +212,8 @@ impl Stage {
         out
     }
 
-    /// Drag turns, right or middle drag slides, the wheel zooms.
     pub(crate) fn steer(&mut self, ui: &egui::Ui, r: &Response) -> bool {
-        let mut moved = false;
-        let delta = ui.input(|i| i.pointer.delta());
-        if delta != egui::Vec2::ZERO {
-            let slide = r.dragged_by(PointerButton::Secondary)
-                || r.dragged_by(PointerButton::Middle)
-                || (r.dragged_by(PointerButton::Primary) && ui.input(|i| i.modifiers.shift));
-            if slide && self.walk.is_none() {
-                // Keeps the point under the pointer there, whatever the view's height.
-                let k = 900.0 / r.rect.height().max(1.0);
-                self.camera.pan(delta.x * k, delta.y * k);
-                moved = true;
-            } else if r.dragged_by(PointerButton::Primary) || slide {
-                self.camera.auto_rotate = false;
-                self.camera.orbit(delta.x, delta.y);
-                moved = true;
-            }
-        }
-        if r.dragged() {
-            ui.ctx().set_cursor_icon(CursorIcon::Grabbing);
-        }
-        if r.contains_pointer() {
-            let (scroll, pinch) = ui.input(|i| (i.smooth_scroll_delta.y, i.zoom_delta()));
-            if scroll.abs() > 0.01 {
-                self.camera.zoom(scroll * 1.15);
-                moved = true;
-            }
-            if pinch != 1.0 {
-                self.camera.distance = (self.camera.distance / pinch).clamp(2.5, 600.0);
-                moved = true;
-            }
-        }
-        moved
+        steer(&mut self.camera, ui, r, self.walk.is_none())
     }
 
     /// The ground under a point of the view, at the height of the selected kid.
@@ -369,7 +373,10 @@ impl Stage {
     /// The axes at the top right: click one to look along it, drag to turn.
     fn compass(&mut self, ui: &mut egui::Ui, rect: Rect) {
         const SIZE: f32 = 68.0;
-        let area = Rect::from_min_size(pos2(rect.right() - SIZE - space::M, rect.top() + space::M), vec2(SIZE, SIZE));
+        const TOOLS: f32 = 268.0;
+        // Beside the tools, or under them where the view is too narrow for both.
+        let down = if rect.width() < TOOLS + SIZE + 2.0 * space::M { 40.0 } else { 0.0 };
+        let area = Rect::from_min_size(pos2(rect.right() - SIZE - space::M, rect.top() + space::M + down), vec2(SIZE, SIZE));
         let r = ui.interact(area, ui.scope_id().with("compass"), Sense::click_and_drag());
         let painter = ui.painter_at(area);
         let c = area.center();
@@ -479,7 +486,7 @@ impl Stage {
     }
 
     /// Before the game's files are in.
-    fn waiting(&mut self, ui: &mut egui::Ui, rect: Rect, cx: &mut Cx) {
+    pub(crate) fn waiting(&mut self, ui: &mut egui::Ui, rect: Rect, cx: &mut Cx) {
         ui.painter().rect_filled(rect, 0.0, palette().window);
         let mut child = ui.new_child(egui::UiBuilder::new().max_rect(rect));
         if let Some(e) = &cx.lib.error {

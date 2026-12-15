@@ -1,5 +1,8 @@
 //! The scene on screen as plain meshes and armatures for the writers.
 use super::*;
+use sky_exchange::{
+    ExportAlpha, ExportClip, ExportClipPlane, ExportDye, ExportLook, ExportSurface, load_brush_marks, stroke_width,
+};
 
 impl AvatarRenderState {
     /// Collect all posed avatars, equipped props, and placed scene objects in world space for 3D export.
@@ -68,6 +71,24 @@ impl AvatarRenderState {
             ground_color: setup.ground,
             render_style_id: render_style.id(),
             render_style_name: render_style.label().to_string(),
+            look: ExportLook {
+                sun: srgb_to_linear3(rig.key_color.unwrap_or(setup.key_color)).map(|c| c * rig.key.clamp(0.0, 4.0)),
+                sky_top: srgb_to_linear3(setup.sky_top),
+                sky_horizon: srgb_to_linear3(setup.sky_horizon),
+                ground: srgb_to_linear3(setup.ground),
+                rim: srgb_to_linear3(rig.rim_color.unwrap_or(setup.rim_color)).map(|c| c * rim_strength),
+                exposure: (rig.exposure * setup.exposure).clamp(0.1, 4.0),
+                fill: rig.fill.clamp(0.0, 4.0),
+                background: self.background,
+                level: self.level.is_loaded() && include_scene_objects,
+                pedestal: None,
+                brush: include_textures
+                    .then(|| self.brush_images.get("BrushstrokeMask").zip(self.brush_images.get("BrushstrokeSh")))
+                    .flatten()
+                    .and_then(|(m, n)| load_brush_marks(m, n))
+                    .map(Arc::new),
+                realm: None,
+            },
             ..Default::default()
         };
         let mut tex_memo: HashMap<String, Option<Arc<(u32, u32, Vec<u8>)>>> = HashMap::new();
@@ -78,7 +99,7 @@ impl AvatarRenderState {
             tex_memo
                 .entry(tex_name.to_string())
                 .or_insert_with(|| {
-                    if let Some(rgba) = self.generated_rgba.get(tex_name) {
+                    if let Some(rgba) = self.repaints.get(tex_name).or_else(|| self.generated_rgba.get(tex_name)) {
                         return Some(rgba.clone());
                     }
                     let p = catalog.resolve_image_path(tex_name)?;
@@ -151,7 +172,7 @@ impl AvatarRenderState {
                     .then(|| catalog.items.iter().find(|it| it.raw.name == part.item_name))
                     .flatten()
                     .and_then(|it| decode_tex(&it.raw.mask_tex))
-                    .map(|mask| sky_exchange::ExportDye {
+                    .map(|mask| ExportDye {
                         // Meshes without a second UV set read the mask with uv0 (see build_gpu_vertices).
                         uv1: if part.mesh.uv1.len() == uvs.len() && part.mesh.uv1.iter().any(|u| u.length_squared() > 1e-6) {
                             part.mesh.uv1.iter().map(|uv| [uv.x, uv.y]).collect()
@@ -162,6 +183,29 @@ impl AvatarRenderState {
                         primary: part.primary_dye,
                         secondary: part.secondary_dye,
                     });
+                let surface = ExportSurface {
+                    ao: part.mesh.ao.clone(),
+                    // Same fallback as `build_gpu_vertices`.
+                    uv2: if part.mesh.uv2.len() == uvs.len() && part.mesh.uv2.iter().any(|u| u.length_squared() > 1e-6) {
+                        part.mesh.uv2.iter().map(|uv| [uv.x, uv.y]).collect()
+                    } else {
+                        uvs.clone()
+                    },
+                    attrib: (part.flags[1] > 0.5)
+                        .then(|| catalog.items.iter().find(|it| it.raw.name == part.item_name))
+                        .flatten()
+                        .and_then(|it| decode_tex(&it.raw.attrib_tex).map(|t| (it.raw.attrib_tex.clone(), t))),
+                    glow: part.flags[3],
+                    glitter: [part.fx_params[0], part.fx_params[1], part.fx_params[2]],
+                    worn: true,
+                    lift: part.depth_bias,
+                    owner: Some(av_idx),
+                    hair: part.slot == OutfitSlot::Hair,
+                    clip: export_clip_planes(av, part),
+                    stroke: stroke_width(part.slot),
+                    keep_glow: matches!(part.slot, OutfitSlot::Mask | OutfitSlot::Face),
+                    ..Default::default()
+                };
                 let prefix = if self.avatars.len() > 1 {
                     format!("Avatar{}_{}", av_idx + 1, part.item_name)
                 } else {
@@ -179,8 +223,9 @@ impl AvatarRenderState {
                     skeleton: if joints.is_empty() { None } else { skel_idx },
                     joints,
                     weights,
-                    alpha: sky_exchange::ExportAlpha::from_shader_mode(part.alpha_mode as u32 as f32),
+                    alpha: ExportAlpha::from_shader_mode(part.alpha_mode as u32 as f32),
                     dye,
+                    surface,
                 });
             }
         }
@@ -218,8 +263,9 @@ impl AvatarRenderState {
                     skeleton: None,
                     joints: Vec::new(),
                     weights: Vec::new(),
-                    alpha: sky_exchange::ExportAlpha::from_shader_mode(mp.alpha_mode),
+                    alpha: ExportAlpha::from_shader_mode(mp.alpha_mode),
                     dye: None,
+                    surface: ExportSurface { ao: mp.mesh.ao.clone(), piece: mp.geom_key.level_piece, ..Default::default() },
                 });
             }
         }
@@ -237,6 +283,35 @@ pub(super) struct ExportRig {
     chest: Option<usize>,
     cape: Option<usize>,
     hand: Option<usize>,
+}
+
+/// The planes (scene space) that cut `part` where another worn piece sits, e.g. hair under a
+/// hat. Mirrors the clip uniforms of `render_scene`.
+fn export_clip_planes(av: &AvatarSlotGpu, part: &GpuPart) -> Option<ExportClip> {
+    let accept = part.clip_receiver.as_ref().filter(|r| r.clip_accept_types.contains(&9))?;
+    let driver = av.parts.iter().find(|p| p.clip_driver.is_some())?;
+    if accept.clip_exclude.contains(&driver.item_name) {
+        return None;
+    }
+    let rig = av.ref_mesh.as_ref()?;
+    let posed = av.parts.iter().find(|p| Arc::ptr_eq(&p.mesh, rig) && p.posed_world.len() == rig.bones.len())?;
+    let u = compute_clip_uniforms(
+        driver.clip_driver.as_ref()?,
+        &rig.bones,
+        &posed.posed_world,
+        head_piece_fit(driver.slot, &av.combine),
+    );
+    let size = av.avatar_world.x_axis.truncate().length();
+    let planes = [(u.origin_a, u.normal_a), (u.origin_b, u.normal_b), (u.origin_c, u.normal_c)]
+        .into_iter()
+        .filter(|(_, n)| n.iter().map(|c| c.abs()).sum::<f32>() > 1e-4)
+        .map(|(o, n)| ExportClipPlane {
+            origin: av.avatar_world.transform_point3(Vec3::from_slice(&o[..3])),
+            normal: av.avatar_world.transform_vector3(Vec3::from_slice(&n[..3])).normalize_or_zero(),
+            radius: o[3].max(0.0).sqrt() * size,
+        })
+        .collect();
+    Some(ExportClip { planes, inv_falloff: u.params[0], ao: u.params[1].clamp(0.05, 1.0) })
 }
 
 pub(super) fn part_is_rigged(part: &GpuPart) -> bool {

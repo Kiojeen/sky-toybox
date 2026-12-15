@@ -62,7 +62,7 @@ impl App {
         let now = Instant::now();
         Self {
             lib: root.map(|r| Library::open(&r, ctx)).unwrap_or_default(),
-            stage: Stage::new(&gpu),
+            stage: Stage::new(ctx, &gpu),
             gpu,
             session: Session::new(Project::starter()),
             sections: Sections::new(&prefs),
@@ -380,6 +380,10 @@ impl App {
             Action::Shortcuts => self.shell.show = Some(shell::Window::Shortcuts),
             Action::About => self.shell.show = Some(shell::Window::About),
             Action::Palette => self.shell.search.open(),
+            Action::Export => {
+                let section = self.section;
+                self.with_cx(ctx, 0.0, |cx, _, sections, _| sections.get(section).export(cx));
+            }
             Action::HideUi => self.shell.hidden = !self.shell.hidden,
             Action::Quit => {
                 if !self.held(ctx) {

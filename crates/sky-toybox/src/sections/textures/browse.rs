@@ -94,6 +94,11 @@ impl Textures {
     pub(super) fn library(&mut self, ui: &mut egui::Ui, cx: &mut Cx) {
         let p = palette();
         let area = ui.max_rect();
+        // Too narrow for the list of categories: the viewer's panel has them in a menu.
+        if area.width() < SIDE + 320.0 {
+            ui.painter().rect_filled(area, 0.0, p.region);
+            return self.browse_panel(ui, cx);
+        }
         let side = Rect::from_min_size(area.min, vec2(SIDE, area.height()));
         ui.painter().rect_filled(side, 0.0, p.region);
         ui.painter().vline(side.right() - 0.5, side.y_range(), Stroke::new(1.0, p.hairline));

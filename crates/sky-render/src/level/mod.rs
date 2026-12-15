@@ -47,6 +47,7 @@ use glam::{Mat4, Vec3};
 
 pub use host::{HostTarget, host_depth, view_distance};
 pub use input::{FrameInput, FrameMode};
+pub(crate) use upload::object_look;
 
 pub const HDR_FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::Rgba16Float;
 pub const DEPTH_FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::Depth32Float;
@@ -114,7 +115,7 @@ impl LevelRenderer {
             sample_count: 1,
             dimension: wgpu::TextureDimension::D2,
             format: LUM_FORMAT,
-            usage: wgpu::TextureUsages::RENDER_ATTACHMENT | wgpu::TextureUsages::TEXTURE_BINDING,
+            usage: wgpu::TextureUsages::RENDER_ATTACHMENT | wgpu::TextureUsages::TEXTURE_BINDING | wgpu::TextureUsages::COPY_SRC,
             view_formats: &[],
         });
         Self {

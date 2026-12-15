@@ -94,8 +94,11 @@ pub struct DockLayout<T> {
 const SIDE_MIN: f32 = 248.0;
 const SIDE_MAX: f32 = 560.0;
 const BOTTOM_MIN: f32 = 120.0;
-/// The centre view keeps at least this much.
+/// The centre view keeps at least this much, unless the user opens a panel over it.
 const CENTRE_MIN: Vec2 = vec2(320.0, 200.0);
+/// The least a panel's content is laid out in. A smaller window cuts it off instead, so
+/// content never has to cope with no room at all.
+const BODY_MIN: Vec2 = vec2(SIDE_MIN - 1.0, 64.0);
 const RAIL: f32 = 28.0;
 /// Grab width of the line between a dock and the centre.
 const SPLIT_GRAB: f32 = 7.0;
@@ -127,14 +130,25 @@ pub struct Dock<T: Panel> {
     /// Set when the user changed the arrangement; cleared by [`Dock::take_changed`].
     changed: bool,
     float_top: Option<T>,
+    /// Sides folded to their rails because the window is too small. Not part of the layout: they
+    /// come back with the room.
+    folded: Vec<Edge>,
+    /// The side opened last, which stays when there is not room for all.
+    wanted: Option<Edge>,
 }
 
 impl<T: Panel> Dock<T> {
     pub fn new(layout: DockLayout<T>) -> Self {
         let mut dock =
-            Self { layout, drag: None, stack_rects: Vec::new(), centre: Rect::NOTHING, changed: false, float_top: None };
+            Self { layout, drag: None, stack_rects: Vec::new(), centre: Rect::NOTHING, changed: false, float_top: None, folded: Vec::new(), wanted: None };
         dock.tidy();
         dock
+    }
+
+    /// Names the side that stays open where there is not room for all.
+    pub fn keeping(mut self, edge: Edge) -> Self {
+        self.wanted = Some(edge);
+        self
     }
 
     /// True once after the user moved, resized, opened or closed something.
@@ -142,12 +156,12 @@ impl<T: Panel> Dock<T> {
         std::mem::take(&mut self.changed)
     }
 
-    /// The centre view's rectangle in the last frame.
     /// Has the layout saved, after it was replaced from outside.
     pub fn mark_changed(&mut self) {
         self.changed = true;
     }
 
+    /// The centre view's rectangle in the last frame.
     pub fn centre(&self) -> Rect {
         self.centre
     }
@@ -220,23 +234,42 @@ impl<T: Panel> Dock<T> {
     pub fn is_showing(&self, panel: T) -> bool {
         if let Some((edge, i, j)) = self.find(panel) {
             let side = self.side(edge);
-            return !side.collapsed && side.stacks[i].front == j;
+            return !self.is_folded(edge) && side.stacks[i].front == j;
         }
         self.layout.floats.iter().any(|f| f.panel == panel && !f.collapsed)
+    }
+
+    /// Only a rail or a header, by choice or for want of room.
+    fn is_folded(&self, edge: Edge) -> bool {
+        self.side(edge).collapsed || self.folded.contains(&edge)
+    }
+
+    fn open(&mut self, edge: Edge) {
+        self.side_mut(edge).collapsed = false;
+        self.folded.retain(|e| *e != edge);
+        self.wanted = Some(edge);
+        self.changed = true;
+    }
+
+    fn fold(&mut self, edge: Edge) {
+        self.side_mut(edge).collapsed = true;
+        if self.wanted == Some(edge) {
+            self.wanted = None;
+        }
+        self.changed = true;
     }
 
     /// Brings a panel to the front, opening its side; a panel that was closed docks on `home`.
     pub fn reveal(&mut self, panel: T, home: Edge) {
         if let Some((edge, i, j)) = self.find(panel) {
-            let side = self.side_mut(edge);
-            side.collapsed = false;
-            side.stacks[i].front = j;
+            self.side_mut(edge).stacks[i].front = j;
+            self.open(edge);
         } else if let Some(f) = self.layout.floats.iter_mut().find(|f| f.panel == panel) {
             f.collapsed = false;
             self.float_top = Some(panel);
         } else {
+            self.open(home);
             let side = self.side_mut(home);
-            side.collapsed = false;
             match side.stacks.first_mut() {
                 Some(s) => {
                     s.tabs.push(panel);
@@ -277,36 +310,61 @@ impl<T: Panel> Dock<T> {
         self.changed = true;
     }
 
-    /// The sides' rectangles and the centre for a given area. Pure: same inputs, same output.
-    fn arrange(&self, area: Rect) -> (Rect, Rect, Rect, Rect) {
-        let width_of = |side: &Side<T>| {
-            if side.empty() {
+    /// Which sides have to fold in this area, and the sizes of left, right and bottom.
+    fn fit(&self, area: Vec2) -> (Vec<Edge>, [f32; 3]) {
+        let l = &self.layout;
+        let mut folded = Vec::new();
+        let mut open: Vec<Edge> = [Edge::Left, Edge::Right].into_iter().filter(|e| !self.side(*e).empty() && !self.side(*e).collapsed).collect();
+        let rails = [&l.left, &l.right].iter().filter(|s| !s.empty() && s.collapsed).count() as f32 * RAIL;
+        if open.len() == 2 && rails + 2.0 * SIDE_MIN + CENTRE_MIN.x > area.x {
+            let gone = if self.wanted == Some(Edge::Right) { Edge::Left } else { Edge::Right };
+            open.retain(|e| *e != gone);
+            folded.push(gone);
+        }
+        let rails = rails + folded.len() as f32 * RAIL;
+        // One side may take room from the centre, but only when the user asks for it.
+        if let [edge] = open[..]
+            && rails + SIDE_MIN + CENTRE_MIN.x > area.x
+            && self.wanted != Some(edge)
+        {
+            open.clear();
+            folded.push(edge);
+        }
+        let room = area.x - rails - CENTRE_MIN.x;
+        let wish = |e: Edge| self.side(e).size.clamp(SIDE_MIN, SIDE_MAX);
+        // Too narrow for what both ask: what each has above the least shrinks in proportion.
+        let least = SIDE_MIN * open.len() as f32;
+        let above: f32 = open.iter().map(|e| wish(*e) - SIDE_MIN).sum();
+        let k = if above > 0.0 { ((room - least) / above).clamp(0.0, 1.0) } else { 0.0 };
+        let width = |e: Edge| {
+            if self.side(e).empty() {
                 0.0
-            } else if side.collapsed {
+            } else if !open.contains(&e) {
                 RAIL
             } else {
-                side.size.clamp(SIDE_MIN, SIDE_MAX)
+                (SIDE_MIN + (wish(e) - SIDE_MIN) * k).min((area.x - rails).max(0.0)).round()
             }
         };
-        let (mut lw, mut rw) = (width_of(&self.layout.left), width_of(&self.layout.right));
-        // Too narrow for both: the sides give way in proportion, so the centre stays usable.
-        let room = (area.width() - CENTRE_MIN.x).max(0.0);
-        if lw + rw > room && lw + rw > 0.0 {
-            let k = room / (lw + rw);
-            lw *= k;
-            rw *= k;
-        }
-        let (lw, rw) = (lw.round(), rw.round());
-        let bh = if self.layout.bottom.empty() {
+        let (left, right) = (width(Edge::Left), width(Edge::Right));
+        let bottom = if l.bottom.empty() {
             0.0
-        } else if self.layout.bottom.collapsed {
+        } else if l.bottom.collapsed {
+            height::HEADER
+        } else if area.y < BOTTOM_MIN + CENTRE_MIN.y * 0.5 && self.wanted != Some(Edge::Bottom) {
+            folded.push(Edge::Bottom);
             height::HEADER
         } else {
-            let most = (area.height() - CENTRE_MIN.y).max(BOTTOM_MIN);
-            self.layout.bottom.size.clamp(BOTTOM_MIN, most).round()
+            let most = (area.y - CENTRE_MIN.y).max(BOTTOM_MIN);
+            l.bottom.size.clamp(BOTTOM_MIN, most).min(area.y).round()
         };
+        (folded, [left, right, bottom])
+    }
+
+    /// The sides' rectangles and the centre for a given area. Pure: same inputs, same output.
+    fn arrange(&self, area: Rect) -> (Rect, Rect, Rect, Rect) {
+        let (_, [lw, rw, bh]) = self.fit(area.size());
         let left = Rect::from_min_size(area.min, vec2(lw, area.height()));
-        let right = Rect::from_min_max(pos2(area.right() - rw, area.top()), area.max);
+        let right = Rect::from_min_max(pos2((area.right() - rw).max(left.right()), area.top()), area.max);
         let mid = Rect::from_min_max(left.right_top(), right.left_bottom());
         let bottom = Rect::from_min_max(pos2(mid.left(), mid.bottom() - bh), mid.max);
         let centre = Rect::from_min_max(mid.min, pos2(mid.right(), bottom.top()));
@@ -317,11 +375,13 @@ impl<T: Panel> Dock<T> {
     /// rectangle for the caller's own view. Call [`Dock::show_floats`] after the centre is drawn.
     pub fn show(&mut self, ui: &mut egui::Ui, area: Rect, body: &mut dyn FnMut(&mut egui::Ui, T)) -> Rect {
         let (left, right, bottom, _) = self.arrange(area);
+        self.folded = self.fit(area.size()).0;
         self.resize(ui, Edge::Left, left);
         self.resize(ui, Edge::Right, right);
         self.resize(ui, Edge::Bottom, bottom);
         // A drag above takes effect in this same frame.
         let (left, right, bottom, centre) = self.arrange(area);
+        self.folded = self.fit(area.size()).0;
         self.centre = centre;
         self.stack_rects.clear();
         for (edge, rect) in [(Edge::Left, left), (Edge::Right, right), (Edge::Bottom, bottom)] {
@@ -334,7 +394,7 @@ impl<T: Panel> Dock<T> {
     }
 
     fn resize(&mut self, ui: &mut egui::Ui, edge: Edge, rect: Rect) {
-        if rect.width() < 1.0 || rect.height() < 1.0 || self.side(edge).collapsed {
+        if rect.width() < 1.0 || rect.height() < 1.0 || self.is_folded(edge) {
             return;
         }
         let line = match edge {
@@ -384,7 +444,7 @@ impl<T: Panel> Dock<T> {
             Edge::Right => ui.painter().vline(rect.left() + 0.5, rect.y_range(), hair),
             Edge::Bottom => ui.painter().hline(rect.x_range(), rect.top() + 0.5, hair),
         };
-        if self.side(edge).collapsed && edge != Edge::Bottom {
+        if self.is_folded(edge) && edge != Edge::Bottom {
             self.draw_rail(ui, edge, rect);
             return;
         }
@@ -394,7 +454,7 @@ impl<T: Panel> Dock<T> {
             Edge::Bottom => Rect::from_min_max(pos2(rect.left(), rect.top() + 1.0), rect.max),
         };
         let side = self.side(edge);
-        let collapsed = side.collapsed;
+        let collapsed = self.is_folded(edge);
         let total: f32 = side.stacks.iter().map(|s| s.share).sum();
         let count = side.stacks.len();
         let mut at = if edge == Edge::Bottom { inner.left() } else { inner.top() };
@@ -509,8 +569,11 @@ impl<T: Panel> Dock<T> {
                 pick = Some(j);
             }
             if r.double_clicked() {
-                self.side_mut(edge).collapsed = !collapsed;
-                self.changed = true;
+                if collapsed {
+                    self.open(edge);
+                } else {
+                    self.fold(edge);
+                }
             }
             if r.drag_started() {
                 self.drag = Some(Drag { panel: tab, grab: vec2(36.0, height::HEADER * 0.5) });
@@ -540,17 +603,18 @@ impl<T: Panel> Dock<T> {
                 (Edge::Bottom, true) => Icon::ChevronUp,
             };
             if icon_button(&mut child, icon, if collapsed { "Expand" } else { "Collapse" }).clicked() {
-                self.side_mut(edge).collapsed = !collapsed;
-                self.changed = true;
+                if collapsed {
+                    self.open(edge);
+                } else {
+                    self.fold(edge);
+                }
             }
         }
         if let Some(j) = pick {
-            let side = self.side_mut(edge);
-            side.collapsed = false;
-            if let Some(s) = side.stacks.get_mut(i) {
+            if let Some(s) = self.side_mut(edge).stacks.get_mut(i) {
                 s.front = j;
             }
-            self.changed = true;
+            self.open(edge);
         }
         if collapsed {
             return;
@@ -589,8 +653,7 @@ impl<T: Panel> Dock<T> {
         let mut child = ui.new_child(egui::UiBuilder::new().max_rect(b));
         let icon = if edge == Edge::Left { Icon::ChevronRight } else { Icon::ChevronLeft };
         if icon_button(&mut child, icon, "Expand").clicked() {
-            self.side_mut(edge).collapsed = false;
-            self.changed = true;
+            self.open(edge);
         }
         let mut y = rect.top() + height::HEADER + space::XS;
         let stacks = self.side(edge).stacks.clone();
@@ -611,10 +674,8 @@ impl<T: Panel> Dock<T> {
                 let pos = pos2(cell.center().x + galley.size().y * 0.5, cell.top() + 9.0);
                 ui.painter().add(egui::epaint::TextShape::new(pos, galley, ink).with_angle(std::f32::consts::FRAC_PI_2));
                 if r.clicked() {
-                    let side = self.side_mut(edge);
-                    side.collapsed = false;
-                    side.stacks[i].front = j;
-                    self.changed = true;
+                    self.side_mut(edge).stacks[i].front = j;
+                    self.open(edge);
                 }
                 if r.drag_started() {
                     self.drag = Some(Drag { panel: *tab, grab: vec2(36.0, height::HEADER * 0.5) });
@@ -794,8 +855,8 @@ impl<T: Panel> Dock<T> {
         match drop {
             Drop::Join(edge, _) => {
                 let target = anchor.and_then(|a| self.find(a)).map(|(_, i, _)| i);
+                self.open(edge);
                 let side = self.side_mut(edge);
-                side.collapsed = false;
                 match target.and_then(|i| side.stacks.get_mut(i)) {
                     Some(s) => {
                         s.tabs.push(panel);
@@ -805,8 +866,8 @@ impl<T: Panel> Dock<T> {
                 }
             }
             Drop::Split(edge, i) => {
+                self.open(edge);
                 let side = self.side_mut(edge);
-                side.collapsed = false;
                 let i = i.min(side.stacks.len());
                 side.stacks.insert(i, Stack::new([panel]));
             }
@@ -828,7 +889,7 @@ fn panel_body<T: Panel>(ui: &mut egui::Ui, panel: T, rect: Rect, body: &mut dyn 
     let mut child = ui.new_child(
         egui::UiBuilder::new()
             .id_salt(("panel", panel))
-            .max_rect(rect)
+            .max_rect(Rect::from_min_size(rect.min, rect.size().max(BODY_MIN)))
             .layout(egui::Layout::top_down(egui::Align::Min)),
     );
     child.set_clip_rect(rect.intersect(ui.clip_rect()));
@@ -855,105 +916,4 @@ pub fn panels_menu<T: Panel>(ui: &mut egui::Ui, dock: &mut Dock<T>, home: impl F
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
-    enum P {
-        A,
-        B,
-        C,
-        D,
-    }
-
-    impl Panel for P {
-        const ALL: &'static [P] = &[P::A, P::B, P::C, P::D];
-        fn title(self) -> &'static str {
-            ["Alpha", "Beta", "Gamma", "Delta"][self as usize]
-        }
-        fn purpose(self) -> &'static str {
-            "test"
-        }
-    }
-
-    fn layout() -> DockLayout<P> {
-        DockLayout {
-            left: Side::new(300.0, [Stack::new([P::A, P::B])]),
-            right: Side::new(320.0, [Stack::new([P::C])]),
-            bottom: Side::new(200.0, [Stack::new([P::D])]),
-            floats: vec![],
-        }
-    }
-
-    fn frame(ctx: &egui::Context, dock: &mut Dock<P>, seen: &mut Vec<(P, Rect)>, size: Vec2) {
-        let input = egui::RawInput { screen_rect: Some(Rect::from_min_size(Pos2::ZERO, size)), ..Default::default() };
-        let mut out = ctx.run_ui(input, |ui| {
-            let area = ui.max_rect();
-            let mut body = |ui: &mut egui::Ui, p: P| {
-                seen.push((p, ui.max_rect()));
-                // Content that asks for far more room than the panel has.
-                ui.label("a very long line that does not fit into any sensible panel ".repeat(6));
-                ui.add_sized([900.0, 20.0], egui::Button::new("wide"));
-            };
-            dock.show(ui, area, &mut body);
-            dock.show_floats(ui, area, &mut body);
-        });
-        out.textures_delta.clear();
-    }
-
-    /// A panel has its remembered size on the first frame it is open and keeps it.
-    #[test]
-    fn panels_open_at_their_size_and_never_settle() {
-        let ctx = egui::Context::default();
-        super::super::theme::install_fonts(&ctx);
-        let mut dock = Dock::new(layout());
-        dock.side_mut(Edge::Left).collapsed = true;
-        for _ in 0..3 {
-            frame(&ctx, &mut dock, &mut Vec::new(), vec2(1280.0, 720.0));
-        }
-        dock.reveal(P::B, Edge::Left);
-        let mut first = None;
-        for n in 0..10 {
-            let mut seen = Vec::new();
-            frame(&ctx, &mut dock, &mut seen, vec2(1280.0, 720.0));
-            let rect = seen.iter().find(|(p, _)| *p == P::B).expect("panel shown").1;
-            assert_eq!(*first.get_or_insert(rect), rect, "frame {n}");
-        }
-        assert_eq!(first.unwrap().width(), 299.0, "remembered width less its hairline");
-    }
-
-    #[test]
-    fn the_centre_keeps_room_in_a_small_window() {
-        let dock = Dock::new(layout());
-        for w in [700.0, 1000.0, 1600.0, 2560.0] {
-            let (l, r, b, c) = dock.arrange(Rect::from_min_size(Pos2::ZERO, vec2(w, 640.0)));
-            assert!(c.width() >= CENTRE_MIN.x - 1.0, "{w}: {c:?}");
-            assert!(c.height() >= CENTRE_MIN.y);
-            assert_eq!(l.right(), c.left());
-            assert_eq!(r.left(), c.right());
-            assert_eq!(b.top(), c.bottom());
-        }
-    }
-
-    #[test]
-    fn panels_move_between_stacks_and_survive_saving() {
-        let mut dock = Dock::new(layout());
-        dock.place(P::C, Drop::Join(Edge::Left, 0));
-        assert!(dock.layout.right.empty());
-        assert!(dock.is_showing(P::C));
-        dock.place(P::C, Drop::Split(Edge::Left, 1));
-        assert_eq!(dock.layout.left.stacks.len(), 2);
-        dock.place(P::D, Drop::Float(pos2(40.0, 40.0)));
-        assert!(dock.is_showing(P::D) && dock.layout.bottom.empty());
-        dock.close(P::A);
-        assert!(!dock.contains(P::A));
-        dock.reveal(P::A, Edge::Right);
-        assert!(dock.is_showing(P::A));
-        let json = serde_json::to_string(&dock.layout).unwrap();
-        let back: DockLayout<P> = serde_json::from_str(&json).unwrap();
-        assert_eq!(back, dock.layout);
-        // Every panel is somewhere exactly once.
-        let dup = Dock::new(DockLayout { right: Side::new(300.0, [Stack::new([P::A, P::A])]), ..layout() });
-        assert!(dup.layout.right.empty());
-    }
-}
+mod tests;

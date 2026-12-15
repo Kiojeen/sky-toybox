@@ -4,7 +4,7 @@
 //! * [`session`]: the open project: file, undo history, autosave.
 //! * [`library`]: the game's content, read in the background.
 //! * [`cx`]: what a section gets to draw itself, and [`cx::Action`]s between sections.
-//! * [`jobs`]: long work with progress and cancel.
+//! * [`jobs`]: long work with progress and cancel. [`soon`]: a value that is still being made.
 //! * [`pick`]: file dialogs that do not stop the window.
 //! * [`audio`]: the one sound output and the film's mix.
 //! * [`icons`], [`prefs`], [`pixels`].
@@ -19,6 +19,7 @@ pub mod pixels;
 pub mod prefs;
 pub mod project;
 pub mod session;
+pub mod soon;
 pub mod thumbs;
 
 pub use audio::{Audio, SoundPick};
@@ -27,8 +28,9 @@ pub use jobs::{Job, Jobs};
 pub use library::Library;
 pub use pick::Pick;
 pub use prefs::Prefs;
-pub use project::{Kid, Outfit, Play, Project, Scene};
+pub use project::{Kid, Letters, Outfit, Play, PrintPlan, Project, Scene};
 pub use session::Session;
+pub use soon::Soon;
 
 use sky_data::paths::AppDirs;
 

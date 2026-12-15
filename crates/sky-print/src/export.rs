@@ -9,7 +9,7 @@ use crate::beds;
 use crate::job::Figure;
 use crate::mesh::TriMesh;
 
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub enum Format {
     /// Shape, colours and one object per piece; understood by every current slicer.
     #[default]

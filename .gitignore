@@ -1,4 +1,4 @@
-/target/
+target/
 *.log
 *.bak
 .DS_Store
@@ -15,5 +15,8 @@ __pycache__/
 *.animpack
 *.spv
 *.bin
+*.png
+*.wav
+*.blend
 /exports/
 /shots/

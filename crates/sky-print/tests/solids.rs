@@ -22,6 +22,7 @@ fn mesh(name: &str, positions: Vec<Vec3>, indices: Vec<u32>, color: [f32; 4]) ->
         weights: Vec::new(),
         alpha: ExportAlpha::Opaque,
         dye: None,
+        surface: Default::default(),
     }
 }
 

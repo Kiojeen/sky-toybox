@@ -60,6 +60,7 @@ pub use color::Palette;
 pub use export::{ExportSettings, Format, bytes, write};
 pub use job::{Figure, Printer, solidify};
 pub use mesh::{Region, Topology, TriMesh};
+pub use outline::outline;
 pub use note::Note;
 pub use settings::*;
 pub use split::Piece;

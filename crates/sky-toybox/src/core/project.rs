@@ -340,12 +340,36 @@ impl Default for Play {
 }
 
 /// What the Print section makes.
-#[derive(Clone, Debug, PartialEq, Default, Serialize, Deserialize)]
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct PrintPlan {
     /// The kid on the stand; `None` follows the selected kid.
     pub kid: Option<u64>,
+    /// How far along its emote the kid is held, 0 to 1; `None` is where it is paused, or the
+    /// beginning.
+    pub moment: Option<f32>,
+    /// Clothes are caught as the scene's wind moves them.
+    pub wind: bool,
+    pub letters: Letters,
     pub settings: PrintSettings,
+}
+
+impl Default for PrintPlan {
+    fn default() -> Self {
+        Self { kid: None, moment: None, wind: true, letters: Letters::default(), settings: PrintSettings::default() }
+    }
+}
+
+/// The shapes of the letters on a stand.
+#[derive(Clone, Debug, PartialEq, Default, Serialize, Deserialize)]
+pub enum Letters {
+    /// The app's own typeface.
+    #[default]
+    Sans,
+    /// Round strokes of one width, which print well when small.
+    Plain,
+    /// A font file of the user's.
+    File(PathBuf),
 }
 
 /// Wind a scene file from Sky Kid Studio keeps beside `breeze`.

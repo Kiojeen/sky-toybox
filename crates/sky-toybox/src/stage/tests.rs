@@ -21,7 +21,7 @@ pub(crate) fn bench(name: &str) -> Option<Bench> {
     let ctx = egui::Context::default();
     let mut lib = Library::open_with(&root, &ctx, Cache::none());
     lib.wait();
-    Some(Bench { stage: Stage::new(&gpu), gpu, lib, jobs: Jobs::default(), project: Project::starter(), ctx })
+    Some(Bench { stage: Stage::new(&ctx, &gpu), gpu, lib, jobs: Jobs::default(), project: Project::starter(), ctx })
 }
 
 impl Bench {
@@ -42,7 +42,7 @@ impl Bench {
         p
     }
 
-    fn load_level(&mut self, id: &str) {
+    pub fn load_level(&mut self, id: &str) {
         self.project.scene_mut().level = Some(LevelRef::new(id));
         let start = std::time::Instant::now();
         while !self.stage.set().is_ready() {

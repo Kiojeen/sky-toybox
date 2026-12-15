@@ -348,6 +348,7 @@ fn one_several_and_all_sprites_are_exported() {
         dir
     };
     let finish = |w: &mut Window| {
+        w.frames(2);
         while tex(w).out.job.is_some() {
             w.frames(2);
             std::thread::sleep(std::time::Duration::from_millis(5));

@@ -19,6 +19,7 @@ mod thumbs;
 mod view;
 
 use super::{Pane, load_dock, store_dock};
+use crate::core::prefs::Keys;
 use crate::core::{Action, Cx, DIRS, Job, Prefs, jobs};
 use crate::stage::Stage;
 use egui::{Key, UiBuilder, Vec2};
@@ -486,7 +487,6 @@ impl Textures {
             if m.command {
                 match key {
                     Key::F => self.focus_search = true,
-                    Key::E => self.export_now(cx),
                     Key::B => self.ask_batch(if self.marked.is_empty() { BatchScope::Listed } else { BatchScope::Marked }),
                     Key::C if !typing && self.mode == Mode::Viewer => self.copy_picture(cx),
                     Key::D if !typing => {
@@ -561,6 +561,14 @@ impl Textures {
             Key::PageUp => self.change_surface(-1, cx),
             Key::PageDown => self.change_surface(1, cx),
             _ => {}
+        }
+    }
+
+    fn can_export(&self) -> bool {
+        match self.mode {
+            Mode::Atlas => self.atlas.can_export(),
+            Mode::Library => self.items.is_some(),
+            Mode::Viewer => self.current.is_some(),
         }
     }
 
@@ -644,12 +652,7 @@ impl Pane for Textures {
     }
 
     fn bar(&mut self, ui: &mut egui::Ui, cx: &mut Cx, _stage: &mut Stage) {
-        let able = match self.mode {
-            Mode::Atlas => self.atlas.can_export(),
-            Mode::Library => self.items.is_some(),
-            Mode::Viewer => self.current.is_some(),
-        };
-        ui.add_enabled_ui(able, |ui| {
+        ui.add_enabled_ui(self.can_export(), |ui| {
             let what = match self.mode {
                 Mode::Atlas => "Save the sprites as pictures  Ctrl+E",
                 _ if !self.marked.is_empty() => "Save the marked textures as pictures  Ctrl+E",
@@ -662,6 +665,53 @@ impl Pane for Textures {
         let mut mode = self.mode;
         if segmented(ui, &mut mode, &[(Mode::Library, "Library"), (Mode::Viewer, "Viewer"), (Mode::Atlas, "Atlas editor")]) {
             self.set_mode(mode, cx);
+        }
+    }
+
+    fn export(&mut self, cx: &mut Cx) {
+        if self.can_export() {
+            self.export_now(cx);
+        }
+    }
+
+    fn shortcuts(&self, _k: &Keys) -> Vec<(String, &'static str)> {
+        match self.mode {
+            Mode::Atlas => super::keys_and_moves(&[
+                ("V", "Select"),
+                ("N", "Add a sprite"),
+                ("Arrows", "Move the sprite by a pixel, with Shift by ten"),
+                ("[ and ]", "Sprite before or after"),
+                ("Ctrl+A", "Select every sprite"),
+                ("F2", "Rename"),
+                ("Ctrl+D", "Duplicate"),
+                ("Delete", "Delete"),
+                ("Ctrl+C", "Copy its Lua"),
+                ("Ctrl+V", "Paste Lua"),
+                ("F", "Show the whole atlas"),
+                ("Shift+F", "Show the sprite"),
+                ("+ and -", "Zoom"),
+                ("T", "Lua colours"),
+                ("O", "Outlines"),
+                ("L", "Names"),
+                ("U", "Unused areas"),
+                ("P", "Pixel grid"),
+                ("Ctrl+S", "Save the atlas"),
+                ("Ctrl+O", "Open an atlas"),
+            ]),
+            _ => super::keys_and_moves(&[
+                ("Arrows", "Texture before or after"),
+                ("Enter", "Open it"),
+                ("Esc", "Back to the library"),
+                ("Ctrl+F", "Search"),
+                ("Ctrl+D", "Mark as a favourite"),
+                ("Ctrl+A", "Mark everything listed"),
+                ("Ctrl+B", "Export many"),
+                ("Ctrl+C", "Copy the picture"),
+                ("F", "Fit"),
+                ("0", "Real size"),
+                ("+ and -", "Zoom"),
+                ("R, G, B, A", "One channel by itself"),
+            ]),
         }
     }
 

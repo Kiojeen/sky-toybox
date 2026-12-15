@@ -4,9 +4,11 @@
 pub mod audio;
 pub mod film;
 pub mod home;
+pub mod print;
 pub mod studio;
 pub mod textures;
 
+use crate::core::prefs::Keys;
 use crate::core::{Action, Cx, Prefs, Section};
 use crate::stage::Stage;
 use sky_ui::dock::{Dock, DockLayout, Panel};
@@ -41,6 +43,14 @@ pub trait Pane {
     /// Another section is about to be shown.
     fn leave(&mut self, _cx: &mut Cx, _stage: &mut Stage) {}
 
+    /// Keys and mouse moves of the section, for the Shortcuts window: what to press, what it does.
+    fn shortcuts(&self, _keys: &Keys) -> Vec<(String, &'static str)> {
+        Vec::new()
+    }
+
+    /// Exports what the section makes, or asks how (Ctrl+E).
+    fn export(&mut self, _cx: &mut Cx) {}
+
     /// Writes panel arrangements into the preferences, if they changed.
     fn store(&mut self, _prefs: &mut Prefs) {}
 }
@@ -50,12 +60,13 @@ pub struct Sections {
     pub home: home::Home,
     pub studio: studio::Studio,
     pub film: film::Film,
+    pub print: print::Print,
     pub textures: textures::Textures,
 }
 
 impl Sections {
     pub fn new(prefs: &Prefs) -> Self {
-        Self { audio: audio::Sounds::new(prefs), home: home::Home::default(), studio: studio::Studio::new(prefs), film: film::Film::new(prefs), textures: textures::Textures::new(prefs) }
+        Self { audio: audio::Sounds::new(prefs), home: home::Home::default(), studio: studio::Studio::new(prefs), film: film::Film::new(prefs), print: print::Print::new(prefs), textures: textures::Textures::new(prefs) }
     }
 
     pub fn get(&mut self, section: Section) -> &mut dyn Pane {
@@ -67,7 +78,8 @@ impl Sections {
             Section::Film => &mut self.film,
             Section::Textures => &mut self.textures,
             Section::Audio => &mut self.audio,
-            _ => &mut self.home,
+            Section::Print => &mut self.print,
+            Section::Home => &mut self.home,
         }
     }
 
@@ -91,4 +103,8 @@ pub fn store_dock<T: Panel>(prefs: &mut Prefs, key: &str, dock: &mut Dock<T>) {
     {
         prefs.docks.insert(key.to_owned(), v);
     }
+}
+
+fn keys_and_moves(rows: &[(&str, &'static str)]) -> Vec<(String, &'static str)> {
+    rows.iter().map(|(k, what)| ((*k).to_owned(), *what)).collect()
 }

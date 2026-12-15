@@ -1,7 +1,8 @@
 //! Saving sounds as WAV files: the open one, or many into a folder.
 
 use super::deck::{Deck, Item};
-use super::list::{List, count};
+use super::list::List;
+use sky_ui::widgets::count;
 use super::names::Names;
 use super::prefs::ExportPrefs;
 use super::{length, size};

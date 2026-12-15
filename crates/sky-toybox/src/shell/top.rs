@@ -1,11 +1,14 @@
 //! Menus, the project's name and scene, undo, search, and the section's own buttons.
 
 use crate::app::App;
-use crate::core::Action;
+use crate::core::{Action, Section};
 use egui::{Align, Button, Layout, Rect, Sense, Stroke, UiBuilder, pos2, vec2};
 use sky_ui::icon::{Icon, icon_button, paint_chevron, paint_icon};
 use sky_ui::theme::{Type, height, space};
 use sky_ui::{palette, theme};
+
+/// Room for the four menus and undo. With less they go into one.
+const MENUS: f32 = 250.0;
 
 pub fn show(app: &mut App, ui: &mut egui::Ui) {
     let p = palette();
@@ -26,6 +29,11 @@ pub fn show(app: &mut App, ui: &mut egui::Ui) {
     let left = Rect::from_min_max(pos2(rect.left() + space::S, rect.top()), pos2(left_edge, rect.bottom()));
     let mut ui = ui.new_child(UiBuilder::new().id_salt("left").max_rect(left).layout(Layout::left_to_right(Align::Center)));
     ui.set_clip_rect(left);
+    if left.width() < MENUS {
+        ui.spacing_mut().item_spacing.x = 0.0;
+        ui.menu_button("Menu", |ui| menus(ui, app, &ctx));
+        return;
+    }
     menus(&mut ui, app, &ctx);
     ui.add_space(space::XS);
     let [undo, redo] = history(app);
@@ -192,6 +200,9 @@ fn menus(ui: &mut egui::Ui, app: &mut App, ctx: &egui::Context) {
         ui.separator();
         go(ui, "Save", "Ctrl+S", Action::Save { as_new: false });
         go(ui, "Save as\u{2026}", "Ctrl+Shift+S", Action::Save { as_new: true });
+        if section != Section::Home {
+            go(ui, "Export\u{2026}", "Ctrl+E", Action::Export);
+        }
         ui.separator();
         go(ui, "Choose the Sky folder\u{2026}", "", Action::ChooseGameFolder);
         go(ui, "Preferences\u{2026}", "Ctrl+,", Action::Preferences);

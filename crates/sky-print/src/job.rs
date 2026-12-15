@@ -144,8 +144,20 @@ fn planes(s: &SplitSettings, body: &Body, standing: &Standing, height: f32) -> V
     cuts
 }
 
-/// The settings the body depends on, with everything else reset so that it compares equal.
+impl PrintSettings {
+    /// Whether going from `other` to these settings keeps the solid body, so that only the quick
+    /// steps run again.
+    pub fn same_body(&self, other: &Self) -> bool {
+        body_settings(&self.sanitized()) == body_settings(&other.sanitized())
+    }
+}
+
 fn body_key(scene: &ExportSceneData, s: &PrintSettings) -> BodyKey {
+    BodyKey { scene: fingerprint(scene), settings: body_settings(s) }
+}
+
+/// The settings the body depends on, with everything else reset so that it compares equal.
+fn body_settings(s: &PrintSettings) -> PrintSettings {
     let d = PrintSettings::default();
     let alone = s.stand.shape == StandShape::None;
     let mut key = s.clone();
@@ -160,7 +172,7 @@ fn body_key(scene: &ExportSceneData, s: &PrintSettings) -> BodyKey {
         key.hollow = d.hollow;
     }
     key.stand = StandSettings { sink: s.stand.sink, shape: if alone { StandShape::None } else { StandShape::Round }, ..d.stand };
-    BodyKey { scene: fingerprint(scene), settings: key }
+    key
 }
 
 /// A hash of everything in the scene that ends up in the print.

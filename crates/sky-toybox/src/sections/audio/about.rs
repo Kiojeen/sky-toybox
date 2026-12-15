@@ -1,7 +1,7 @@
 //! What the open sound is, and where Sky uses it.
 
 use super::deck::{Deck, Item};
-use super::list::count;
+use sky_ui::widgets::count;
 use super::names::{Names, category_name, leaf, readable};
 use super::{size, time};
 use crate::core::{Action, Cx, Section};

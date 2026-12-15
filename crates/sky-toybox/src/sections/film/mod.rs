@@ -556,7 +556,7 @@ impl Pane for Film {
 
     fn bar(&mut self, ui: &mut egui::Ui, cx: &mut Cx, _stage: &mut Stage) {
         ui.add_enabled_ui(!cx.session.project.film.is_empty(), |ui| {
-            if primary_button(ui, Icon::Export, "Export film").on_disabled_hover_text("Add a shot first").clicked() {
+            if primary_button(ui, Icon::Export, "Export film").on_hover_text("Write the film as a video  Ctrl+E").on_disabled_hover_text("Add a shot first").clicked() {
                 self.export.open = true;
             }
         });
@@ -575,6 +575,26 @@ impl Pane for Film {
             self.dock.mark_changed();
         }
         ui.checkbox(&mut self.thirds, "Guide lines at thirds");
+    }
+
+    fn shortcuts(&self, k: &Keys) -> Vec<(String, &'static str)> {
+        super::keys_and_moves(&[
+            (&k.play, "Play or pause"),
+            ("Left and Right", "One frame back or on"),
+            ("Home and End", "To the start or the end"),
+            (&k.key_frame, "Add a camera key"),
+            (&k.cut, "Cut the shot or sound"),
+            ("Ctrl+D", "Duplicate"),
+            ("Delete", "Remove what is selected"),
+            ("Alt", "Drag without snapping"),
+            ("Ctrl+wheel", "Zoom the timeline"),
+        ])
+    }
+
+    fn export(&mut self, cx: &mut Cx) {
+        if !cx.session.project.film.is_empty() {
+            self.export.open = true;
+        }
     }
 
     fn hint(&self, cx: &Cx, _stage: &Stage) -> String {

@@ -315,8 +315,7 @@ fn effect(ui: &mut egui::Ui, open: &mut bool, name: &str, about: &str, note: &st
         paint_text(ui.painter(), pos2(right - w, rect.center().y), note, Type::Caption.font(), p.text_weak, w + 1.0);
     }
     let mut child = ui.new_child(egui::UiBuilder::new().max_rect(switch).id_salt(name));
-    let s = toggle_switch(&mut child, on);
-    s.widget_info(|| egui::WidgetInfo::selected(egui::Role::Switch, true, *on, format!("{name} on")));
+    toggle_switch(&mut child, &format!("{name} on"), on);
     r.on_hover_text(about);
     if *open {
         // Several effects have a row of the same name.

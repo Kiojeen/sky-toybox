@@ -27,7 +27,7 @@ pub struct View {
 impl Film {
     pub(super) fn picture(&mut self, ui: &mut egui::Ui, cx: &mut Cx, stage: &mut Stage) {
         let film_empty = cx.session.project.film.is_empty();
-        if film_empty || cx.lib.outfits.is_none() {
+        if film_empty || cx.lib.outfits.is_none() || !stage.render.is_ready() {
             stage.view(ui, cx, ViewOpts { tools: film_empty, ..Default::default() });
             return;
         }

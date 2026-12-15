@@ -108,6 +108,28 @@ impl LevelRenderer {
         Some(self.last_eye + w.truncate() / w.w)
     }
 
+    /// The average luminance the eye is used to after the last frame: what the picture is divided
+    /// by, within the game's limits.
+    pub fn adapted_luminance(&self, device: &wgpu::Device, queue: &wgpu::Queue) -> Result<f32> {
+        let staging = device.create_buffer(&wgpu::BufferDescriptor {
+            label: Some("adapted luminance"),
+            size: 4,
+            usage: wgpu::BufferUsages::COPY_DST | wgpu::BufferUsages::MAP_READ,
+            mapped_at_creation: false,
+        });
+        let mut encoder = device.create_command_encoder(&Default::default());
+        encoder.copy_texture_to_buffer(
+            self.lum1_view.texture().as_image_copy(),
+            wgpu::TexelCopyBufferInfo { buffer: &staging, layout: Default::default() },
+            wgpu::Extent3d { width: 1, height: 1, depth_or_array_layers: 1 },
+        );
+        queue.submit([encoder.finish()]);
+        let bytes = read_buffer(device, &staging)?;
+        // The red half of an Rg16Float texel, in log2.
+        let log = half::f16::from_le_bytes([bytes[0], bytes[1]]).to_f32();
+        Ok(log.exp2().clamp(0.004, 2.5))
+    }
+
     /// Reads back the last rendered frame as tightly packed sRGB RGBA8.
     pub fn capture(&self, device: &wgpu::Device, queue: &wgpu::Queue) -> Result<(u32, u32, Vec<u8>)> {
         let t = self.targets.as_ref().context("nothing rendered yet")?;

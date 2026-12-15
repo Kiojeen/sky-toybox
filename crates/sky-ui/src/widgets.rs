@@ -173,6 +173,8 @@ pub fn slider_row(
             *value = default;
         }
         let value_w = 58.0;
+        // "100 mm" must fit, or the row and with it the panel would grow.
+        ui.spacing_mut().button_padding.x = 4.0;
         let slider_w = (ui.available_width() - value_w - space::S).max(32.0);
         ui.spacing_mut().slider_width = slider_w;
         ui.add(egui::Slider::new(value, range.clone()).show_value(false).clamping(egui::SliderClamping::Never));
@@ -220,6 +222,19 @@ impl ValueFormat {
                 s.replace(',', ".").parse::<f64>().ok().map(|v| v / f64::from(self.scale))
             })
     }
+}
+
+/// `14,014`.
+pub fn count(n: usize) -> String {
+    let s = n.to_string();
+    let mut out = String::new();
+    for (i, c) in s.chars().enumerate() {
+        if i > 0 && (s.len() - i).is_multiple_of(3) {
+            out.push(',');
+        }
+        out.push(c);
+    }
+    out
 }
 
 /// A selectable list row of fixed height. Paint its content inside the returned rect.
@@ -329,7 +344,7 @@ pub fn empty_state(ui: &mut egui::Ui, icon: super::icon::Icon, title: &str, body
         super::icon::paint_icon(ui.painter(), rect, icon, p.text_weak.gamma_multiply(0.8));
         ui.add_space(space::S);
         ui.label(Type::Strong.text(title));
-        ui.set_max_width(ui.available_width().min(340.0));
+        ui.set_max_width((ui.available_width() - space::L).clamp(80.0, 340.0));
         ui.label(Type::Body.weak(body));
         if let Some(label) = action {
             ui.add_space(space::S);
@@ -403,6 +418,7 @@ pub fn search_field_id(
     width: f32,
 ) -> bool {
     let p = palette();
+    let width = width.max(60.0);
     let (rect, _) = ui.allocate_exact_size(egui::vec2(width, height::CONTROL), egui::Sense::hover());
     let mut changed = false;
     let mut child = ui.new_child(egui::UiBuilder::new().max_rect(rect));
@@ -471,41 +487,38 @@ pub fn segmented<T: Copy + PartialEq>(ui: &mut egui::Ui, current: &mut T, option
     *current != before
 }
 
-/// An on/off switch.
-pub fn toggle_switch(ui: &mut egui::Ui, on: &mut bool) -> egui::Response {
-    let p = palette();
-    let (rect, mut response) = ui.allocate_exact_size(egui::vec2(30.0, 16.0), egui::Sense::click());
-    if response.clicked() {
-        *on = !*on;
-        response.mark_changed();
-    }
-    response.widget_info(|| egui::WidgetInfo::selected(egui::Role::Switch, ui.is_enabled(), *on, ""));
-    if ui.is_rect_visible(rect) {
-        let radius = rect.height() * 0.5;
-        let track = if *on { p.accent } else { p.widget_active };
-        ui.painter().rect_filled(rect, radius, track);
-        if response.hovered() || response.has_focus() {
-            ui.painter().rect_stroke(rect, radius, egui::Stroke::new(1.0, p.focus), egui::StrokeKind::Inside);
-        }
-        let x = if *on { rect.right() - radius } else { rect.left() + radius };
-        let knob = if *on { p.on_accent() } else { p.text_weak };
-        ui.painter().circle_filled(egui::pos2(x, rect.center().y), radius * 0.66, knob);
-    }
-    response
+/// An on/off switch; `name` is what a screen reader calls it.
+pub fn toggle_switch(ui: &mut egui::Ui, name: &str, on: &mut bool) -> egui::Response {
+    let (rect, r) = ui.allocate_exact_size(egui::vec2(30.0, 16.0), egui::Sense::click());
+    flip(ui, rect, r, name, on)
 }
 
 /// `label ........ [switch]`; the whole row toggles. Returns true when toggled.
 pub fn toggle_row(ui: &mut egui::Ui, label: &str, on: &mut bool) -> bool {
     let (rect, r) = ui.allocate_exact_size(egui::vec2(ui.available_width(), height::CONTROL), egui::Sense::click());
-    let mut changed = r.clicked();
-    if changed {
-        *on = !*on;
-    }
     paint_text(ui.painter(), rect.left_center(), label, Type::Body.font(), palette().text, rect.width() - 40.0);
-    let sw = egui::Rect::from_min_size(egui::pos2(rect.right() - 30.0, rect.center().y - 8.0), egui::vec2(30.0, 16.0));
-    let mut child = ui.new_child(egui::UiBuilder::new().max_rect(sw));
-    changed |= toggle_switch(&mut child, on).changed();
-    changed
+    let track = egui::Rect::from_min_size(egui::pos2(rect.right() - 30.0, rect.center().y - 8.0), egui::vec2(30.0, 16.0));
+    flip(ui, track, r, label, on).changed()
+}
+
+fn flip(ui: &egui::Ui, track: egui::Rect, mut r: egui::Response, name: &str, on: &mut bool) -> egui::Response {
+    let p = palette();
+    if r.clicked() {
+        *on = !*on;
+        r.mark_changed();
+    }
+    r.widget_info(|| egui::WidgetInfo::selected(egui::Role::Switch, ui.is_enabled(), *on, name));
+    if ui.is_rect_visible(track) {
+        let radius = track.height() * 0.5;
+        ui.painter().rect_filled(track, radius, if *on { p.accent } else { p.widget_active });
+        if r.hovered() || r.has_focus() {
+            ui.painter().rect_stroke(track, radius, egui::Stroke::new(1.0, p.focus), egui::StrokeKind::Inside);
+        }
+        let x = if *on { track.right() - radius } else { track.left() + radius };
+        let knob = if *on { p.on_accent() } else { p.text_weak };
+        ui.painter().circle_filled(egui::pos2(x, track.center().y), radius * 0.66, knob);
+    }
+    r
 }
 
 /// How a [`StatusMessage`] reads and how long it stays up.

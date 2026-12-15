@@ -130,7 +130,7 @@ fn viewport_renders_headless() {
     );
     let path = env("SKY_SHOT")
         .map(std::path::PathBuf::from)
-        .unwrap_or_else(|| std::path::PathBuf::from("target/test_render_tmp/viewport.png"));
+        .unwrap_or_else(|| std::path::PathBuf::from(concat!(env!("CARGO_MANIFEST_DIR"), "/../../target/tests/viewport.png")));
     if let Some(dir) = path.parent() {
         std::fs::create_dir_all(dir).unwrap();
     }

@@ -15,6 +15,7 @@ mod pipelines;
 mod pose;
 mod prepare;
 mod preview;
+pub mod realm;
 mod strokes;
 mod sync;
 #[cfg(test)]

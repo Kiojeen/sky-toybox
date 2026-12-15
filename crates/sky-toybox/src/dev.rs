@@ -142,6 +142,16 @@ impl Window {
         self.seek(label, |_| true)
     }
 
+    /// The middle of every panel tab on screen.
+    pub fn tabs(&mut self) -> Vec<Pos2> {
+        self.ctx.enable_accesskit();
+        self.frame();
+        let Some(tree) = self.frame().platform_output.accesskit_update else { return Vec::new() };
+        let ppp = f64::from(self.ctx.pixels_per_point());
+        let tabs = tree.nodes.iter().filter(|(_, n)| n.role() == egui::Role::Tab).filter_map(|(_, n)| n.bounds());
+        tabs.map(|b| Pos2::new(((b.x0 + b.x1) * 0.5 / ppp) as f32, ((b.y0 + b.y1) * 0.5 / ppp) as f32)).collect()
+    }
+
     fn seek(&mut self, label: &str, role: impl Fn(egui::Role) -> bool) -> Option<Pos2> {
         self.ctx.enable_accesskit();
         self.frame();
@@ -293,6 +303,32 @@ fn world_at_every_size() {
             w.settle();
             w.frames(60);
             w.shot(&format!("world-{}", tab.to_lowercase()));
+        }
+    }
+}
+
+/// Tiling desktops ignore the smallest size the window asks for, so every section has to cope
+/// with any size: nothing may panic, however little is left to show.
+#[test]
+fn small_tiles_do_not_break_the_layout() {
+    use crate::core::{Action, Section};
+    for size in [[480.0, 527.0], [960.0, 263.0], [640.0, 1054.0], [960.0, 527.0], [240.0, 160.0]] {
+        let Some(mut w) = Window::open("tiles", size) else { return };
+        let tag = format!("{}x{}", size[0], size[1]);
+        for section in Section::ALL {
+            w.app.actions.push(Action::Go(section));
+            w.frames(3);
+            w.settle();
+            w.shot(&format!("tile-{tag}-{}", section.title().to_lowercase()));
+            for tab in w.tabs() {
+                w.click(tab);
+                w.frames(6);
+            }
+        }
+        for a in [Action::Palette, Action::Preferences, Action::Shortcuts, Action::About] {
+            w.app.actions.push(a);
+            w.frames(4);
+            w.press(Key::Escape, Modifiers::NONE);
         }
     }
 }

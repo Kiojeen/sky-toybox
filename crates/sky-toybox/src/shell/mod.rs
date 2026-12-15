@@ -53,6 +53,7 @@ pub fn keys(ctx: &egui::Context, actions: &mut Vec<Action>, walking: bool) {
         (Modifiers::COMMAND, Key::N, Action::NewProject),
         (Modifiers::COMMAND, Key::O, Action::OpenDialog),
         (Modifiers::COMMAND, Key::Comma, Action::Preferences),
+        (Modifiers::COMMAND, Key::E, Action::Export),
         (Modifiers::COMMAND, Key::Q, Action::Quit),
         (Modifiers::NONE, Key::F1, Action::Shortcuts),
     ];

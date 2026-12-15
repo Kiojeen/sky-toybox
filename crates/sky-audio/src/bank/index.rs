@@ -232,10 +232,16 @@ impl AudioIndex {
         let mut names: HashMap<Guid, String> = HashMap::new();
         let mut objects: HashMap<Guid, FevObject> = HashMap::new();
         let mut waveforms: HashMap<Guid, usize> = HashMap::new();
+        // Reading is most of the work and each file stands alone; they are put together in order.
+        let files: Vec<&BankFile> = groups.iter().flat_map(|g| &g.files).filter(|f| f.part != BankPart::Strings).collect();
+        let mut read = sky_data::par::map(&files, |f| {
+            progress.step();
+            if progress.is_cancelled() { None } else { Some(FevFile::open(&f.path)) }
+        })
+        .into_iter();
         for (gi, group) in groups.iter().enumerate() {
             for (fi, file) in group.files.iter().enumerate() {
                 progress.check_cancelled()?;
-                progress.step();
                 if file.part == BankPart::Strings {
                     match std::fs::read(&file.path) {
                         Ok(b) if !b.starts_with(b"RIFF") => names.extend(strings::parse_listing(&b)),
@@ -244,9 +250,10 @@ impl AudioIndex {
                     }
                     continue;
                 }
-                let fev = match FevFile::open(&file.path) {
-                    Ok(f) => f,
-                    Err(e) => {
+                let fev = match read.next().flatten() {
+                    Some(Ok(f)) => f,
+                    None => bail!("cancelled"),
+                    Some(Err(e)) => {
                         index.warnings.push(format!("{}: {e:#}", file.path.display()));
                         continue;
                     }
@@ -320,7 +327,8 @@ impl AudioIndex {
             }
             out
         };
-        let edges: HashMap<Guid, Vec<Guid>> = objects.iter().map(|(g, o)| (*g, refs(&o.body))).collect();
+        let all: Vec<(&Guid, &FevObject)> = objects.iter().collect();
+        let edges: HashMap<Guid, Vec<Guid>> = all.iter().map(|(g, _)| **g).zip(sky_data::par::map(&all, |(_, o)| refs(&o.body))).collect();
         let mut events: Vec<(&Guid, &FevObject)> = objects.iter().filter(|(_, o)| &o.kind == b"EVNT").collect();
         events.sort_by_key(|(g, _)| names.get(g).cloned().unwrap_or_else(|| g.to_string()));
         for (guid, _) in events {

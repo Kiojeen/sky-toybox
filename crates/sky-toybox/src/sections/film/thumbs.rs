@@ -22,7 +22,7 @@ impl Film {
     pub(super) fn draw_thumbs(&mut self, cx: &mut Cx, stage: &mut Stage) {
         let film = &cx.session.project.film;
         self.thumbs.retain(|id, _| film.shot(*id).is_some());
-        if self.playing || self.export.is_running() || cx.lib.outfits.is_none() || cx.ctx.input(|i| i.pointer.any_down()) {
+        if self.playing || self.export.is_running() || cx.lib.outfits.is_none() || !stage.render.is_ready() || cx.ctx.input(|i| i.pointer.any_down()) {
             return;
         }
         let next = film.shots.iter().find(|s| {
