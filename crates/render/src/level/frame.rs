@@ -61,6 +61,8 @@ pub(super) struct ObjectGpu {
     pub glow: [f32; 4],
     /// UV scale and offset.
     pub uv: [f32; 4],
+    /// Offset and scroll per second of the second texture.
+    pub uv2: [f32; 4],
 }
 
 /// `Layer` in `common.wgsl`: a terrain material, or one terrain-material object.

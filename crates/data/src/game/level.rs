@@ -83,6 +83,9 @@ pub struct MaterialParams {
     /// `u_uvScale` and `u_uvOffset` of the see-through shaders; the scale is added to 1.
     pub uv_scale: Vec2,
     pub uv_offset: Vec2,
+    /// Offset and scroll of the second texture, whose alpha the `...Dual` shaders multiply in.
+    pub uv_offset2: Vec2,
+    pub uv_scroll2: Vec2,
     /// `u_scatter`: how much a surface thins where it is seen edge-on (1), or face-on (-1).
     pub scatter: f32,
     /// `u_alphaSoftness`: metres, less one, over which the surface fades where it meets the
@@ -242,7 +245,7 @@ fn read_params(arr: &[tgcl::Fields]) -> MaterialParams {
         let vec = param.vec4("vecValue").or_else(|| param.vec4("vec"));
         match name {
             "u_diffuse1Tex" | "u_texture" | "u_diffuseTex" if p.diffuse1.is_none() => p.diffuse1 = tex,
-            "u_diffuse2Tex" => p.diffuse2 = tex,
+            "u_diffuse2Tex" | "u_texture2" => p.diffuse2 = tex,
             "u_normTex" | "u_normal" if p.normal.is_none() => p.normal = tex,
             "u_lightTex" => p.light = tex,
             "u_diffuse1TexScale" => {
@@ -257,6 +260,8 @@ fn read_params(arr: &[tgcl::Fields]) -> MaterialParams {
             "u_uvScroll" => p.uv_scroll = vec.map(|v| v.truncate().truncate()).unwrap_or_default(),
             "u_uvScale" => p.uv_scale = vec.map(|v| v.truncate().truncate()).unwrap_or_default(),
             "u_uvOffset" => p.uv_offset = vec.map(|v| v.truncate().truncate()).unwrap_or_default(),
+            "u_uvOffset2" => p.uv_offset2 = vec.map(|v| v.truncate().truncate()).unwrap_or_default(),
+            "u_uvScroll2" => p.uv_scroll2 = vec.map(|v| v.truncate().truncate()).unwrap_or_default(),
             "u_scatter" => p.scatter = vec.map(|v| v.x).unwrap_or(0.0).clamp(-1.0, 1.0),
             "u_alphaSoftness" => p.softness = vec.map(|v| v.x.max(0.0)),
             "u_fadingStartEnd" => p.fading = vec.map(|v| v.truncate().truncate()),

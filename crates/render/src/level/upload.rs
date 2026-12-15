@@ -208,7 +208,9 @@ impl LevelRenderer {
             object_data.push(object);
             let light_start = light_at;
             light_at += std::mem::size_of_val(&o.light[..]) as u64;
-            if o.terrain || o.light.is_empty() {
+            // Faded out altogether: a light or an effect that a script of the game brings in.
+            let faded = matches!(family, ShaderFamily::Translucent | ShaderFamily::Glow) && placed.params.alpha_fade >= 1.0;
+            if o.terrain || o.light.is_empty() || faded {
                 continue;
             }
             let bind_group = *group_index.entry(o.textures).or_insert_with(|| {
@@ -331,10 +333,13 @@ fn material(placed: &PlacedObject, masks: u32) -> (ObjectGpu, ShaderFamily) {
     if tint.max_element() <= 0.0 {
         tint = Vec4::ONE;
     }
-    // The alpha card shaders (LitAlphaColor, UnlitAlpha...) colour by u_diffuseColor.
+    // The alpha card shaders (LitAlphaColor, UnlitAlphaColor...) colour by u_diffuseColor. The
+    // plain and the two-texture ones are given one too, and do not read it.
+    let ignores_colour = matches!(placed.shader.as_str(), "LitAlpha" | "UnlitAlpha" | "LitAlphaDual" | "UnlitAlphaDual");
     if p.color.is_none()
         && let Some(c) = p.diffuse_color
         && (blends || unlit_cutout)
+        && !ignores_colour
     {
         tint = c.truncate().max(Vec3::ZERO).extend(1.0);
     }
@@ -350,7 +355,11 @@ fn material(placed: &PlacedObject, masks: u32) -> (ObjectGpu, ShaderFamily) {
     let shaded_as = if unlit_alpha || unlit_cutout { ShaderFamily::Unlit } else { placed.family };
     // The game's see-through shaders are one family: `[Unl|L]itAlpha...` and the light beams.
     let see_through = placed.shader.starts_with("LitAlpha") || unlit_alpha;
-    let kind = if placed.shader == "CloudCard" { 1 } else { 2 * u32::from(blends && see_through) };
+    let kind = match placed.shader.as_str() {
+        "CloudCard" => 1,
+        s if blends && see_through => 2 + u32::from(s.ends_with("Dual")),
+        _ => 0,
+    };
     let object = ObjectGpu {
         model: placed.transform.to_cols_array_2d(),
         params: [p.diffuse1_scale, p.normal_scale, p.diffuse2_offset.x, p.diffuse2_offset.y],
@@ -363,6 +372,7 @@ fn material(placed: &PlacedObject, masks: u32) -> (ObjectGpu, ShaderFamily) {
         },
         glow: p.self_lit.extend(p.beam_fade.unwrap_or(0.0)).to_array(),
         uv: [1.0 + p.uv_scale.x, 1.0 + p.uv_scale.y, p.uv_offset.x, p.uv_offset.y],
+        uv2: [p.uv_offset2.x, p.uv_offset2.y, p.uv_scroll2.x, p.uv_scroll2.y],
     };
     (object, if unlit_alpha { ShaderFamily::Translucent } else { placed.family })
 }
@@ -508,4 +518,43 @@ fn water_surfaces(scene: &SceneData) -> (Vec<[f32; 4]>, bool) {
     }
     let clear = verts.iter().any(|v| v[3] < 0.5);
     (verts, clear)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use data::game::level::MaterialParams;
+
+    fn placed(shader: &str) -> PlacedObject {
+        let params = MaterialParams { diffuse_color: Some(Vec4::new(0.2, 0.4, 0.6, 0.0)), scatter: 1.0, ..MaterialParams::default() };
+        PlacedObject {
+            guid: 0,
+            mesh: String::new(),
+            shader: shader.into(),
+            family: ShaderFamily::from_shader(shader),
+            transform: Mat4::IDENTITY,
+            params,
+            enabled: true,
+            is_cloud: false,
+            terrain_material: None,
+            beamo: false,
+        }
+    }
+
+    /// Every shader the game draws beams and soft lights with, and what must not become one.
+    #[test]
+    fn lights_are_drawn_see_through() {
+        for s in ["Anni4Light", "LitAlphaColor", "LitAlphaColorSoft", "LitAlphaFading", "UnlitAlphaColor", "UnlitAlphaColorSoft", "UnlitAlphaFading"] {
+            let (o, family) = material(&placed(s), 0);
+            assert_eq!((o.info[2], family), (2, ShaderFamily::Translucent), "{s}");
+            assert_eq!((o.tint[2], o.fade[0]), (0.6, 1.0), "{s}");
+        }
+        for (s, kind) in [("LitAlpha", 2), ("UnlitAlpha", 2), ("LitAlphaDual", 3), ("UnlitAlphaDual", 3)] {
+            let (o, _) = material(&placed(s), 0);
+            assert_eq!((o.info[2], o.tint), (kind, [1.0; 4]), "{s} does not read its colour");
+        }
+        for s in ["MeshSh", "LitAlphaTest", "CloudCard"] {
+            assert!(material(&placed(s), 0).0.info[2] < 2, "{s}");
+        }
+    }
 }
