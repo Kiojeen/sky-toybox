@@ -162,7 +162,7 @@ impl LevelRenderer {
     /// ordinary depth testing (load, don't clear, both attachments).
     ///
     /// `input.view` / `input.proj` are in level units. Returns false (nothing
-    /// encoded) when there is no scene.
+    /// encoded) when there is neither a scene nor guests.
     pub fn render_into(
         &mut self,
         device: &wgpu::Device,
@@ -171,7 +171,7 @@ impl LevelRenderer {
         input: &FrameInput,
         target: &HostTarget,
     ) -> bool {
-        if self.scene.is_none() {
+        if self.scene.is_none() && self.guests.is_none() {
             return false;
         }
         self.resize(device, target.size[0], target.size[1]);

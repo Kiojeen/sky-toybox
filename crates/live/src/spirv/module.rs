@@ -174,7 +174,7 @@ impl Module {
                         m.functions.insert(id, body);
                     }
                 }
-                None if kind == op::FUNCTION => function = Some((*a.get(1).context("a function without a number")?, vec![at..end])),
+                None if kind == op::FUNCTION => function = Some((*a.get(1).context("a function without a number")?, std::iter::once(at..end).collect())),
                 None => m.global(kind, a, constants).with_context(|| format!("instruction {kind} at word {at}"))?,
             }
             at = end;

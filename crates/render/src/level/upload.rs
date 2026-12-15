@@ -185,9 +185,28 @@ impl LevelRenderer {
     pub fn upload_scene(&mut self, device: &wgpu::Device, queue: &wgpu::Queue, scene: &SceneData) -> Result<()> {
         // The old level goes first: both may not fit.
         self.scene = None;
+        let textures = Textures::upload(device, queue, scene);
+        self.scene = Some(self.on_gpu(device, queue, scene, &textures)?);
+        self.restart();
+        Ok(())
+    }
+
+    /// Things drawn with the level, or without one, that come and go while it stays. They
+    /// replace the ones before. A texture without levels is the one that last came under the
+    /// same name, so only new ones are uploaded.
+    pub fn set_guests(&mut self, device: &wgpu::Device, queue: &wgpu::Queue, guests: Option<&SceneData>) -> Result<()> {
+        let Some(scene) = guests else {
+            (self.guests, self.guest_textures) = (None, HashMap::new());
+            return Ok(());
+        };
+        let textures = Textures::update(device, queue, scene, &mut self.guest_textures);
+        self.guests = Some(self.on_gpu(device, queue, scene, &textures)?);
+        Ok(())
+    }
+
+    fn on_gpu(&self, device: &wgpu::Device, queue: &wgpu::Queue, scene: &SceneData, textures: &Textures) -> Result<GpuScene> {
         use wgpu::BufferUsages as U;
         let make = Buffers(device);
-        let textures = Textures::upload(device, queue, scene);
 
         let bytes = |m: &scene::MeshData| std::mem::size_of_val(&m.vertices[..]) as u64;
         let (mut vertex_at, mut index_at, mut light_at) = (0u64, 0u32, 0u64);
@@ -232,7 +251,7 @@ impl LevelRenderer {
                 local: (mesh.bbox_min, mesh.bbox_max),
             });
         }
-        let terrain = Terrain::new(scene, &textures);
+        let terrain = Terrain::new(scene, textures);
         let layers_buf = make.of("terrain layers", U::STORAGE | U::COPY_DST, &terrain.layers)?;
         let objects_buf = make.of("objects", U::STORAGE | U::COPY_DST, &object_data)?;
         let terrain_buffers = match &scene.terrain {
@@ -243,7 +262,7 @@ impl LevelRenderer {
             None => None,
         };
         let (water_verts, clear_water) = water_surfaces(scene);
-        self.scene = Some(GpuScene {
+        Ok(GpuScene {
             mesh_vertices: make.joined("mesh vertices", U::VERTEX, scene.meshes.iter().map(|m| bytemuck::cast_slice(&m.vertices)))?,
             mesh_indices: make.joined("mesh indices", U::INDEX, scene.meshes.iter().map(|m| bytemuck::cast_slice(&m.indices)))?,
             lights: make.joined("baked light", U::VERTEX, scene.objects.iter().map(|o| bytemuck::cast_slice(&o.light)))?,
@@ -276,9 +295,7 @@ impl LevelRenderer {
             clear_water,
             water_bg: textures.group(device, "water textures", &self.layouts.water_tex, &[scene.ocean_normal]),
             selected: Vec::new(),
-        });
-        self.restart();
-        Ok(())
+        })
     }
 
     fn upload_clouds(&self, device: &wgpu::Device, queue: &wgpu::Queue, c: &CloudVolume) -> Result<CloudGpu> {

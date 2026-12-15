@@ -20,12 +20,13 @@
 //!
 //! What lives where: [`input`] what a frame is made from, `frame` the passes, `temporal` jitter,
 //! history and exposure, `host` pass 7, `pipelines` / `targets` the GPU objects, `upload` /
-//! `textures` a level's GPU copy, `probe` reading back, `cull` visibility, `plants` grass and flowers; [`load`](mod@load),
+//! `textures` a level's GPU copy, [`guests`] what visits it, `probe` reading back, `cull` visibility, `plants` grass and flowers; [`load`](mod@load),
 //! [`scene`] and [`clouds`] the CPU side.
 
 pub mod clouds;
 mod cull;
 mod frame;
+pub mod guests;
 mod host;
 pub mod input;
 mod load;
@@ -77,6 +78,9 @@ pub struct LevelRenderer {
     lum1_view: wgpu::TextureView,
     targets: Option<targets::Targets>,
     scene: Option<upload::GpuScene>,
+    /// See [`LevelRenderer::set_guests`].
+    guests: Option<upload::GpuScene>,
+    guest_textures: std::collections::HashMap<String, (wgpu::TextureView, bool)>,
     temporal: temporal::Temporal,
     /// Eye and eye-relative inverse view-projection of the last frame, for turning its depth
     /// buffer back into world positions.
@@ -134,6 +138,8 @@ impl LevelRenderer {
             lum1_view: lum1.create_view(&Default::default()),
             targets: None,
             scene: None,
+            guests: None,
+            guest_textures: Default::default(),
             temporal: Default::default(),
             last_eye: Vec3::ZERO,
             last_inv_view_proj: Mat4::IDENTITY,
