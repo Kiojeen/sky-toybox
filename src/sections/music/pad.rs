@@ -373,7 +373,8 @@ impl Room {
                 Labels::Places => Some(pad.label(k)),
                 Labels::None => None,
             };
-            if let Some(t) = text {
+            // On a smaller key the letter would stand in the shape.
+            if let Some(t) = text.filter(|_| side >= 40.0) {
                 let ink = if glow > 0.1 { ink } else { on_fill(fill, p.text_weak) };
                 let mut font = Type::Caption.font();
                 font.size = (side * 0.13).clamp(font.size - 1.0, font.size + 3.0);

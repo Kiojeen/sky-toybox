@@ -34,7 +34,7 @@ const SHORT: u32 = 256;
 
 pub(super) enum Order {
     /// For the callback.
-    Pass(Cmd),
+    Pass(Box<Cmd>),
     /// See whether there is something to play.
     Wake,
 }
@@ -111,7 +111,7 @@ impl Control {
             };
             for order in first.into_iter().chain(std::iter::from_fn(|| orders.try_recv().ok())) {
                 if let Order::Pass(cmd) = order {
-                    self.feed(cmd);
+                    self.feed(*cmd);
                 }
             }
             self.tend();

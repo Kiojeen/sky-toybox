@@ -188,9 +188,15 @@ struct View<'a> {
 impl Room {
     pub fn timeline(&mut self, ui: &mut egui::Ui, cx: &mut Cx) {
         ui.spacing_mut().item_spacing.y = 0.0;
-        let all = ui.available_rect_before_wrap();
+        // In a very narrow window the panels cover a part of the middle.
+        let all = ui.available_rect_before_wrap().intersect(ui.clip_rect());
         let (tools, rest) = all.split_top_bottom_at_y(all.top() + TOOLS);
-        let names = if all.width() < 760.0 { 222.0 } else { super::layers::WIDTH };
+        let names = match all.width() {
+            w if w < 200.0 => super::layers::TINY,
+            w if w < 480.0 => (w * 0.42).clamp(super::layers::TINY, super::layers::NARROW),
+            w if w < 760.0 => 222.0,
+            _ => super::layers::WIDTH,
+        };
         let (left, right) = rest.split_left_right_at_x(rest.left() + names);
         self.roll_tools(&mut part(ui, "tools", tools), cx);
         self.layers_column(&mut part(ui, "layers", left), cx, RULER);
@@ -231,8 +237,8 @@ impl Room {
             }
         }
         self.roll.heads(ui, &view, ruler);
-        if sheet.count() == 0 && !self.stand.is_playing() && self.roll.held.is_none() {
-            let say = [("Nothing here yet", Type::Strong, p.text), ("Press Record (R) and play on the pad, or take the pencil (B) and put notes into the grid.", Type::Body, p.text_weak)];
+        if sheet.count() == 0 && !self.stand.is_playing() && self.roll.held.is_none() && area.width() > 130.0 {
+            let say = [("Nothing here yet", Type::Strong, p.text), (if area.width() > 300.0 { "Press Record (R) and play on the pad, or take the pencil (B) and put notes into the grid." } else { "Record with R, or draw with B" }, Type::Body, p.text_weak)];
             let room = (area.width() - 2.0 * space::L).max(60.0);
             let laid: Vec<_> = say.into_iter().map(|(t, ty, ink)| (ui.painter().layout(t.to_owned(), ty.font(), ink, room), ink)).collect();
             let tall: f32 = laid.iter().map(|g| g.0.size().y + 4.0).sum();
@@ -292,11 +298,14 @@ impl Room {
                 self.roll.tool = t;
             }
         }
+        if wide < 190.0 {
+            return;
+        }
         ui.add_space(space::S);
         let grid = &mut cx.prefs.music.grid;
         egui::ComboBox::from_id_salt("grid")
             .selected_text(grid.label())
-            .width(104.0)
+            .width(if wide < 320.0 { 76.0 } else { 104.0 })
             .show_ui(ui, |ui| {
                 for g in Grid::ALL {
                     ui.selectable_value(grid, g, g.label());
@@ -312,6 +321,9 @@ impl Room {
             self.quantise(cx);
         }
 
+        if wide < 270.0 {
+            return;
+        }
         ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
             ui.spacing_mut().item_spacing.x = 2.0;
             if icon_button(ui, Icon::Focus, "Show the whole sheet (Z)").clicked() {
@@ -324,7 +336,7 @@ impl Room {
                 self.roll.zoom(1.0 / 1.4, None);
             }
             let n = self.desk.picked.len();
-            if n == 0 {
+            if n == 0 || ui.available_width() < 64.0 {
                 return;
             }
             ui.add_space(space::S);

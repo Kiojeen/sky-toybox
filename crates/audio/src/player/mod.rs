@@ -70,7 +70,7 @@ impl Drop for Line {
 
 impl Line {
     fn send(&self, cmd: Cmd) {
-        self.order(Order::Pass(cmd));
+        self.order(Order::Pass(Box::new(cmd)));
     }
 
     fn order(&self, order: Order) {

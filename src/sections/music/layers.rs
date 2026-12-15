@@ -6,12 +6,16 @@ use crate::core::Cx;
 use egui::{Align2, Color32, Rect, Sense, Stroke, StrokeKind, UiBuilder, pos2, vec2};
 use music::Layer;
 use music::sheet::MOST_LAYERS;
-use ui::icon::{Icon, icon_text_button, paint_icon};
+use ui::icon::{Icon, icon_button, icon_text_button, paint_icon};
 use ui::palette;
 use ui::theme::{Type, space};
 use ui::widgets::paint_text;
 
 pub const WIDTH: f32 = 236.0;
+/// Here only the name, the silence button and the menu have room; the menu has the rest.
+pub const NARROW: f32 = 150.0;
+/// Width that has only the instrument's picture and the menu.
+pub const TINY: f32 = 64.0;
 const ROW: f32 = 32.0;
 
 enum Ask {
@@ -61,7 +65,8 @@ impl Room {
             ui.horizontal(|ui| {
                 ui.add_space(space::S);
                 let full = self.desk.sheet().layers.len() >= MOST_LAYERS;
-                let r = ui.add_enabled_ui(!full, |ui| icon_text_button(ui, Icon::Plus, "Add a layer")).inner;
+                let small = ui.available_width() < 100.0;
+                let r = ui.add_enabled_ui(!full, |ui| if small { icon_button(ui, Icon::Plus, "Add a layer") } else { icon_text_button(ui, Icon::Plus, "Add a layer") }).inner;
                 if r.on_hover_text("Another instrument that plays along").on_disabled_hover_text("A sheet has twelve layers at most").clicked() {
                     self.add_layer(cx);
                 }
@@ -132,26 +137,37 @@ impl Room {
             let hover = r.hovered();
             (r.on_hover_text(tip).clicked(), hover)
         };
-        let solo = cell(20.0);
-        let (hit, hover) = small(ui, solo, "Only", l.solo, if l.solo { "Hear the others again" } else { "Hear only this one" });
-        if hit {
-            ask = Some(Ask::Solo(i));
+        let narrow = r.width() <= NARROW;
+        // Too narrow for a name that says anything: the picture stands for it.
+        let tiny = r.width() < 110.0;
+        let only_this = if l.solo { "Hear the others again" } else { "Hear only this one" };
+        if !narrow {
+            let solo = cell(20.0);
+            let (hit, hover) = small(ui, solo, "Only", l.solo, only_this);
+            if hit {
+                ask = Some(Ask::Solo(i));
+            }
+            let key = solo.shrink2(vec2(1.5, 2.5));
+            if l.solo {
+                ui.painter().rect_filled(key, 3.0, p.accent);
+            } else if hover {
+                ui.painter().rect_filled(key, 3.0, p.widget_hover);
+            }
+            ui.painter().text(key.center(), Align2::CENTER_CENTER, "S", Type::Caption.font(), if l.solo { p.on_accent() } else if hover { p.text } else { p.text_weak });
         }
-        let key = solo.shrink2(vec2(1.5, 2.5));
-        if l.solo {
-            ui.painter().rect_filled(key, 3.0, p.accent);
-        } else if hover {
-            ui.painter().rect_filled(key, 3.0, p.widget_hover);
+        let silence = if l.muted { "Hear it again" } else { "Silence it" };
+        if !tiny {
+            let mute = cell(22.0);
+            let (hit, hover) = small(ui, mute, "Silence", l.muted, silence);
+            if hit {
+                ask = Some(Ask::Mute(i));
+            }
+            paint_icon(ui.painter(), mute.shrink(3.0), if l.muted { Icon::Mute } else { Icon::Speaker }, if l.muted { p.warn() } else if hover { p.text } else { p.text_weak });
         }
-        ui.painter().text(key.center(), Align2::CENTER_CENTER, "S", Type::Caption.font(), if l.solo { p.on_accent() } else if hover { p.text } else { p.text_weak });
-        let mute = cell(22.0);
-        let (hit, hover) = small(ui, mute, "Silence", l.muted, if l.muted { "Hear it again" } else { "Silence it" });
-        if hit {
-            ask = Some(Ask::Mute(i));
+        if !narrow {
+            let level = cell(44.0);
+            self.level(ui, level.shrink2(vec2(4.0, 0.0)), i, colour, heard);
         }
-        paint_icon(ui.painter(), mute.shrink(3.0), if l.muted { Icon::Mute } else { Icon::Speaker }, if l.muted { p.warn() } else if hover { p.text } else { p.text_weak });
-        let level = cell(44.0);
-        self.level(ui, level.shrink2(vec2(4.0, 0.0)), i, colour, heard);
 
         let at = r.left() + 36.0;
         let room = x - at - 4.0;
@@ -167,12 +183,12 @@ impl Room {
                 }
                 self.naming.0 = None;
             }
-        } else {
+        } else if !tiny {
             let ink = if heard { p.text } else { p.text_weak.gamma_multiply(0.8) };
             paint_text(ui.painter(), pos2(at, r.center().y), &name, Type::Body.font(), ink, room);
         }
         resp.widget_info(|| egui::WidgetInfo::selected(egui::Role::ListBoxOption, true, on, &name));
-        if resp.double_clicked() {
+        if resp.double_clicked() && !tiny {
             self.naming.0 = Some((i, name.clone()));
         } else if resp.clicked() {
             ask = Some(Ask::Pick(i));
@@ -181,7 +197,19 @@ impl Room {
         let only = sheet.layers.len() == 1;
         let mut menu = |ui: &mut egui::Ui| {
             ui.set_min_width(170.0);
-            if ui.button("Rename").clicked() {
+            if narrow {
+                ui.label(Type::Caption.weak("Volume"));
+                let (at, _) = ui.allocate_exact_size(vec2(ui.available_width(), 22.0), Sense::hover());
+                self.level(ui, at.shrink2(vec2(8.0, 0.0)), i, colour, heard);
+                if tiny && ui.button(silence).clicked() {
+                    ask = Some(Ask::Mute(i));
+                }
+                if ui.button(only_this).clicked() {
+                    ask = Some(Ask::Solo(i));
+                }
+                ui.separator();
+            }
+            if !tiny && ui.button("Rename").clicked() {
                 self.naming.0 = Some((i, name.clone()));
             }
             let full = sheet.layers.len() >= MOST_LAYERS;

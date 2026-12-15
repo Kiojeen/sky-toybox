@@ -19,8 +19,12 @@ const HEADING: f32 = 46.0;
 const TRANSPORT: f32 = 42.0;
 const HANDS: f32 = 38.0;
 const SAYS: f32 = 30.0;
+/// Height of the middle under which the words make room for the keys.
+const LOW: f32 = 300.0;
 /// Seconds from a key to its sound that somebody who plays notices. With a cable it is 0.02.
 const LATE: f32 = 0.08;
+/// What can be written on the keys.
+pub const LABELS: [(Labels, &str); 4] = [(Labels::Keys, "Computer keys"), (Labels::Notes, "Notes (C4)"), (Labels::Places, "Places (A1)"), (Labels::None, "Nothing")];
 
 /// A button of the transport. `fill` is its colour when it stands out.
 fn big(ui: &mut egui::Ui, icon: Icon, w: f32, fill: Option<Color32>, ink: Color32, name: &str, tip: &str) -> bool {
@@ -52,14 +56,23 @@ impl Room {
             y += h;
             Rect::from_min_max(pos2(rect.left(), y - h), pos2(rect.right(), y))
         };
-        let (heading, transport, hands, says) = (band(HEADING), band(TRANSPORT), band(HANDS), band(SAYS));
-        self.heading(&mut part(ui, "heading", heading), cx, heading);
+        // In a low window the pad needs the room more than the words do. The Sheets panel has the
+        // name, and the View menu the way to the pages.
+        let words = rect.height() >= LOW;
+        let heading = band(if words { HEADING } else { 4.0 });
+        let (transport, hands) = (band(TRANSPORT), band(HANDS));
+        // What has to be known while it goes on is said all the same.
+        let says_now = words || self.stand.is_recording() || self.stand.lesson().is_some() || self.stand.failed.contains_key(&self.desk.now().instrument);
+        let says = band(if says_now || self.show == Show::Pages { SAYS } else { 0.0 });
+        if words {
+            self.heading(&mut part(ui, "heading", heading), cx, heading);
+        }
         self.transport(&mut row(ui, "transport", transport), cx);
         self.hands_row(&mut row(ui, "hands", hands), cx);
         ui.painter().hline(rect.x_range(), hands.bottom() - 0.5, Stroke::new(1.0, palette().hairline));
         if self.show == Show::Pages {
             self.pages_bar(&mut row(ui, "pages-bar", says), cx);
-        } else {
+        } else if says_now {
             self.says(&mut part(ui, "says", says), cx, says);
         }
         Rect::from_min_max(pos2(rect.left(), says.bottom()), rect.max)
@@ -109,6 +122,10 @@ impl Room {
         if icon_button(ui, Icon::ToStart, "To the start (Home)").clicked() {
             self.to_start();
         }
+        // What has no room is left out from here on, in the order of how much it is missed.
+        if wide < 190.0 {
+            return;
+        }
         ui.add_space(space::XS);
         let round = if self.stand.round.is_some() { "Go round in the marked part (G)" } else { "Go round from end to start (G). Drag on the ruler to mark a part" };
         if icon_toggle(ui, self.stand.looping, Icon::Loop, round).clicked() {
@@ -116,6 +133,9 @@ impl Room {
         }
         if icon_toggle(ui, cx.prefs.music.click, Icon::Metronome, "Metronome while recording and practising (T)").clicked() {
             cx.prefs.music.click = !cx.prefs.music.click;
+        }
+        if wide < 268.0 {
+            return;
         }
         ui.add_space(space::S);
 
@@ -141,13 +161,23 @@ impl Room {
         }
         r.on_hover_text("Bar and beat, then the time");
 
+        if wide < 296.0 {
+            return;
+        }
         ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
             ui.spacing_mut().item_spacing.x = space::XS;
             let v = &mut cx.prefs.volume;
             ui.spacing_mut().slider_width = 84.0;
-            ui.add(egui::Slider::new(v, 0.0..=1.0).show_value(false)).on_hover_text(format!("Volume {:.0}%", *v * 100.0));
+            let slider = |ui: &mut egui::Ui, v: &mut f32| ui.add(egui::Slider::new(v, 0.0..=1.0).show_value(false)).on_hover_text(format!("Volume {:.0}%", *v * 100.0));
             let muted = *v <= 0.0;
-            if icon_button(ui, if muted { Icon::Mute } else { Icon::Speaker }, if muted { "Sound on" } else { "Silence" }).clicked() {
+            let icon = if muted { Icon::Mute } else { Icon::Speaker };
+            if wide < 390.0 {
+                let r = icon_button(ui, icon, "Volume");
+                egui::Popup::menu(&r).close_behavior(egui::PopupCloseBehavior::CloseOnClickOutside).show(|ui| slider(ui, v));
+                return;
+            }
+            slider(ui, v);
+            if icon_button(ui, icon, if muted { "Sound on" } else { "Silence" }).clicked() {
                 if muted {
                     *v = self.loud;
                 } else {
@@ -166,7 +196,7 @@ impl Room {
         let wide = ui.available_width();
         let i = self.stand.instrument(&self.desk.now().instrument).cloned();
         let name = i.as_ref().map_or_else(|| self.desk.now().instrument.clone(), |i| i.title.clone());
-        let (r, resp) = ui.allocate_exact_size(vec2((wide * 0.29).clamp(140.0, 220.0), 28.0), Sense::click());
+        let (r, resp) = ui.allocate_exact_size(vec2((wide * 0.29).clamp(140.0, 220.0).min(wide), 28.0), Sense::click());
         resp.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, "Instrument"));
         ui.painter().rect_filled(r, 4.0, if resp.hovered() { p.widget_hover } else { p.widget });
         let icon = Rect::from_center_size(pos2(r.left() + 18.0, r.center().y), vec2(22.0, 22.0));
@@ -186,25 +216,37 @@ impl Room {
                 ui.label(Type::Body.weak(t));
             }
         };
+        // In a narrow window the Sheet and Practice panels and the View menu still have the rest.
+        if wide < 264.0 {
+            return;
+        }
         weak(ui, "Key");
         self.key_stepper(ui);
+        if wide < 330.0 {
+            return;
+        }
         ui.add_space(space::XS);
         weak(ui, "Tempo");
         self.tempo_field(ui);
+        if wide < 390.0 {
+            return;
+        }
         ui.add_space(space::XS);
         weak(ui, "Speed");
         let speed = ui::widgets::ValueFormat::PERCENT.drag(&mut self.stand.speed, SPEED).speed(0.004);
         ui.add_sized([48.0, 24.0], speed).on_hover_text("How fast it is played, for practice. The sheet's tempo stays. Drag, or click to type");
+        if wide < 500.0 {
+            return;
+        }
         ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
             let labels = &mut cx.prefs.music.labels;
-            let all = [(Labels::Keys, "Computer keys"), (Labels::Notes, "Notes (C4)"), (Labels::Places, "Places (A1)"), (Labels::None, "Nothing")];
-            let now = all.iter().find(|a| a.0 == *labels).map_or("", |a| a.1);
+            let now = LABELS.iter().find(|a| a.0 == *labels).map_or("", |a| a.1);
             egui::ComboBox::from_id_salt("labels")
                 .selected_text(now)
                 .width(if wide < 600.0 { 84.0 } else { 120.0 })
                 .truncate()
                 .show_ui(ui, |ui| {
-                    for (l, text) in all {
+                    for (l, text) in LABELS {
                         ui.selectable_value(labels, l, text);
                     }
                 })

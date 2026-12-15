@@ -109,6 +109,10 @@ sending it something, call `player.wake()`. `player.hold(true)` keeps the device
 buffer while somebody plays by hand: the first key then sounds as soon as the others. `music::Band`
 is the app's one such source; it plays sheets and hands together.
 
+With the stream held open the device is asked for blocks of 256 frames, 5 ms. Measured under PipeWire,
+a block was then heard 13 to 16 ms after the callback through HDMI, and 220 ms after it through
+Bluetooth headphones. `player.delay()` tells, and Music says so to the player when it is long.
+
 ### What to rely on
 
 - The device opens when something first plays and closes after four quiet seconds. No call waits for

@@ -5,7 +5,7 @@ use crate::core::{Action, Cx, Section};
 use audio::bank::AudioIndex;
 use egui::{Align, Layout, Rect, Stroke, pos2, vec2};
 use music::{Instrument, Pad};
-use ui::icon::{Icon, icon_text_button, paint_icon};
+use ui::icon::{Icon, icon_button, icon_text_button, paint_icon};
 use ui::palette;
 use ui::theme::{Type, space};
 use ui::widgets::{StatusKind, empty_state, hint, paint_text, progress_bar, row, scroll_body, search_field, section_label, status_box};
@@ -161,8 +161,9 @@ impl Room {
             if icon_text_button(ui, Icon::Sound, "Show in Audio").on_hover_text(what).clicked() {
                 self.show_in_audio(cx);
             }
+            let give = |ui: &mut egui::Ui| if r.width() < 264.0 { icon_button(ui, Icon::Kid, "Give to the kid") } else { icon_text_button(ui, Icon::Kid, "Give to the kid") };
             if let Some(l) = i.looks.first()
-                && icon_text_button(ui, Icon::Kid, "Give to the kid").on_hover_text(format!("{} goes into the hands of the kid in Avatar", l.name)).clicked()
+                && give(ui).on_hover_text(format!("{} goes into the hands of the kid in Avatar", l.name)).clicked()
             {
                 cx.act(Action::Wear(l.outfit.clone()));
                 cx.go(Section::Avatar);

@@ -91,6 +91,18 @@ fn looks() {
     }
 }
 
+/// Windows as a tiling desktop makes them.
+#[test]
+fn narrow_windows() {
+    for size in [[960.0, 527.0], [760.0, 1054.0], [640.0, 1054.0], [480.0, 527.0]] {
+        let Some(mut w) = open("music-narrow", size) else { return };
+        starter(&mut w, 2);
+        w.pictures();
+        w.shot(&format!("music-tile-{}x{}", size[0], size[1]));
+        assert_eq!(room(&mut w).pad.rects.len(), 15);
+    }
+}
+
 #[test]
 fn every_panel() {
     let Some(mut w) = open("music-panels", SIZES[1].1) else { return };

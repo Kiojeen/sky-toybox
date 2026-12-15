@@ -477,7 +477,8 @@ impl Room {
 
     fn centre(&mut self, ui: &mut egui::Ui, cx: &mut Cx) {
         let p = palette();
-        let rect = ui.max_rect();
+        // In a very narrow window the panels cover a part of the middle.
+        let rect = ui.max_rect().intersect(ui.clip_rect());
         ui.painter().rect_filled(rect, 0.0, p.region);
         let rest = self.head(ui, cx, rect);
         if self.show == Show::Pages {
@@ -581,7 +582,7 @@ impl Pane for Music {
         }
     }
 
-    fn view_menu(&mut self, ui: &mut egui::Ui, _cx: &mut Cx, _stage: &mut Stage) {
+    fn view_menu(&mut self, ui: &mut egui::Ui, cx: &mut Cx, _stage: &mut Stage) {
         ui.menu_button("Panels", |ui| panels_menu(ui, &mut self.dock, home));
         if ui.button("Put panels back").on_hover_text("The arrangement this section came with").clicked() {
             self.dock = Dock::new(layout()).keeping(Edge::Left);
@@ -589,6 +590,11 @@ impl Pane for Music {
         }
         ui.radio_value(&mut self.room.show, Show::Pad, "The pad");
         ui.radio_value(&mut self.room.show, Show::Pages, "The sheet as pages");
+        ui.menu_button("Written on the keys", |ui| {
+            for (l, text) in head::LABELS {
+                ui.radio_value(&mut cx.prefs.music.labels, l, text);
+            }
+        });
     }
 
     fn shortcuts(&self, k: &Keys) -> Vec<(String, &'static str)> {
