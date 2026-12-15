@@ -210,6 +210,10 @@ pub struct AudioIndex {
     pub sounds: Vec<SoundEntry>,
     /// Event paths (`event:/music/...`), or GUIDs for events the listing doesn't name.
     pub events: Vec<String>,
+    /// The GUID of each of [`AudioIndex::events`].
+    pub event_ids: Vec<Guid>,
+    /// The sound each waveform of the banks plays.
+    pub waveforms: HashMap<Guid, usize>,
     pub vorbis: VorbisSetups,
     /// Files or chunks that could not be read.
     pub warnings: Vec<String>,
@@ -258,7 +262,6 @@ impl AudioIndex {
                 for w in &fev.warnings {
                     index.warnings.push(format!("{}: {w}", file.path.display()));
                 }
-                let first_sound = index.sounds.len();
                 let mut fsb_first = Vec::new();
                 for f in &fev.fsbs {
                     fsb_first.push(index.sounds.len());
@@ -277,12 +280,11 @@ impl AudioIndex {
                     }
                 }
                 for w in &fev.waveforms {
-                    let fsb = usize::from(w.fsb).min(fsb_first.len().saturating_sub(1));
-                    if let Some(&start) = fsb_first.get(fsb) {
-                        let i = start + w.subsound as usize;
-                        if i < index.sounds.len() && i >= first_sound {
-                            waveforms.insert(w.guid, i);
-                        }
+                    let Some(&start) = fsb_first.get(w.fsb as usize) else { continue };
+                    let end = fsb_first.get(w.fsb as usize + 1).copied().unwrap_or(index.sounds.len());
+                    let i = start.saturating_add(w.subsound as usize);
+                    if i < end {
+                        waveforms.insert(w.guid, i);
                     }
                 }
                 for o in fev.objects {
@@ -293,6 +295,7 @@ impl AudioIndex {
         index.groups = groups;
         progress.set_stage("Naming sounds", 1);
         index.link_events(&objects, &waveforms, &names);
+        index.waveforms = waveforms;
         index.classify();
         progress.step();
         Ok(index)
@@ -346,6 +349,7 @@ impl AudioIndex {
             }
             let id = self.events.len() as u32;
             self.events.push(names.get(guid).cloned().unwrap_or_else(|| guid.to_string()));
+            self.event_ids.push(*guid);
             sounds.sort_unstable();
             sounds.dedup();
             for s in sounds {

@@ -18,6 +18,8 @@
 //!   game's own `fmod.dll`, and the Vorbis decoder.
 //! * [`wav`]: WAV writing (16-bit or float, optional loop points) and reading.
 //! * [`strings`]: GUIDs and the `*.strings.bank` event path listing.
+//! * [`patch`]: an instrument's event as something to play: which sound each pitch takes, how
+//!   loud, how far it is bent, how it starts and ends.
 //! * [`index`]: finding the banks of an install and indexing every sound.
 //!
 //! Every parser is bounds-checked and never panics on bad input.
@@ -27,6 +29,7 @@ pub mod fadpcm;
 pub mod fev;
 pub mod fsb5;
 pub mod index;
+pub mod patch;
 pub mod riff;
 pub mod strings;
 pub mod vorbis;
@@ -35,6 +38,7 @@ pub mod wav;
 pub use decode::Pcm;
 pub use fsb5::{Codec, Subsound};
 pub use index::{AudioIndex, BankFile, BankGroup, BankPart, Category, SoundEntry};
+pub use patch::Patch;
 pub use strings::Guid;
 
 /// Bounds-checked little-endian reads.

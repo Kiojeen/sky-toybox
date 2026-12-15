@@ -304,7 +304,7 @@ impl Film {
                 self.sel = s;
                 self.seek(at, cx);
             }
-            None => cx.notes.info("Put the playhead inside the shot or sound to cut it"),
+            None => cx.notes.info("Put the playhead inside a shot or sound, away from its edges and from a dissolve, to cut it"),
         }
     }
 
@@ -314,7 +314,7 @@ impl Film {
         match self.sel {
             Sel::Shot => {
                 if let Some((i, _)) = now {
-                    film.shots.remove(i);
+                    film.remove_shot(i);
                 }
             }
             Sel::Key(shot, i) => {

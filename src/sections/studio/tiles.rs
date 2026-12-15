@@ -75,6 +75,7 @@ pub fn tile(ui: &mut egui::Ui, size: egui::Vec2, t: &Tile) -> Response {
         }
         Face::Picture(Some(t)) => {
             let to = art.shrink(2.0);
+            paint.rect_filled(to, 3.0, p.inset);
             paint.image(t.id(), to, cropped(t.size_vec2(), to.size()), Color32::WHITE);
         }
         Face::Picture(None) => {

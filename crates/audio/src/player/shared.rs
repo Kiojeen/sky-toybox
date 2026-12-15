@@ -40,12 +40,12 @@ impl Scope {
 
 /// Where a deck was, and when that was heard.
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
-pub(super) struct Mark {
+pub struct Mark {
     /// The transport command this belongs to.
     pub serial: u32,
     /// Position of a frame, in the deck's own unit.
     pub pos: f64,
-    /// When that frame leaves the speakers, in nanoseconds since [`Shared::epoch`].
+    /// When that frame leaves the speakers, in the nanoseconds of [`super::Player::now`].
     pub heard: u64,
     /// Units per second; 0 when standing still.
     pub speed: f64,
@@ -55,7 +55,8 @@ pub(super) struct Mark {
 }
 
 impl Mark {
-    fn at(&self, now: u64) -> f64 {
+    /// The position at a moment.
+    pub fn at(&self, now: u64) -> f64 {
         let dt = (now as f64 - self.heard as f64) * 1e-9;
         (self.pos + self.speed * dt.clamp(-1.0, CARRY_ON)).clamp(self.lo.min(self.hi), self.hi.max(self.lo))
     }
@@ -64,7 +65,7 @@ impl Mark {
 /// One [`Mark`] that one thread writes and others read whole. Readers try again when they catch
 /// a write in progress; the writer never waits.
 #[derive(Default)]
-pub(super) struct Clock {
+pub struct Clock {
     version: AtomicU32,
     words: [AtomicU64; 6],
 }
@@ -115,6 +116,10 @@ pub(super) struct Shared {
     pub busy: AtomicBool,
     /// The stream is dead and has to be opened again.
     pub broken: AtomicBool,
+    /// Keep the stream open and its buffer short.
+    pub hold: AtomicBool,
+    /// Microseconds until what the callback makes is heard; 0 while there is no stream.
+    pub ahead: AtomicU32,
 }
 
 impl Default for Shared {
@@ -128,6 +133,8 @@ impl Default for Shared {
             volume: AtomicU32::new(0.8f32.to_bits()),
             busy: AtomicBool::new(false),
             broken: AtomicBool::new(false),
+            hold: AtomicBool::new(false),
+            ahead: AtomicU32::new(0),
         }
     }
 }

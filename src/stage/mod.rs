@@ -5,12 +5,14 @@
 //! comparing the project with what is loaded, so undo, opening a file or an edit anywhere need
 //! no extra bookkeeping.
 
+pub mod build;
 pub mod capture;
 pub mod clips;
 pub mod exchange;
 pub mod figure;
 pub mod film;
 pub(crate) mod gizmo;
+mod indoors;
 pub mod level;
 pub mod place;
 pub mod play;
@@ -63,6 +65,10 @@ pub struct Stage {
     pub camera: OrbitCamera,
     pub tool: Tool,
     pub selection: Selection,
+    /// More selected props beside `Selection::Prop` of this number. Void when that changes.
+    also: (usize, Vec<usize>),
+    /// The rules of a shared space, while one is being built.
+    pub build: Option<build::Build>,
     /// Walking as the kid.
     pub walk: Option<play::Walk>,
     /// Flying with the keyboard.
@@ -89,6 +95,7 @@ pub struct Stage {
     pub(crate) imports: exchange::Imports,
     ghost: Option<MapMeshPlacement>,
     view: view::ViewState,
+    in_the_way: indoors::InTheWay,
     /// Size of the last piece drawn by itself.
     portrait_bounds: (Vec3, Vec3),
 }
@@ -159,6 +166,8 @@ impl Stage {
             camera: OrbitCamera::default(),
             tool: Tool::default(),
             selection: Selection::default(),
+            also: Default::default(),
+            build: None,
             walk: None,
             fly: false,
             overlays: true,
@@ -177,6 +186,7 @@ impl Stage {
             imports: Default::default(),
             ghost: None,
             view: Default::default(),
+            in_the_way: Default::default(),
             portrait_bounds: Default::default(),
         }
     }
@@ -216,6 +226,7 @@ impl Stage {
         if gone {
             self.selection = Selection::Kid;
         }
+        self.also.1.retain(|i| *i < scene.props.len());
     }
 
     /// Writes the live cameras into the project, for saving.
@@ -255,7 +266,7 @@ impl Stage {
         self.clocks.retain(|id, _| scene.kids.iter().any(|k| k.id == *id) || self.parked.iter().any(|(s, _)| s.scene != scene.id));
         Show {
             camera: self.camera.clone(),
-            lighting: scene.lighting,
+            lighting: if self.build.as_ref().is_some_and(|b| b.bright) { LightingPreset::StudioNeutral } else { scene.lighting },
             style: scene.style,
             rig: scene.rig,
             level: scene.level_look.clone(),
@@ -301,6 +312,16 @@ impl Stage {
 
     pub(crate) fn clock_mut(&mut self, kid: u64) -> &mut Clock {
         self.clocks.entry(kid).or_default()
+    }
+
+    /// `scene` is the one on the stage.
+    pub fn shows(&self, scene: &Scene) -> bool {
+        self.open == scene.id && self.set.scene == scene.id
+    }
+
+    /// The level of `scene` stands and can be stood on.
+    pub fn is_set_up(&self, scene: &Scene) -> bool {
+        self.shows(scene) && self.set.is_ready() && !self.set.needs_composing()
     }
 
     /// The scene currently on the stage.
@@ -453,9 +474,11 @@ impl Stage {
                 return;
             }
             Selection::Prop(_) | Selection::Piece(_) => {
-                let Some(i) = self.set.index_of(self.selection) else { return };
-                let Some((_, lo, hi)) = self.render.map_layer_world_bounds().into_iter().find(|(l, ..)| *l == i) else { return };
-                (lo, hi)
+                let mut of: Vec<usize> = self.chosen();
+                of.extend(self.set.index_of(self.selection));
+                let bounds = self.render.map_layer_world_bounds().into_iter().filter(|(l, ..)| of.contains(l)).map(|(_, lo, hi)| (lo, hi));
+                let Some(all) = bounds.reduce(|a, b| (a.0.min(b.0), a.1.max(b.1))) else { return };
+                all
             }
         };
         self.camera.target = (lo + hi) * 0.5;

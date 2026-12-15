@@ -122,7 +122,12 @@ impl Window {
     }
 
     pub fn text(&mut self, s: &str) {
-        self.events.push(Event::Text(s.into()));
+        self.event(Event::Text(s.into()));
+    }
+
+    /// Anything else the system sends, such as copying and pasting.
+    pub fn event(&mut self, e: Event) {
+        self.events.push(e);
         self.frames(2);
     }
 

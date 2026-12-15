@@ -50,6 +50,7 @@ pub fn builtin_map_presets() -> Vec<MapStagePreset> {
                     group_id: None,
                     surface: None,
                     level_piece: None,
+                    ..Default::default()
                 },
                 MapMeshPlacement {
                     mesh_name: "AncestorStatueDawn_01".into(),
@@ -68,6 +69,7 @@ pub fn builtin_map_presets() -> Vec<MapStagePreset> {
                     group_id: None,
                     surface: None,
                     level_piece: None,
+                    ..Default::default()
                 },
                 MapMeshPlacement {
                     mesh_name: "CandleAncestor".into(),
@@ -86,6 +88,7 @@ pub fn builtin_map_presets() -> Vec<MapStagePreset> {
                     group_id: None,
                     surface: None,
                     level_piece: None,
+                    ..Default::default()
                 },
             ],
         },
@@ -120,6 +123,7 @@ pub fn builtin_map_presets() -> Vec<MapStagePreset> {
                     group_id: None,
                     surface: None,
                     level_piece: None,
+                    ..Default::default()
                 },
                 MapMeshPlacement {
                     mesh_name: "OrbitFinalTemple_01".into(),
@@ -138,6 +142,7 @@ pub fn builtin_map_presets() -> Vec<MapStagePreset> {
                     group_id: None,
                     surface: None,
                     level_piece: None,
+                    ..Default::default()
                 },
             ],
         },
@@ -172,6 +177,7 @@ pub fn builtin_map_presets() -> Vec<MapStagePreset> {
                     group_id: None,
                     surface: None,
                     level_piece: None,
+                    ..Default::default()
                 },
                 MapMeshPlacement {
                     mesh_name: "AncestorStatueRain_01".into(),
@@ -190,6 +196,7 @@ pub fn builtin_map_presets() -> Vec<MapStagePreset> {
                     group_id: None,
                     surface: None,
                     level_piece: None,
+                    ..Default::default()
                 },
                 MapMeshPlacement {
                     mesh_name: "AP24FoliagePineTree_01".into(),
@@ -208,6 +215,7 @@ pub fn builtin_map_presets() -> Vec<MapStagePreset> {
                     group_id: None,
                     surface: None,
                     level_piece: None,
+                    ..Default::default()
                 },
             ],
         },
@@ -242,6 +250,7 @@ pub fn builtin_map_presets() -> Vec<MapStagePreset> {
                     group_id: None,
                     surface: None,
                     level_piece: None,
+                    ..Default::default()
                 },
                 MapMeshPlacement {
                     mesh_name: "AncestorStatueSunset_01".into(),
@@ -260,6 +269,7 @@ pub fn builtin_map_presets() -> Vec<MapStagePreset> {
                     group_id: None,
                     surface: None,
                     level_piece: None,
+                    ..Default::default()
                 },
                 MapMeshPlacement {
                     mesh_name: "ColosseumMerged_01".into(),
@@ -278,6 +288,7 @@ pub fn builtin_map_presets() -> Vec<MapStagePreset> {
                     group_id: None,
                     surface: None,
                     level_piece: None,
+                    ..Default::default()
                 },
             ],
         },
@@ -312,6 +323,7 @@ pub fn builtin_map_presets() -> Vec<MapStagePreset> {
                     group_id: None,
                     surface: None,
                     level_piece: None,
+                    ..Default::default()
                 },
                 MapMeshPlacement {
                     mesh_name: "AP13DuskGate_01".into(),
@@ -330,6 +342,7 @@ pub fn builtin_map_presets() -> Vec<MapStagePreset> {
                     group_id: None,
                     surface: None,
                     level_piece: None,
+                    ..Default::default()
                 },
             ],
         },
@@ -364,6 +377,7 @@ pub fn builtin_map_presets() -> Vec<MapStagePreset> {
                     group_id: None,
                     surface: None,
                     level_piece: None,
+                    ..Default::default()
                 },
                 MapMeshPlacement {
                     mesh_name: "AncestorStatueNight_01".into(),
@@ -382,6 +396,7 @@ pub fn builtin_map_presets() -> Vec<MapStagePreset> {
                     group_id: None,
                     surface: None,
                     level_piece: None,
+                    ..Default::default()
                 },
                 MapMeshPlacement {
                     mesh_name: "DuskFinalTemple_01".into(),
@@ -400,6 +415,7 @@ pub fn builtin_map_presets() -> Vec<MapStagePreset> {
                     group_id: None,
                     surface: None,
                     level_piece: None,
+                    ..Default::default()
                 },
             ],
         },
@@ -434,6 +450,7 @@ pub fn builtin_map_presets() -> Vec<MapStagePreset> {
                     group_id: None,
                     surface: None,
                     level_piece: None,
+                    ..Default::default()
                 },
                 MapMeshPlacement {
                     mesh_name: "StormTempleFacade".into(),
@@ -452,6 +469,7 @@ pub fn builtin_map_presets() -> Vec<MapStagePreset> {
                     group_id: None,
                     surface: None,
                     level_piece: None,
+                    ..Default::default()
                 },
             ],
         },
@@ -486,6 +504,7 @@ pub fn builtin_map_presets() -> Vec<MapStagePreset> {
                     group_id: None,
                     surface: None,
                     level_piece: None,
+                    ..Default::default()
                 },
                 MapMeshPlacement {
                     mesh_name: "AP21Tree".into(),
@@ -504,6 +523,7 @@ pub fn builtin_map_presets() -> Vec<MapStagePreset> {
                     group_id: None,
                     surface: None,
                     level_piece: None,
+                    ..Default::default()
                 },
                 MapMeshPlacement {
                     mesh_name: "CandleAncestor".into(),
@@ -522,6 +542,7 @@ pub fn builtin_map_presets() -> Vec<MapStagePreset> {
                     group_id: None,
                     surface: None,
                     level_piece: None,
+                    ..Default::default()
                 },
             ],
         },

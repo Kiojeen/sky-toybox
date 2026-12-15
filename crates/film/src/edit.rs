@@ -143,6 +143,7 @@ impl Film {
         if t < MIN_SHOT || t > self.shots[i].secs - MIN_SHOT {
             return None;
         }
+        let (kept, starts, next_id) = (self.shots.clone(), self.starts(), self.next_id);
         let id = self.new_id();
         let name = self.free_name();
         let whole = &mut self.shots[i];
@@ -151,6 +152,14 @@ impl Film {
         let right = Shot { id, name, secs: whole.secs - t, join: Default::default(), camera: cam_b, roles: b, ..whole.clone() };
         (whole.secs, whole.camera, whole.roles) = (t, cam_a, a);
         self.renew(i + 1, right);
+        // Inside a dissolve there is too little left of one part to keep it as long, which would
+        // move everything after it. Then nothing is cut.
+        let now = self.starts();
+        let same = starts.iter().enumerate().all(|(j, s)| (now[if j > i { j + 1 } else { j }] - s).abs() < 1e-4);
+        if !same {
+            (self.shots, self.next_id) = (kept, next_id);
+            return None;
+        }
         Some(i + 1)
     }
 
@@ -167,6 +176,36 @@ impl Film {
         let (id, name) = (self.new_id(), self.free_name());
         self.renew(i + 1, Shot { id, name, ..shot });
         Some(i + 1)
+    }
+
+    /// Takes shot `i` out and closes the gap: titles and sounds that start after it move earlier by
+    /// as much as the film got shorter, so they stay with the picture they were placed on. What
+    /// starts inside the removed shot stays where it is, to be dealt with by hand.
+    pub fn remove_shot(&mut self, i: usize) -> Option<Shot> {
+        if i >= self.shots.len() {
+            return None;
+        }
+        let end = self.starts()[i] + self.shots[i].secs;
+        let was = self.secs();
+        let gone = self.shots.remove(i);
+        let by = (was - self.secs()).max(0.0);
+        if i < self.shots.len() && by > 0.0 {
+            let later = |t: f32| t >= end - 1e-3;
+            for t in self.titles.iter_mut().filter(|t| later(t.start)) {
+                t.start = (t.start - by).max(0.0);
+            }
+            for c in self.sounds.iter_mut().flat_map(|t| &mut t.clips).filter(|c| later(c.start)) {
+                c.start = (c.start - by).max(0.0);
+            }
+        }
+        Some(gone)
+    }
+
+    /// Takes out every shot filmed in `scene`, closing the gaps.
+    pub fn remove_scene(&mut self, scene: u64) {
+        while let Some(i) = self.shots.iter().rposition(|s| s.scene == scene) {
+            self.remove_shot(i);
+        }
     }
 
     pub fn move_shot(&mut self, from: usize, to: usize) {
@@ -258,7 +297,7 @@ impl Film {
 mod tests {
     use super::*;
     use crate::camera::Pose;
-    use crate::model::{ClipRef, SoundSource};
+    use crate::model::{ClipRef, SoundSource, Title};
 
     fn film() -> Film {
         let mut f = Film::default();
@@ -343,6 +382,32 @@ mod tests {
         f.sound_mut(id).unwrap().start = 1.5;
         f.untangle(id);
         assert_eq!(f.track_of(id), Some(2), "both tracks are busy there");
+    }
+
+    #[test]
+    fn taking_a_shot_out_keeps_the_rest_in_step() {
+        let mut f = film();
+        f.duplicate_shot(0);
+        f.duplicate_shot(1);
+        let mut t = Title::new(f.new_id(), 9.0);
+        t.secs = 1.0;
+        let inside = Title { id: f.new_id(), start: 5.0, ..t.clone() };
+        f.titles.extend([t.clone(), inside]);
+        let clip = SoundClip { id: f.new_id(), start: 8.5, trim: 0.0, secs: 2.0, label: String::new(), source: SoundSource::File("a.wav".into()), volume: 1.0, fade_in: 0.0, fade_out: 0.0, looping: false, effects: None };
+        f.place_sound(clip.clone());
+        assert_eq!(f.secs(), 12.0);
+        assert!(f.remove_shot(1).is_some());
+        assert_eq!(f.secs(), 8.0);
+        assert_eq!(f.titles[0].start, 5.0, "after the gap, so it moves");
+        assert_eq!(f.titles[1].start, 5.0, "inside the removed shot, so it stays");
+        assert_eq!(f.sounds[0].clips[0].start, 4.5);
+        assert!(f.remove_shot(9).is_none());
+        // The last shot has nothing after it to move.
+        f.remove_shot(1);
+        assert_eq!(f.titles[0].start, 5.0);
+        f.shots[0].scene = 1;
+        f.remove_scene(1);
+        assert!(f.shots.is_empty());
     }
 
     #[test]

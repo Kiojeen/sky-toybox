@@ -1,8 +1,9 @@
 # Sky Toybox: notes for agents
 
 One desktop app (Rust, egui 0.37, wgpu 30) for *Sky: Children of the Light*: dress kids, explore
-levels, make short films, browse and edit textures and sounds, print figures. Unofficial; it ships
-no game content and reads everything from the user's own install at run time.
+levels, furnish shared spaces, make short films, browse and edit textures and sounds, print
+figures. Unofficial; it ships no game content and reads everything from the user's own install at
+run time.
 
 ## Hard rules
 
@@ -23,11 +24,14 @@ history, preferences). What does not need the app's window is in `crates/`:
 | :-- | :-- | :-- |
 | `data` | File formats, install index, outfits, animation, scene file types, paths | nothing here |
 | `audio` | FMOD banks, decoding, effects, playback | data |
+| `music` | The game's instruments, sheets and their file formats, MIDI keyboards | data, audio |
 | `ui` | Theme, icons, widgets, docks | data |
 | `exchange` | Model files in and out (FBX, glTF, OBJ, COLLADA, Blender) | data |
 | `suggest` | Outfit suggestions | data |
 | `render` | Stage and level renderers | data, exchange |
 | `film` | Film model, camera language, encoding | data |
+| `spaces` | Shared spaces, memories, messages: items, places, limits, design files | data |
+| `account` | The user's session and the few requests made with it | data, spaces |
 | `print` | Watertight solids, stands, checks, STL/3MF | data, exchange |
 | `capture` | What the layer and the app say to each other, and the local channel | nothing here |
 | `layer` | Vulkan layer that runs inside the game; small, passive, built by `live` | capture |

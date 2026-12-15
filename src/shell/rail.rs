@@ -32,7 +32,8 @@ pub fn show(app: &mut App, ui: &mut egui::Ui) {
             y += space::XS;
         }
         let tip = format!("{}\n{}", s.title(), s.purpose());
-        if item(ui, r, s.icon(), s.title(), app.section == s, &tip, &format!("Ctrl+{}", i + 1)) {
+        let keys = if i < 9 { format!("Ctrl+{}", i + 1) } else { String::new() };
+        if item(ui, r, s.icon(), s.title(), app.section == s, &tip, &keys) {
             app.actions.push(Action::Go(s));
         }
     }
@@ -66,7 +67,9 @@ fn item(ui: &mut egui::Ui, r: Rect, icon: Icon, name: &str, on: bool, tip: &str,
         let (head, body) = tip.split_once('\n').unwrap_or((tip, ""));
         ui.horizontal(|ui| {
             ui.label(Type::Strong.text(head));
-            ui::widgets::key_hint(ui, keys);
+            if !keys.is_empty() {
+                ui::widgets::key_hint(ui, keys);
+            }
         });
         if !body.is_empty() {
             ui.label(Type::Body.weak(body));

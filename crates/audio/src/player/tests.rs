@@ -3,6 +3,7 @@
 use std::alloc::{GlobalAlloc, Layout, System};
 use std::cell::Cell;
 use std::sync::Arc;
+use std::sync::atomic::AtomicU32;
 use std::sync::mpsc::{Receiver, SyncSender, sync_channel};
 use std::time::{Duration, Instant};
 
@@ -271,4 +272,76 @@ fn the_whole_player_keeps_time_without_a_device() {
     p.sound.load(None);
     p.sound.play();
     until("playing nothing to stop", 2.0, || !p.sound.is_playing());
+}
+
+/// Clicks once for every number sent to it: 1.0 at that frame of its next block.
+struct Clicker {
+    rx: Receiver<usize>,
+    next: Option<usize>,
+    made: Arc<AtomicU32>,
+}
+
+impl Live for Clicker {
+    fn set_rate(&mut self, _: u32) {}
+    fn settle(&mut self) {
+        self.next = self.next.or_else(|| self.rx.try_recv().ok());
+    }
+    fn add(&mut self, out: &mut [[f32; 2]], _: u64) {
+        self.settle();
+        if let Some(n) = self.next.take() {
+            out[n] = [out[n][0] + 1.0, out[n][1] + 1.0];
+            self.made.fetch_add(1, Ordering::Relaxed);
+        }
+    }
+    fn sounding(&self) -> bool {
+        self.next.is_some()
+    }
+}
+
+fn clicker() -> (Box<Clicker>, SyncSender<usize>, Arc<AtomicU32>) {
+    let (tx, rx) = sync_channel(8);
+    let made = Arc::new(AtomicU32::new(0));
+    (Box::new(Clicker { rx, next: None, made: Arc::clone(&made) }), tx, made)
+}
+
+#[test]
+fn an_instrument_is_heard_at_once_on_top_of_the_decks() {
+    let mut b = Bench::new();
+    let (live, keys, _) = clicker();
+    b.shared.volume.store(0.5f32.to_bits(), Ordering::Relaxed);
+    b.desk.set_rate(48_000);
+    b.send([Cmd::Live(live)]);
+    b.run(512);
+    assert!(!b.desk.sounding());
+    keys.send(7).unwrap();
+    // The very next block has it, on its frame, at the app's volume.
+    let mut out = [[0.0f32; 2]; 256];
+    assert_eq!(watched(|| b.desk.fill(&mut out, 0)), 0);
+    assert_eq!(out.iter().map(|f| f[0]).collect::<Vec<_>>(), (0..256).map(|i| if i == 7 { 0.5 } else { 0.0 }).collect::<Vec<_>>());
+    // A deck that is being faded for a seek does not fade it, and it keeps the deck playing.
+    b.send([Cmd::Load(Some(flat(1.0, 0.25)), 0.25, 1), Cmd::Play(2)]);
+    b.run(1_000);
+    b.send([Cmd::Pause(1_000.0, 3)]);
+    b.run(1_000);
+    keys.send(0).unwrap();
+    assert_eq!(b.run(256)[0], 0.5);
+    // The one before is handed back, not freed here.
+    let (other, ..) = clicker();
+    b.send([Cmd::Live(other)]);
+    assert_eq!(watched(|| b.desk.fill(&mut out, 0)), 0);
+    assert!(b.trash.try_iter().any(|o| matches!(o, Old::Live(_))));
+}
+
+#[test]
+fn waking_the_player_plays_the_instrument() {
+    let p = Player::silent();
+    let (live, keys, made) = clicker();
+    p.set_live(live);
+    p.hold(true);
+    for n in 1..4 {
+        keys.send(3).unwrap();
+        p.wake();
+        until("a key to be heard", 1.0, || made.load(Ordering::Relaxed) == n);
+    }
+    assert!(p.delay().is_none(), "there is no device");
 }

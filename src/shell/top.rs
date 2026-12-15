@@ -51,6 +51,10 @@ pub fn show(app: &mut App, ui: &mut egui::Ui) {
     if ui.add_enabled_ui(redo.is_some(), |ui| icon_button(ui, Icon::Redo, &tip("Redo", redo, "Ctrl+Shift+Z"))).inner.clicked() {
         app.actions.push(Action::Redo);
     }
+    // A name cut down to a letter says nothing.
+    if ui.available_width() < 70.0 {
+        return;
+    }
     divider(&mut ui);
     name(&mut ui, app);
     if section.uses_stage() {
@@ -132,7 +136,7 @@ fn scenes(ui: &mut egui::Ui, app: &mut App) {
             let id = project.open;
             let at = project.open_index();
             project.scenes.remove(at);
-            project.film.shots.retain(|s| s.scene != id);
+            project.film.remove_scene(id);
             project.open = project.scenes[at.min(project.scenes.len() - 1)].id;
             ui.close();
         }

@@ -273,7 +273,7 @@ fn keys(s: &mut PrefsUi, keys: &mut Keys, ui: &mut egui::Ui) {
 fn shortcuts(app: &mut App, ui: &mut egui::Ui) {
     let everywhere = [
         ("Ctrl+K", "Search everything"),
-        ("Ctrl+1 to 7", "Go to a section"),
+        ("Ctrl+1 to 9", "Go to a section"),
         ("Ctrl+E", "Export what the section makes"),
         ("Ctrl+N", "New project"),
         ("Ctrl+O", "Open"),
@@ -294,7 +294,7 @@ fn shortcuts(app: &mut App, ui: &mut egui::Ui) {
         });
     };
     // The film and the world share the stage's keys with Avatar.
-    let tabs = [Section::Avatar, Section::Live, Section::Film, Section::Textures, Section::Audio, Section::Print];
+    let tabs = [Section::Avatar, Section::Spaces, Section::Live, Section::Film, Section::Textures, Section::Audio, Section::Music, Section::Print];
     let now = match app.section {
         Section::Home | Section::World => Section::Avatar,
         s => s,
@@ -349,7 +349,7 @@ fn about(ui: &mut egui::Ui) {
         ui.add(egui::Image::new((mark.id(), egui::vec2(40.0, 40.0))));
         ui.label(Type::Title.text(format!("{APP_NAME} {}", env!("CARGO_PKG_VERSION"))));
     });
-    ui.label("A toybox for Sky: Children of the Light. Dress kids, explore the levels, make short films, look into the textures and sounds, and print figures.");
+    ui.label("A toybox for Sky: Children of the Light. Dress kids, explore the levels, furnish shared spaces, make short films, look into the textures and sounds, and print figures.");
     ui.add_space(space::S);
     ui.label("It holds nothing from the game. Everything you see is read from your own copy of Sky while the app runs.");
     ui.add_space(space::S);

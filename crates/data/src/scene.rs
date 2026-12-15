@@ -38,6 +38,10 @@ pub struct MapMeshPlacement {
     pub mesh_name: String,
     pub custom_path: Option<PathBuf>,
     pub diffuse_tex: String,
+    /// A second texture that colours the first, read at the mesh's fourth set of texture
+    /// coordinates. Most furniture has its colours there.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub paint_tex: Option<String>,
     pub tint: [f32; 3],
     pub target_height: Option<f32>,
     pub offset: [f32; 3],
@@ -66,6 +70,35 @@ pub struct MapMeshPlacement {
     /// draws these; the studio keeps them for picking, floors and export.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub level_piece: Option<LevelPiece>,
+    /// For an item of one of the game's shared spaces: what it is there.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub item: Option<Box<SpaceItem>>,
+    /// Clicks on the stage go through it and nothing moves it.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub locked: bool,
+}
+
+/// What a shared space keeps about an item beside its place.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct SpaceItem {
+    /// The game's name for it.
+    pub name: String,
+    /// Width, height and depth against its normal size. Only building blocks have another than 1.
+    #[serde(default = "no_stretch")]
+    pub stretch: [f32; 3],
+    /// Values the game keeps with it that the app carries along unread.
+    #[serde(default, skip_serializing_if = "serde_json::Map::is_empty")]
+    pub kept: serde_json::Map<String, serde_json::Value>,
+}
+
+fn no_stretch() -> [f32; 3] {
+    [1.0; 3]
+}
+
+impl SpaceItem {
+    pub fn new(name: impl Into<String>) -> Self {
+        Self { name: name.into(), stretch: no_stretch(), kept: Default::default() }
+    }
 }
 
 impl Default for MapMeshPlacement {
@@ -74,6 +107,7 @@ impl Default for MapMeshPlacement {
             mesh_name: String::new(),
             custom_path: None,
             diffuse_tex: "StoneBase".into(),
+            paint_tex: None,
             tint: [0.95, 0.95, 0.95],
             target_height: Some(12.0),
             offset: [0.0, 0.0, 8.0],
@@ -87,6 +121,8 @@ impl Default for MapMeshPlacement {
             group_id: None,
             surface: None,
             level_piece: None,
+            item: None,
+            locked: false,
         }
     }
 }

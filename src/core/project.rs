@@ -31,10 +31,22 @@ pub struct Project {
     pub open: u64,
     pub film: Film,
     pub print: PrintPlan,
+    /// Messages for other players, to put up in the game by hand.
+    pub messages: Vec<spaces::Message>,
     /// Game textures this project repaints: texture name to a PNG of the user's.
     pub repaints: BTreeMap<String, PathBuf>,
-    /// The next scene or kid id.
+    /// Sheets of music that belong to this project.
+    pub sheets: Vec<ProjectSheet>,
+    /// The next scene, kid or sheet id.
     pub next_id: u64,
+}
+
+/// A sheet that is kept in the project's own file.
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct ProjectSheet {
+    pub id: u64,
+    pub sheet: music::Sheet,
 }
 
 impl Default for Project {
@@ -46,7 +58,9 @@ impl Default for Project {
             open: 1,
             film: Film::default(),
             print: PrintPlan::default(),
+            messages: Vec::new(),
             repaints: BTreeMap::new(),
+            sheets: Vec::new(),
             next_id: 2,
         }
     }
@@ -108,7 +122,7 @@ impl Project {
         if self.scenes.is_empty() {
             self.scenes.push(Scene { id: 0, name: "Studio".into(), ..Scene::default() });
         }
-        let top = self.scenes.iter().map(|s| s.id).chain(self.scenes.iter().flat_map(|s| s.kids.iter().map(|k| k.id))).max();
+        let top = self.scenes.iter().map(|s| s.id).chain(self.scenes.iter().flat_map(|s| s.kids.iter().map(|k| k.id))).chain(self.sheets.iter().map(|s| s.id)).max();
         self.next_id = self.next_id.max(top.unwrap_or(0) + 1).max(1);
         let mut seen = BTreeSet::new();
         for i in 0..self.scenes.len() {
@@ -123,12 +137,30 @@ impl Project {
                 }
             }
             let s = &mut self.scenes[i];
+            if let Some(m) = &mut s.memory {
+                m.repair();
+            }
             if !s.kids.iter().any(|k| k.id == s.active) {
                 s.active = s.kids.first().map_or(0, |k| k.id);
             }
         }
+        for i in 0..self.sheets.len() {
+            if self.sheets[i].id == 0 || !seen.insert(self.sheets[i].id) {
+                self.sheets[i].id = self.new_id();
+                seen.insert(self.sheets[i].id);
+            }
+            self.sheets[i].sheet.settle();
+        }
         if !self.scenes.iter().any(|s| s.id == self.open) {
             self.open = self.scenes[0].id;
+        }
+        for i in 0..self.messages.len() {
+            let id = self.messages[i].id;
+            self.next_id = self.next_id.max(id.saturating_add(1));
+            if id == 0 || !seen.insert(id) {
+                self.messages[i].id = self.new_id();
+                seen.insert(self.messages[i].id);
+            }
         }
         self.film.fps = self.film.fps.clamp(1, 120);
         self.film.shots.retain(|s| s.secs.is_finite() && s.secs > 0.0);
@@ -167,6 +199,30 @@ pub struct Scene {
     pub camera: SceneCamera,
     /// Saved camera positions.
     pub bookmarks: Vec<CameraShotDef>,
+    /// Set when the scene is a design for one of the game's shared spaces.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub space: Option<Space>,
+    /// Set when the scene plans a shared memory, acted by its first kid.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub memory: Option<spaces::Memory>,
+}
+
+/// The shared space a scene is designed for. Its items are the scene's props.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct Space {
+    /// A copy, so that a design can be read without the game.
+    pub place: spaces::Place,
+    /// Points the place has in the user's game, where they raised them.
+    #[serde(default)]
+    pub limit: Option<u32>,
+    /// What the game measures positions from, once that is known for this place.
+    #[serde(default)]
+    pub origin: Option<spaces::Origin>,
+    /// Its items came from the game and stand where `origin` puts them.
+    #[serde(default)]
+    pub from_game: bool,
+    #[serde(default)]
+    pub notes: String,
 }
 
 impl Default for Scene {
@@ -189,6 +245,8 @@ impl Default for Scene {
             wind: WindSettings::default(),
             camera: SceneCamera::default(),
             bookmarks: Vec::new(),
+            space: None,
+            memory: None,
         }
     }
 }

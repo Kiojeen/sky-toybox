@@ -670,15 +670,29 @@ impl AvatarRenderState {
                         .get_or_load_tex(device, queue, catalog, &placement.diffuse_tex, false)
                         .or_else(|| self.get_or_load_tex(device, queue, catalog, "StoneBase", false))
                         .unwrap_or_else(|| self.white_tex.clone());
+                    let paint = placement.paint_tex.as_ref().filter(|_| mesh.uv3.len() == mesh.positions.len());
+                    let paint = paint.and_then(|t| self.get_or_load_tex(device, queue, catalog, t, false));
+                    // Stone and wood under a second texture reflect about a tenth of the light. Levels
+                    // are lit for that; the studio's light is several times weaker.
+                    let painted = match paint {
+                        Some(_) if placement.diffuse_tex == "White" => 1.0,
+                        Some(_) => 4.0,
+                        None => 0.0,
+                    };
                     (
                         diff,
+                        paint.unwrap_or_else(|| self.black_tex.clone()),
                         self.black_tex.clone(),
-                        self.black_tex.clone(),
-                        [0.0, 0.0, 2.0, 0.0],
+                        [0.0, painted, 2.0, 0.0],
                     )
                 };
 
-                let verts = build_gpu_vertices(&mesh, &mesh.positions, &mesh.normals);
+                let mut verts = build_gpu_vertices(&mesh, &mesh.positions, &mesh.normals);
+                if outfit_item_opt.is_none() && flags[1] > 0.5 {
+                    for (v, uv) in verts.iter_mut().zip(&mesh.uv3) {
+                        v.uv2 = uv.to_array();
+                    }
+                }
                 let vertex_buffer = device.create_buffer(&wgpu::BufferDescriptor {
                     label: Some("map_vb"),
                     size: (verts.len() * std::mem::size_of::<VertexGpu>()) as u64,

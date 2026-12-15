@@ -1,0 +1,21 @@
+[package]
+name = "account"
+description = "The player's own session with the game's service, and the few requests the app makes with it"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+authors.workspace = true
+repository.workspace = true
+
+[dependencies]
+anyhow.workspace = true
+data.workspace = true
+rustls.workspace = true
+serde_json.workspace = true
+spaces.workspace = true
+ureq.workspace = true
+zeroize.workspace = true
+
+[dev-dependencies]
+glam.workspace = true
+rcgen = { version = "0.14", default-features = false, features = ["ring"] }

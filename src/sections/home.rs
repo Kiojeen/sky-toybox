@@ -2,6 +2,7 @@
 
 use super::Pane;
 use crate::core::session::lost_work;
+use super::spaces::prefs::Mode;
 use crate::core::thumbs::{self, Thumbs, level_key};
 use crate::core::{Action, Cx, EMBLEM, Section, crash};
 use crate::stage::Stage;
@@ -40,10 +41,16 @@ fn starts(s: Section, cx: &Cx) -> Vec<(&'static str, Vec<Action>)> {
             v.extend(level("Dawn").map(|a| ("Visit Isle of Dawn", vec![a])));
             v
         }
+        Section::Spaces => vec![
+            ("Build a space", vec![Action::ShowDesigns(Mode::Spaces)]),
+            ("Plan a memory", vec![Action::ShowDesigns(Mode::Memories)]),
+            ("Write a message", vec![Action::ShowDesigns(Mode::Messages)]),
+        ],
         Section::Live => vec![("Look into the game", vec![])],
         Section::Film => vec![("Open the timeline", vec![]), ("Film this scene", vec![Action::ShotFromView])],
         Section::Textures => vec![("Browse textures", vec![])],
         Section::Audio => vec![("Browse sounds", vec![])],
+        Section::Music => vec![("Play an instrument", vec![])],
         Section::Print => vec![("Prepare a figure", vec![])],
     }
 }

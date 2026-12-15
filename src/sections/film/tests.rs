@@ -166,3 +166,79 @@ fn films_are_written_the_same_twice() {
     assert!(a.len() > 50_000, "{}", a.len());
     assert!(a == b, "the same film gives the same file");
 }
+
+#[test]
+fn a_quick_choice_sets_the_shape_and_the_format() {
+    let Some(mut w) = Window::open("film-quick", SIZES[1].1) else { return };
+    w.settle();
+    sample_film(&mut w);
+    w.hit("Export film");
+    w.settle();
+    w.hit("Phone");
+    w.frames(3);
+    assert_eq!(w.app.session.project.film.aspect, film::Aspect::Portrait);
+    assert_eq!((w.app.prefs.film.short, w.app.prefs.film.format), (1080, film::encode::VideoFormat::Mp4H264));
+    w.hit("Animation");
+    w.frames(3);
+    assert_eq!(w.app.session.project.film.aspect, film::Aspect::Wide);
+    assert_eq!((w.app.prefs.film.short, w.app.prefs.film.format), (480, film::encode::VideoFormat::Gif));
+}
+
+#[test]
+fn deleting_a_shot_keeps_titles_and_sound_with_their_picture() {
+    let Some(mut w) = Window::open("film-delete", SIZES[1].1) else { return };
+    w.settle();
+    sample_film(&mut w);
+    // Two shots of four seconds; the second title starts in the second one, at 4.2 s.
+    let before = w.app.session.project.film.titles.iter().map(|t| t.start).collect::<Vec<_>>();
+    show(&mut w, 0.5);
+    w.frames(2);
+    w.press(egui::Key::Delete, Modifiers::NONE);
+    w.frames(2);
+    let film = &w.app.session.project.film;
+    assert_eq!(film.shots.len(), 1);
+    assert!(film.titles[1].start < before[1], "{:?} {:?}", before, film.titles.iter().map(|t| t.start).collect::<Vec<_>>());
+}
+
+/// Random clicks, drags and keys on a film, as an impatient user might. Nothing may panic, clash
+/// or leave the film in a state that cannot be shown.
+#[test]
+fn an_impatient_user_cannot_break_the_film() {
+    use egui::Key;
+    let Some(mut w) = Window::open("film-random", SIZES[1].1) else { return };
+    w.settle();
+    sample_film(&mut w);
+    w.frames(4);
+    let mut n = 12345u64;
+    let mut seen = std::collections::BTreeSet::new();
+    let mut die = |most: u64| {
+        n = n.wrapping_mul(6364136223846793005).wrapping_add(1442695040888963407);
+        (n >> 33) % most
+    };
+    // The timeline and the transport above it, and the picture.
+    let (left, top, right, bottom) = (370.0, 120.0, 1280.0, 890.0);
+    let keys = [Key::K, Key::C, Key::Delete, Key::Space, Key::ArrowLeft, Key::ArrowRight, Key::Home, Key::End, Key::Escape];
+    for step in 0..220 {
+        let mut p = || pos2(left + die((right - left) as u64) as f32, top + die((bottom - top) as u64) as f32);
+        let (a, b) = (p(), p());
+        match die(10) {
+            0..=3 => w.drag(a, b),
+            4..=5 => w.click(a),
+            6..=7 => w.press(keys[die(keys.len() as u64) as usize], Modifiers::NONE),
+            8 => w.press(Key::D, Modifiers::COMMAND),
+            _ => w.press(if die(3) == 0 { Key::Y } else { Key::Z }, Modifiers::COMMAND),
+        }
+        // A drag or click may have opened something over the timeline.
+        w.press(Key::Escape, Modifiers::NONE);
+        if w.app.section != Section::Film {
+            w.app.actions.push(Action::Go(Section::Film));
+            w.frames(3);
+        }
+        let film = &w.app.session.project.film;
+        seen.insert((film.shots.len(), film.titles.len(), film.sounds.iter().map(|t| t.clips.len()).sum::<usize>(), (film.secs() * 10.0) as i64));
+        assert!(film.secs().is_finite() && film.shots.iter().all(|s| s.secs >= film::MIN_SHOT - 1e-4), "step {step}: {:?}", film.shots.iter().map(|s| s.secs).collect::<Vec<_>>());
+        assert!(film.sounds.iter().flat_map(|t| &t.clips).all(|c| c.secs > 0.0 && c.start >= -1e-4), "step {step}: a sound went before the start");
+        assert!(film.titles.iter().all(|t| t.secs > 0.0 && t.start >= -1e-4), "step {step}: a title went before the start");
+    }
+    assert!(seen.len() > 10, "the clicks and keys hardly changed the film: {seen:?}");
+}

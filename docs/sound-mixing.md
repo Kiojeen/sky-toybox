@@ -101,6 +101,20 @@ One output stream with two decks. Starting one pauses the other; each keeps its 
 | `player.status()` | The device's name, or why nothing can be heard |
 | `player.take_peaks()`, `scope()` | Level and the last 4,096 samples, for meters |
 
+### An instrument on top: `Live`
+
+`player.set_live(Box<dyn Live>)` puts a source on top of both decks. It makes its own sound in the
+callback, gets its notes by a channel of its own, and is told when each block will be heard. After
+sending it something, call `player.wake()`. `player.hold(true)` keeps the device open with a short
+buffer while somebody plays by hand: the first key then sounds as soon as the others. `music::Band`
+is the app's one such source; it plays sheets and hands together.
+
+With the stream held open the device is asked for blocks of 256 frames, 5 ms. Measured under PipeWire,
+a block was then heard 13 to 16 ms after the callback through HDMI, and 220 ms after it through
+Bluetooth headphones. `player.delay()` tells, and Music says so to the player when it is long.
+
+### What to rely on
+
 - The device opens when something first plays and closes after four quiet seconds. No call waits for
   it. Without a device everything runs on in silence and `status().problem` says why.
 - Positions are what the ear hears: the device's delay is taken off, and they move smoothly between

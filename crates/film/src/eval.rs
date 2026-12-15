@@ -1,7 +1,7 @@
 //! A film at one moment: which shots show, how they mix, where the kids walk, what they play.
 //! Pure functions of time, so scrubbing, playing and exporting give the same picture.
 
-use crate::model::{Act, ClipRef, Film, Join, Role, Shot};
+use crate::model::{Act, ClipRef, Film, Join, MIN_SHOT, Role, Shot};
 use glam::Vec3;
 
 /// A shot and the time inside it.
@@ -26,26 +26,35 @@ impl Film {
     /// Film time at which each shot starts.
     pub fn starts(&self) -> Vec<f32> {
         let mut at = 0.0;
+        let overlaps = self.overlaps();
         let mut out = Vec::with_capacity(self.shots.len());
-        for (i, s) in self.shots.iter().enumerate() {
-            if i > 0 {
-                at -= self.overlap(i);
-            }
+        for (s, o) in self.shots.iter().zip(overlaps) {
+            at -= o;
             out.push(at);
             at += s.secs.max(0.0);
         }
         out
     }
 
+    /// Seconds each shot shares with the one before it.
+    ///
+    /// A shot always keeps `MIN_SHOT` to itself, after what it gives to the shot before and to the
+    /// one after. Because each shot only depends on its own length and the one before it, cutting
+    /// a shot somewhere clear of its dissolves moves nothing that comes later.
+    pub fn overlaps(&self) -> Vec<f32> {
+        let mut out = vec![0.0; self.shots.len()];
+        for i in 1..self.shots.len() {
+            if let Join::Crossfade(d) = self.shots[i].join {
+                let room = (self.shots[i - 1].secs - out[i - 1]).min(self.shots[i].secs) - MIN_SHOT;
+                out[i] = d.clamp(0.0, room.max(0.0));
+            }
+        }
+        out
+    }
+
     /// Seconds shot `i` shares with the one before it.
     pub fn overlap(&self, i: usize) -> f32 {
-        match self.shots.get(i).map(|s| s.join) {
-            Some(Join::Crossfade(d)) if i > 0 => {
-                // Never more than 45% of either shot, so three shots cannot pile up.
-                d.clamp(0.0, 0.45 * self.shots[i].secs.min(self.shots[i - 1].secs))
-            }
-            _ => 0.0,
-        }
+        self.overlaps().get(i).copied().unwrap_or(0.0)
     }
 
     /// Length in seconds, set by the shots.
@@ -66,7 +75,7 @@ impl Film {
         let t = t.clamp(0.0, (end - 1e-4).max(0.0));
         let last = starts.partition_point(|s| *s <= t).max(1) - 1;
         let here = |i: usize| ShotTime { shot: i, t: t - starts[i] };
-        let d = self.overlap(last);
+        let d = self.overlaps()[last];
         let (main, over) = if last > 0 && t < starts[last] + d {
             (here(last - 1), Some((here(last), ((t - starts[last]) / d).clamp(0.0, 1.0))))
         } else {

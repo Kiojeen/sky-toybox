@@ -207,6 +207,9 @@ The path gives the category: critters 805, avatar 1,120, objects 993, cinematic 
 495, interface 281, effects 248, and music split into parameterised (500), cinematics (136), sheets
 (92), quests (38) and stingers (21). Names ending in `LP` or `Loop` repeat.
 
+An event can choose its sounds by a parameter instead of a timeline, as the instruments do. How that
+is stored, and how the pad uses it, is in [instruments.md](instruments.md).
+
 ## Volumes (`Tex3D/*.vol`)
 
 `VOLU`, `u32` 4, a name at byte 8, the edge length as `u32` at byte 268, then one byte a voxel from

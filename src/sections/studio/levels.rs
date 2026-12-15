@@ -191,7 +191,25 @@ impl Levels {
         }
     }
 
-    fn tour(&mut self, cx: &mut Cx, stage: &mut Stage) {
+    /// Makes pictures of these levels, the first one first.
+    pub fn start_tour(&mut self, mut levels: Vec<String>) {
+        levels.reverse();
+        self.tour = Some(Tour { total: levels.len(), left: levels });
+    }
+
+    /// How many pictures are made, of how many.
+    pub fn touring(&self) -> Option<(usize, usize)> {
+        self.tour.as_ref().map(|t| (t.total - t.left.len(), t.total))
+    }
+
+    pub fn stop_tour(&mut self, stage: &mut Stage) {
+        if self.tour.take().is_some() {
+            stage.end_tour();
+        }
+    }
+
+    /// Goes on with the pictures that were asked for.
+    pub fn tour(&mut self, cx: &mut Cx, stage: &mut Stage) {
         let Some(t) = &mut self.tour else { return };
         let Some(id) = t.left.last() else {
             self.tour = None;

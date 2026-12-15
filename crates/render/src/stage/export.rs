@@ -221,9 +221,10 @@ impl AvatarRenderState {
                     .iter()
                     .map(|&n| normal_mat.transform_vector3(n).normalize_or_zero().to_array())
                     .collect();
-                let uvs: Vec<[f32; 2]> = mp
-                    .mesh
-                    .uv0
+                // Things that are white but for their second texture are exported with that one.
+                let paint = mp.geom_key.paint_tex.as_ref().filter(|_| mp.diffuse_tex_name == "White" && mp.mesh.uv3.len() == mp.mesh.positions.len());
+                let diffuse = paint.unwrap_or(&mp.diffuse_tex_name);
+                let uvs: Vec<[f32; 2]> = if paint.is_some() { &mp.mesh.uv3 } else { &mp.mesh.uv0 }
                     .iter()
                     .map(|uv| [uv.x, uv.y])
                     .collect();
@@ -234,8 +235,8 @@ impl AvatarRenderState {
                     uvs,
                     indices: oriented_indices(&mp.mesh.indices, mp.world_model),
                     base_color_rgba: [mp.tint_linear[0], mp.tint_linear[1], mp.tint_linear[2], 1.0],
-                    diffuse_tex_name: mp.diffuse_tex_name.clone(),
-                    diffuse_rgba: decode_tex(&mp.diffuse_tex_name),
+                    diffuse_tex_name: diffuse.clone(),
+                    diffuse_rgba: decode_tex(diffuse),
                     skeleton: None,
                     joints: Vec::new(),
                     weights: Vec::new(),

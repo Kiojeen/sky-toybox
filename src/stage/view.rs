@@ -1,6 +1,7 @@
 //! The 3D view: draws the stage into a part of the window and lets the user steer it.
 
-use super::gizmo::{Drag, Lens};
+use super::build::fresh;
+use super::gizmo::{Drag, Lens, Spot};
 use super::place::{Dragged, closet_prop, scenery};
 use super::pose_gizmo::PoseDrag;
 use super::{Selection, Show, Stage};
@@ -57,6 +58,8 @@ impl Tool {
 #[derive(Default)]
 pub(super) struct ViewState {
     pub(super) drag: Option<Drag>,
+    /// The rest of the selection as it was when the drag began.
+    pub(super) others: Vec<(usize, Spot)>,
     pub(super) pose_drag: Option<PoseDrag>,
     /// The size the picture was last drawn at, in pixels.
     pixels: [u32; 2],
@@ -256,6 +259,20 @@ impl Stage {
                     self.pick_kid(&lens, p, cx);
                     cx.act(Action::Emote { label: label.clone(), clips: clips.clone() });
                 }
+                Dragged::Placeable(n) => {
+                    let items = cx.lib.items.clone();
+                    if let Some(it) = items.as_ref().and_then(|i| i.get(n)) {
+                        let at = self.spot_for(it, &lens, p, at);
+                        self.place_item(&mut cx.session.project, it, Some(at));
+                    }
+                }
+                Dragged::Arrangement(i) => {
+                    if let Some(s) = spaces::sets::SETS.get(*i) {
+                        let at = self.beside(at);
+                        let (lib, project, prefs) = (&*cx.lib, &mut cx.session.project, &*cx.prefs);
+                        self.place_set(project, lib, s, Some(at), |i| prefs.spaces.mine.contains(&i.id));
+                    }
+                }
                 Dragged::Level(id) => cx.act(Action::UseLevel(id.clone())),
                 Dragged::Texture(_) | Dragged::Sound { .. } => {}
             }
@@ -263,11 +280,17 @@ impl Stage {
         }
         let takes = !matches!(&*what, Dragged::Texture(_) | Dragged::Sound { .. });
         ui.ctx().set_cursor_icon(if takes { CursorIcon::Grabbing } else { CursorIcon::NoDrop });
-        let on_ground = matches!(&*what, Dragged::Scenery(_) | Dragged::Prop(_) | Dragged::Kid { .. });
+        let on_ground = matches!(&*what, Dragged::Scenery(_) | Dragged::Prop(_) | Dragged::Kid { .. } | Dragged::Placeable(_) | Dragged::Arrangement(_));
+        let mut at = at;
         if on_ground {
             self.ghost = match &*what {
                 Dragged::Scenery(n) => cx.lib.stage_meshes.iter().find(|m| m.name == *n).map(|e| scenery(e, &cx.lib.world_textures, at)),
                 Dragged::Prop(n) => cx.lib.outfits.as_ref().and_then(|c| closet_prop(n, c, at)),
+                Dragged::Placeable(n) => cx.lib.items.as_ref().and_then(|i| i.get(n)).map(|it| {
+                    let (spot, turn) = self.spot_for(it, &lens, p, at);
+                    at = spot.to_array();
+                    fresh(it, spot, turn)
+                }),
                 _ => None,
             };
             let painter = ui.painter_at(rect);
@@ -299,6 +322,10 @@ impl Stage {
                     ui.horizontal(|ui| {
                         ui.spacing_mut().item_spacing.x = 2.0;
                         for t in Tool::ALL {
+                            // Items of a shared space have one size.
+                            if t == Tool::Size && self.build.is_some() {
+                                continue;
+                            }
                             let on = self.tool == t && !self.fly && self.walk.is_none();
                             if icon_toggle(ui, on, t.icon(), &format!("{} ({})", t.label(), t.key(&keys))).clicked() {
                                 self.tool = t;
@@ -517,6 +544,10 @@ impl Stage {
     pub fn keys(&mut self, cx: &mut Cx) {
         let k = cx.prefs.keys.clone();
         let ctx = cx.ctx;
+        // Delete in a dialog is not meant for the scene behind it.
+        if ctx.memory(|m| m.top_modal_layer().is_some()) {
+            return;
+        }
         if Keys::hit(ctx, &k.walk) {
             self.toggle_walk(&mut cx.session.project);
         }
@@ -532,7 +563,7 @@ impl Stage {
         // Flying uses letters that are tools otherwise.
         if !self.fly {
             for t in Tool::ALL {
-                if Keys::hit(ctx, t.key(&k)) {
+                if Keys::hit(ctx, t.key(&k)) && (t != Tool::Size || self.build.is_none()) {
                     self.tool = t;
                 }
             }

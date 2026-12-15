@@ -50,23 +50,31 @@ impl Stage {
 
     /// One piece of scenery, framed to fit, on a clear background.
     pub fn piece_portrait(&mut self, gpu: &RenderState, lib: &mut Library, piece: MapMeshPlacement, size: [u32; 2]) -> anyhow::Result<PendingCapture> {
-        let scene = Scene { id: SCENE, kids: Vec::new(), props: vec![piece], pedestal: false, ..Scene::default() };
+        self.pieces_portrait(gpu, lib, vec![piece], size)
+    }
+
+    /// Several pieces together, framed to fit.
+    pub fn pieces_portrait(&mut self, gpu: &RenderState, lib: &mut Library, pieces: Vec<MapMeshPlacement>, size: [u32; 2]) -> anyhow::Result<PendingCapture> {
+        let scene = Scene { id: SCENE, kids: Vec::new(), props: pieces, pedestal: false, ..Scene::default() };
         let mut show = self.portrait_show(OrbitCamera::default(), RenderStyle::Original, 0);
         show.transparent = true;
+        show.background = BackgroundMode::Transparent;
+        // Seen small, between dark panels: more light, and less of it from one side.
+        show.rig.exposure = 1.5;
+        show.rig.fill = 1.6;
         // The first, tiny picture only loads the mesh so it can be measured.
         self.picture_later(gpu, lib, &scene, &show, Picture { oversample: 1, ..Picture::new(64, 64) })?;
         let (lo, hi) = self.portrait_bounds;
-        let r = (hi - lo).length() * 0.5;
-        anyhow::ensure!(r > 0.0 && r.is_finite(), "nothing to show");
-        let fov = 30.0f32;
-        show.camera = OrbitCamera {
-            yaw: 0.6,
-            pitch: 0.28,
-            distance: r / (fov.to_radians() * 0.5).sin() * 0.92,
-            target: (lo + hi) * 0.5,
-            fov_deg: fov,
-            ..OrbitCamera::default()
-        };
+        let half = (hi - lo) * 0.5;
+        anyhow::ensure!(half.length() > 0.0 && half.is_finite(), "nothing to show");
+        show.camera = OrbitCamera { yaw: 0.6, pitch: 0.28, target: (lo + hi) * 0.5, fov_deg: 30.0, ..OrbitCamera::default() };
+        // As near as all corners of the box allow.
+        let (right, up, back) = show.camera.basis();
+        let tall = (show.camera.fov_deg.to_radians() * 0.5).tan();
+        let wide = tall * size[0] as f32 / size[1].max(1) as f32;
+        let corners = (0..8).map(|i| half * Vec3::new(if i & 1 > 0 { 1.0 } else { -1.0 }, if i & 2 > 0 { 1.0 } else { -1.0 }, if i & 4 > 0 { 1.0 } else { -1.0 }));
+        let far = corners.map(|c| (c.dot(up).abs() / tall).max(c.dot(right).abs() / wide) + c.dot(back)).fold(0.0, f32::max);
+        show.camera.distance = far * 1.04;
         self.picture_later(gpu, lib, &scene, &show, Picture::new(size[0], size[1]))
     }
 }

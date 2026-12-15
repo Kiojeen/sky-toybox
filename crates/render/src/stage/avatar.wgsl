@@ -20,7 +20,7 @@ struct MaterialUniforms {
     tint_color: vec4<f32>,    // rgb=tint, a=alpha_mode (0=Opaque, 1=AlphaTest, 2=Blended)
     primary_dye: vec4<f32>,   // rgb + apply (w)
     secondary_dye: vec4<f32>, // rgb + apply (w)
-    flags: vec4<f32>,         // x=has_mask, y=has_attrib, z=kind (0=avatar, 1=pedestal, 2=map), w=glow
+    flags: vec4<f32>,         // x=has_mask, y=has_attrib (map: lift of the second colour), z=kind (0=avatar, 1=pedestal, 2=map), w=glow
     clip_origin_a: vec4<f32>, // xyz=world origin, w=radiusSq
     clip_normal_a: vec4<f32>, // xyz=world normal
     clip_origin_b: vec4<f32>, // xyz=world origin, w=radiusSq
@@ -160,6 +160,13 @@ fn fs_main(in: VertexOut, @builtin(front_facing) front_facing: bool) -> @locatio
     }
 
     var base_rgb = diff_sample.rgb * mat.tint_color.rgb;
+    if (mat.flags.y > 0.5 && kind > 1.5) {
+        // Scenery that has its colours in a second texture.
+        base_rgb *= textureSample(tex_attrib, tex_sampler, in.uv2).rgb;
+        // Lifts what is dark by up to that factor and leaves white white.
+        let lift = mat.flags.y / (1.0 + (mat.flags.y - 1.0) * dot(base_rgb, vec3<f32>(0.2126, 0.7152, 0.0722)));
+        base_rgb = min(base_rgb * lift, vec3<f32>(1.0));
+    }
     if (mat.flags.x > 0.5 && kind < 0.5) {
         let mask_sample = textureSample(tex_mask, tex_sampler, in.uv1);
         base_rgb = mix(base_rgb, mat.primary_dye.rgb, clamp(mask_sample.r * mat.primary_dye.w, 0.0, 1.0));
