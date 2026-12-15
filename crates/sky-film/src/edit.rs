@@ -1,0 +1,361 @@
+//! Changing a film: cutting, trimming, reordering. The timeline and shortcuts call these, so a
+//! cut means the same thing wherever it is made.
+
+use crate::camera::{CameraKey, CameraTrack};
+use crate::model::{Act, Film, MIN_SHOT, Mark, Role, Shot, SoundClip, SoundTrack, Title};
+
+/// Shortest emote, sound or title.
+pub const MIN_CLIP: f32 = 0.1;
+
+impl CameraTrack {
+    /// The track before and from `t` on, the second starting at 0. Each gets a key at the cut,
+    /// so neither part moves differently from the whole.
+    pub fn split(&self, t: f32) -> (Self, Self) {
+        if self.keys.len() < 2 {
+            return (self.clone(), self.clone());
+        }
+        let at = self.at(t);
+        let (mut a, mut b) = (self.clone(), self.clone());
+        a.keys.retain(|k| k.t < t - 0.02);
+        a.keys.push(CameraKey { t, pose: at, ease: Default::default() });
+        let ease = self.keys.iter().rev().find(|k| k.t <= t).map_or(Default::default(), |k| k.ease);
+        b.keys.retain(|k| k.t > t + 0.02);
+        for k in &mut b.keys {
+            k.t -= t;
+        }
+        b.keys.insert(0, CameraKey { t: 0.0, pose: at, ease });
+        (a, b)
+    }
+}
+
+impl Act {
+    /// Cuts the beginning off without changing what plays when.
+    fn cut_front(&mut self, by: f32) {
+        self.start += by;
+        self.secs -= by;
+        self.trim += by;
+    }
+
+    /// Moves the beginning by `by` seconds and leaves the end where it is.
+    pub fn pull_front(&mut self, by: f32) {
+        self.cut_front(by.clamp(-self.start.max(0.0), (self.secs - MIN_CLIP).max(0.0)));
+        self.trim = self.trim.max(0.0);
+    }
+}
+
+impl Role {
+    fn split(&self, t: f32) -> (Self, Self) {
+        let (mut a, mut b) = (self.clone(), self.clone());
+        a.acts.retain(|x| x.start < t - MIN_CLIP);
+        for x in &mut a.acts {
+            x.secs = x.secs.min(t - x.start);
+        }
+        b.acts.retain(|x| x.start + x.secs > t + MIN_CLIP);
+        for x in &mut b.acts {
+            if x.start < t {
+                x.cut_front(t - x.start);
+            }
+            x.start -= t;
+        }
+        if self.path.len() > 1
+            && let Some(p) = self.place(t)
+        {
+            let here = Mark { t, pos: p.pos, yaw_deg: None };
+            a.path.retain(|m| m.t < t - 0.05);
+            a.path.push(here);
+            b.path.retain(|m| m.t > t + 0.05);
+            for m in &mut b.path {
+                m.t -= t;
+            }
+            b.path.insert(0, Mark { t: 0.0, ..here });
+        }
+        (a, b)
+    }
+}
+
+impl Shot {
+    /// Moves everything inside the shot `by` seconds later, or earlier, and changes its length
+    /// to match: dragging the shot's front edge.
+    pub fn pull_front(&mut self, by: f32) {
+        let by = by.max(MIN_SHOT - self.secs);
+        self.secs += by;
+        if by < 0.0 {
+            let cut = -by;
+            self.camera = self.camera.split(cut).1;
+            for r in &mut self.roles {
+                *r = r.split(cut).1;
+            }
+            return;
+        }
+        for k in &mut self.camera.keys {
+            k.t += by;
+        }
+        for r in &mut self.roles {
+            for a in &mut r.acts {
+                a.start += by;
+            }
+            for m in &mut r.path {
+                m.t += by;
+            }
+        }
+    }
+}
+
+impl SoundClip {
+    /// Drags the front edge: later cuts into the sound, earlier brings back what was cut.
+    pub fn pull_front(&mut self, by: f32) {
+        let most_back = if self.looping { self.start } else { self.start.min(self.trim) };
+        let by = by.clamp(-most_back, (self.secs - MIN_CLIP).max(0.0));
+        self.start += by;
+        self.secs -= by;
+        self.trim = (self.trim + by).max(0.0);
+    }
+
+    fn split(&mut self, t: f32, id: u64) -> Option<SoundClip> {
+        let at = t - self.start;
+        if at < MIN_CLIP || at > self.secs - MIN_CLIP {
+            return None;
+        }
+        let mut right = SoundClip { id, fade_in: 0.0, ..self.clone() };
+        right.pull_front(at);
+        (self.secs, self.fade_out) = (at, 0.0);
+        Some(right)
+    }
+}
+
+impl Film {
+    /// Adds a shot after shot `after` (or at the end) and returns its index.
+    pub fn insert_shot(&mut self, after: Option<usize>, shot: Shot) -> usize {
+        let i = after.map_or(self.shots.len(), |a| (a + 1).min(self.shots.len()));
+        self.shots.insert(i, shot);
+        i
+    }
+
+    /// "Shot 4": the first number not in use.
+    pub fn free_name(&self) -> String {
+        (1..).map(|n| format!("Shot {n}")).find(|n| !self.shots.iter().any(|s| &s.name == n)).unwrap_or_default()
+    }
+
+    /// Cuts the shot playing at film time `t` in two. Returns the new shot's index.
+    pub fn cut_at(&mut self, t: f32) -> Option<usize> {
+        let now = self.at(t)?.main;
+        let (i, t) = (now.shot, now.t);
+        if t < MIN_SHOT || t > self.shots[i].secs - MIN_SHOT {
+            return None;
+        }
+        let id = self.new_id();
+        let name = self.free_name();
+        let whole = &mut self.shots[i];
+        let (cam_a, cam_b) = whole.camera.split(t);
+        let (a, b): (Vec<Role>, Vec<Role>) = whole.roles.iter().map(|r| r.split(t)).unzip();
+        let right = Shot { id, name, secs: whole.secs - t, join: Default::default(), camera: cam_b, roles: b, ..whole.clone() };
+        (whole.secs, whole.camera, whole.roles) = (t, cam_a, a);
+        self.renew(i + 1, right);
+        Some(i + 1)
+    }
+
+    /// Puts `shot` in at `i` with new ids for the emotes in it.
+    fn renew(&mut self, i: usize, mut shot: Shot) {
+        for a in shot.roles.iter_mut().flat_map(|r| &mut r.acts) {
+            a.id = self.new_id();
+        }
+        self.shots.insert(i, shot);
+    }
+
+    pub fn duplicate_shot(&mut self, i: usize) -> Option<usize> {
+        let shot = self.shots.get(i)?.clone();
+        let (id, name) = (self.new_id(), self.free_name());
+        self.renew(i + 1, Shot { id, name, ..shot });
+        Some(i + 1)
+    }
+
+    pub fn move_shot(&mut self, from: usize, to: usize) {
+        if from < self.shots.len() {
+            let s = self.shots.remove(from);
+            self.shots.insert(to.min(self.shots.len()), s);
+        }
+    }
+
+    pub fn sound(&self, id: u64) -> Option<&SoundClip> {
+        self.sounds.iter().flat_map(|t| &t.clips).find(|c| c.id == id)
+    }
+
+    pub fn sound_mut(&mut self, id: u64) -> Option<&mut SoundClip> {
+        self.sounds.iter_mut().flat_map(|t| &mut t.clips).find(|c| c.id == id)
+    }
+
+    pub fn title(&self, id: u64) -> Option<&Title> {
+        self.titles.iter().find(|t| t.id == id)
+    }
+
+    pub fn title_mut(&mut self, id: u64) -> Option<&mut Title> {
+        self.titles.iter_mut().find(|t| t.id == id)
+    }
+
+    /// Cuts a sound in two at film time `t`. Returns the second part's id.
+    pub fn cut_sound(&mut self, id: u64, t: f32) -> Option<u64> {
+        let new = self.new_id();
+        let track = self.sounds.iter_mut().find(|k| k.clips.iter().any(|c| c.id == id))?;
+        let right = track.clips.iter_mut().find(|c| c.id == id)?.split(t, new)?;
+        track.clips.push(right);
+        Some(new)
+    }
+
+    /// The track a sound is on.
+    pub fn track_of(&self, id: u64) -> Option<usize> {
+        self.sounds.iter().position(|t| t.clips.iter().any(|c| c.id == id))
+    }
+
+    /// Moves a sound to track `to`.
+    pub fn move_sound(&mut self, id: u64, to: usize) {
+        let Some(from) = self.track_of(id).filter(|f| *f != to && to < self.sounds.len()) else { return };
+        if let Some(i) = self.sounds[from].clips.iter().position(|c| c.id == id) {
+            let c = self.sounds[from].clips.remove(i);
+            self.sounds[to].clips.push(c);
+        }
+    }
+
+    /// Gives a sound that lies over another on its track a track with room.
+    pub fn untangle(&mut self, id: u64) {
+        let Some((n, c)) = self.track_of(id).zip(self.sound(id).cloned()) else { return };
+        let over = |o: &SoundClip| o.id != id && o.start + o.secs > c.start + 0.01 && c.start + c.secs > o.start + 0.01;
+        if self.sounds[n].clips.iter().any(over) {
+            self.sounds[n].clips.retain(|o| o.id != id);
+            self.place_sound(c);
+        }
+    }
+
+    /// Puts a sound on the first track with room for it, adding a track when none has.
+    pub fn place_sound(&mut self, clip: SoundClip) {
+        let free = |t: &SoundTrack| t.clips.iter().all(|c| c.start + c.secs <= clip.start + 0.01 || clip.start + clip.secs <= c.start + 0.01);
+        match self.sounds.iter_mut().find(|t| free(t)) {
+            Some(t) => t.clips.push(clip),
+            None => {
+                let mut t = SoundTrack::new(format!("Sound {}", self.sounds.len() + 1));
+                t.clips.push(clip);
+                self.sounds.push(t);
+            }
+        }
+    }
+
+    /// Film times a dragged edge sticks to: shots, sounds and titles, but not those of `except`.
+    pub fn edges(&self, except: u64) -> Vec<f32> {
+        let mut out = vec![0.0];
+        for (s, at) in self.shots.iter().zip(self.starts()) {
+            out.extend([at, at + s.secs]);
+        }
+        let clips = self.sounds.iter().flat_map(|t| &t.clips).map(|c| (c.id, c.start, c.secs));
+        for (id, at, secs) in clips.chain(self.titles.iter().map(|t| (t.id, t.start, t.secs))) {
+            if id != except {
+                out.extend([at, at + secs]);
+            }
+        }
+        out
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::camera::Pose;
+    use crate::model::{ClipRef, SoundSource};
+
+    fn film() -> Film {
+        let mut f = Film::default();
+        let mut cam = CameraTrack::still(Pose::default());
+        cam.set_key(4.0, Pose { eye: [20.0, 10.0, -30.0], ..Pose::default() });
+        let act = Act { id: f.new_id(), start: 1.0, secs: 3.0, label: "Wave".into(), clips: vec![ClipRef { pack: "p".into(), name: "n".into() }], speed: 1.0, looping: true, trim: 0.0 };
+        let path = vec![Mark { t: 0.0, pos: [0.0; 3], yaw_deg: None }, Mark { t: 4.0, pos: [0.0, 0.0, -16.0], yaw_deg: None }];
+        let roles = vec![Role { acts: vec![act], path, ..Role::new(7) }];
+        let shot = Shot { id: f.new_id(), name: f.free_name(), scene: 1, secs: 4.0, join: Default::default(), camera: cam, roles, look: Default::default() };
+        f.insert_shot(None, shot);
+        f
+    }
+
+    #[test]
+    fn a_cut_changes_nothing_on_screen() {
+        let whole = film();
+        let mut cut = whole.clone();
+        assert_eq!(cut.cut_at(2.0), Some(1));
+        assert_eq!((cut.shots.len(), cut.secs()), (2, 4.0));
+        assert_eq!(cut.shots[1].name, "Shot 2");
+        for i in 0..40 {
+            let t = i as f32 * 0.1;
+            let (a, b) = (whole.at(t).unwrap().main, cut.at(t).unwrap().main);
+            let (sa, sb) = (&whole.shots[a.shot], &cut.shots[b.shot]);
+            let (pa, pb) = (sa.roles[0].place(a.t).unwrap(), sb.roles[0].place(b.t).unwrap());
+            assert!((pa.pos[2] - pb.pos[2]).abs() < 0.1, "{t}: {pa:?} {pb:?}");
+            let played = |s: &Shot, t: f32| s.roles[0].act_at(t).map(|a| a.played(t));
+            match (played(sa, a.t), played(sb, b.t)) {
+                (Some(x), Some(y)) => assert!((x - y).abs() < 1e-3),
+                (x, y) => assert_eq!(x.is_some(), y.is_some(), "{t}"),
+            }
+        }
+        // Too near an end to leave a shot.
+        assert_eq!(cut.cut_at(0.1), None);
+    }
+
+    #[test]
+    fn front_edges_keep_the_rest_in_place() {
+        let mut s = film().shots.remove(0);
+        s.pull_front(1.0);
+        assert_eq!((s.secs, s.roles[0].acts[0].start, s.camera.keys[1].t), (5.0, 2.0, 5.0));
+        s.pull_front(-3.0);
+        let act = &s.roles[0].acts[0];
+        assert_eq!((s.secs, act.start, act.trim), (2.0, 0.0, 1.0));
+        s.pull_front(-9.0);
+        assert!((s.secs - MIN_SHOT).abs() < 1e-5);
+    }
+
+    #[test]
+    fn sounds_cut_trim_and_find_a_track() {
+        let mut f = film();
+        let clip = |f: &mut Film, start: f32| SoundClip {
+            id: f.new_id(),
+            start,
+            trim: 0.5,
+            secs: 3.0,
+            label: String::new(),
+            source: SoundSource::File("a.wav".into()),
+            volume: 1.0,
+            fade_in: 1.0,
+            fade_out: 1.0,
+            looping: false,
+            effects: None,
+        };
+        let (a, b, c) = (clip(&mut f, 0.0), clip(&mut f, 1.0), clip(&mut f, 3.0));
+        let id = a.id;
+        f.place_sound(a);
+        f.place_sound(b);
+        f.place_sound(c);
+        assert_eq!(f.sounds.iter().map(|t| t.clips.len()).collect::<Vec<_>>(), [2, 1]);
+        let right = f.cut_sound(id, 1.0).unwrap();
+        let (l, r) = (f.sound(id).unwrap().clone(), f.sound(right).unwrap().clone());
+        assert_eq!((l.secs, l.fade_out, r.start, r.trim, r.secs, r.fade_in), (1.0, 0.0, 1.0, 1.5, 2.0, 0.0));
+        let mut r = r;
+        r.pull_front(-9.0);
+        assert_eq!((r.start, r.trim), (0.0, 0.5), "no earlier than the film's start");
+        assert!(f.cut_sound(id, 0.0).is_none());
+        f.move_sound(id, 1);
+        assert_eq!(f.track_of(id), Some(1));
+        f.untangle(id);
+        assert_eq!(f.track_of(id), Some(1), "it has room there");
+        f.sound_mut(id).unwrap().start = 1.5;
+        f.untangle(id);
+        assert_eq!(f.track_of(id), Some(2), "both tracks are busy there");
+    }
+
+    #[test]
+    fn shots_move_and_copy() {
+        let mut f = film();
+        f.duplicate_shot(0);
+        f.duplicate_shot(1);
+        let ids: Vec<u64> = f.shots.iter().map(|s| s.id).collect();
+        f.move_shot(0, 2);
+        assert_eq!(f.shots.iter().map(|s| s.id).collect::<Vec<_>>(), [ids[1], ids[2], ids[0]]);
+        let mut acts: Vec<u64> = f.shots.iter().flat_map(|s| &s.roles[0].acts).map(|a| a.id).collect();
+        acts.dedup();
+        assert_eq!(acts.len(), 3);
+        assert_eq!(f.edges(0), [0.0, 0.0, 4.0, 4.0, 8.0, 8.0, 12.0]);
+    }
+}

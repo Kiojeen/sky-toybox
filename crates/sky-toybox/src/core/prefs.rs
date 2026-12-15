@@ -1,7 +1,10 @@
 //! Preferences: what the app remembers about the user, not about a project.
 
 use super::{DIRS, Section};
+use crate::sections::audio::prefs::AudioPrefs;
+use crate::sections::film::FilmOutput;
 use crate::sections::studio::capture::CaptureSettings;
+use crate::sections::textures::prefs::TexturePrefs;
 use serde::{Deserialize, Serialize};
 use sky_ui::UiThemeId;
 use std::collections::{BTreeSet, HashMap};
@@ -32,6 +35,9 @@ pub struct Prefs {
     pub seen: BTreeSet<String>,
     pub window: Option<[f32; 2]>,
     pub capture: CaptureSettings,
+    pub film: FilmOutput,
+    pub audio: AudioPrefs,
+    pub textures: TexturePrefs,
 }
 
 impl Default for Prefs {
@@ -52,6 +58,9 @@ impl Default for Prefs {
             seen: BTreeSet::new(),
             window: None,
             capture: CaptureSettings::default(),
+            film: FilmOutput::default(),
+            audio: AudioPrefs::default(),
+            textures: TexturePrefs::default(),
         }
     }
 }

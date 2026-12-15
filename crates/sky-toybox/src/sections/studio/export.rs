@@ -10,7 +10,7 @@ use sky_exchange::export::{ExportFormat, Exported, export_scene_to};
 use sky_ui::icon::{Icon, icon_button, primary_button};
 use sky_ui::palette;
 use sky_ui::theme::{Type, space};
-use sky_ui::widgets::{hint, row, section_label, toggle_row};
+use sky_ui::widgets::{dialog_frame, hint, row, section_label, toggle_row};
 use std::path::PathBuf;
 
 pub struct Export {
@@ -57,9 +57,8 @@ impl Export {
             return;
         }
         let p = palette();
-        let frame = egui::Frame::new().fill(p.region).stroke(egui::Stroke::new(1.0, p.outline)).corner_radius(6.0).inner_margin(space::L);
         let mut go = false;
-        let m = Modal::new(egui::Id::unique("export")).frame(frame).show(cx.ctx, |ui| {
+        let m = Modal::new(egui::Id::unique("export")).frame(dialog_frame()).show(cx.ctx, |ui| {
             ui.set_width(440.0);
             ui.horizontal(|ui| {
                 ui.label(Type::Title.text("Export a model"));

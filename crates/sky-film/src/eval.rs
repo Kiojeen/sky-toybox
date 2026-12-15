@@ -229,7 +229,7 @@ pub fn clip_at(clips: &[ClipRef], secs: f32, lengths: impl Fn(&ClipRef) -> f32) 
 impl Act {
     /// Seconds of clip time played when the shot is `shot_t` in.
     pub fn played(&self, shot_t: f32) -> f32 {
-        (shot_t - self.start).max(0.0) * self.speed.max(0.05)
+        ((shot_t - self.start).max(0.0) + self.trim) * self.speed.max(0.05)
     }
 
     /// `lengths` gives each clip's duration at normal speed.
@@ -322,7 +322,7 @@ mod tests {
     #[test]
     fn an_intro_hands_over_to_its_loop() {
         let c = |n: &str| ClipRef { pack: "p".into(), name: n.into() };
-        let act = Act { id: 1, start: 1.0, secs: 9.0, label: String::new(), clips: vec![c("in"), c("body")], speed: 2.0, looping: true };
+        let act = Act { id: 1, start: 1.0, secs: 9.0, label: String::new(), clips: vec![c("in"), c("body")], speed: 2.0, looping: true, trim: 0.0 };
         let len = |c: &ClipRef| if c.name == "in" { 2.0 } else { 4.0 };
         assert_eq!(act.clip_at(1.5, len).unwrap().clip.name, "in");
         let b = act.clip_at(2.5, len).unwrap();

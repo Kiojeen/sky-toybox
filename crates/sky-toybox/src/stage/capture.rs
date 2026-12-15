@@ -31,7 +31,7 @@ impl Stage {
     /// picture is left alone.
     pub fn picture(&mut self, gpu: &RenderState, lib: &mut Library, project: &Project, scene: &Scene, show: &Show, p: Picture) -> anyhow::Result<Vec<u8>> {
         let was = self.set.scene;
-        let out = self.picture_of(gpu, lib, project, scene, show, p);
+        let out = self.picture_of(gpu, lib, project, &[(scene, show)], p);
         // Pictures of other scenes leave the open one on the stage, as panels read it.
         if scene.id == super::portrait::SCENE {
             let boxes = self.render.map_layer_world_bounds();
@@ -43,12 +43,14 @@ impl Stage {
         out
     }
 
-    fn picture_of(&mut self, gpu: &RenderState, lib: &mut Library, project: &Project, scene: &Scene, show: &Show, p: Picture) -> anyhow::Result<Vec<u8>> {
+    /// Draws `layers` one over the other, as their finish says, and leaves the last one's scene
+    /// on the stage.
+    pub(super) fn picture_of(&mut self, gpu: &RenderState, lib: &mut Library, project: &Project, layers: &[(&Scene, &Show)], p: Picture) -> anyhow::Result<Vec<u8>> {
         let [w, h] = p.size;
         let limit = render_limit(w, h, p.oversample, gpu.device.limits().max_texture_dimension_2d);
         let plan = plan_tiles(w, h, p.oversample, limit);
         let (aspect, lo, hi) = p.window.unwrap_or((w as f32 / h.max(1) as f32, [-1.0; 2], [1.0; 2]));
-        let see_through = show.transparent || show.background == BackgroundMode::Transparent;
+        let see_through = layers.iter().any(|(_, s)| s.transparent || s.background == BackgroundMode::Transparent);
         let whole = plan.origins.len() == 1 && p.window.is_none();
         let ctx = egui::Context::default();
         let mut jobs = Jobs::default();
@@ -63,14 +65,7 @@ impl Stage {
                     background: see_through.then_some(BackgroundMode::Transparent),
                 },
             )?;
-            let mut show = show.clone();
-            if see_through {
-                show.background = BackgroundMode::Transparent;
-                show.transparent = true;
-            }
             if !whole {
-                let (min, max) = tile_ndc(lo, hi, w, h, *origin, plan.tile);
-                show.camera.crop = Some(CameraCrop { aspect, min, max });
                 self.render.screen_window = [
                     origin[0] as f32 / w as f32,
                     origin[1] as f32 / h as f32,
@@ -78,7 +73,18 @@ impl Stage {
                     plan.tile[1] as f32 / h as f32,
                 ];
             }
-            self.draw(gpu, lib, project, scene, &show, &ctx, &mut jobs);
+            for (scene, show) in layers {
+                let mut show = (*show).clone();
+                if see_through {
+                    show.background = BackgroundMode::Transparent;
+                    show.transparent = true;
+                }
+                if !whole {
+                    let (min, max) = tile_ndc(lo, hi, w, h, *origin, plan.tile);
+                    show.camera.crop = Some(CameraCrop { aspect, min, max });
+                }
+                self.draw(gpu, lib, project, scene, &show, &ctx, &mut jobs);
+            }
             self.render.screen_window = [0.0, 0.0, 1.0, 1.0];
             let tile = self.render.finish_capture(gpu)?;
             if whole {

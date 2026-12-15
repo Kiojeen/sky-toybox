@@ -457,6 +457,14 @@ impl AvatarRenderState {
         }
     }
 
+    /// Forgets the sparks and smoke in the air, so what is drawn next does not depend on what
+    /// was drawn before.
+    pub fn clear_particles(&mut self) {
+        for a in &mut self.avatars {
+            a.particle_sim = ParticleSim::new();
+        }
+    }
+
     /// Trades the scene on the stage (kids, props, level) for another. Films that cut between
     /// scenes keep one of these for each, so a cut uploads nothing.
     pub fn swap_scene(&mut self, other: &mut SceneGpu) {

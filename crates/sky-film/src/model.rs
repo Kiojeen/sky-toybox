@@ -38,7 +38,7 @@ impl Aspect {
 
     pub fn hint(self) -> &'static str {
         match self {
-            Self::Wide => "Widescreen, for most players",
+            Self::Wide => "Widescreen",
             Self::Scope => "Cinema scope",
             Self::Square => "Square, for feeds",
             Self::Portrait => "Upright, for phones",
@@ -288,6 +288,9 @@ pub struct Act {
     pub speed: f32,
     #[serde(default = "yes")]
     pub looping: bool,
+    /// Seconds of the emote already over when the act starts, left by a cut.
+    #[serde(default)]
+    pub trim: f32,
 }
 
 fn one() -> f32 {

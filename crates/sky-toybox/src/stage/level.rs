@@ -114,6 +114,11 @@ impl Set {
         &self.composed
     }
 
+    /// A level stands but its pieces have not been given to the renderer.
+    pub(super) fn needs_composing(&self) -> bool {
+        self.from.is_none()
+    }
+
     /// Hands the list to the renderer again at the next frame.
     pub(super) fn stale(&mut self) {
         self.from = None;
@@ -207,9 +212,9 @@ impl Stage {
     /// Once a new level stands, puts the kids on its ground. Returns true when it changed the
     /// project, which belongs to the step that asked for the level.
     pub fn settle_level(&mut self, project: &mut Project) -> bool {
-        let open = project.open_index();
-        let scene = &mut project.scenes[open];
-        if self.set.scene != scene.id || self.set.from.is_none() {
+        let open = project.open;
+        let Some(scene) = project.scenes.iter_mut().find(|s| s.id == self.set.scene) else { return false };
+        if self.set.from.is_none() {
             return false;
         }
         let Some(Level { state: State::Ready { origin, spawn, settled, .. }, .. }) = &mut self.set.level else { return false };
@@ -240,10 +245,12 @@ impl Stage {
         for p in &mut scene.props {
             p.offset = (Vec3::from(p.offset) + by).to_array();
         }
-        self.selection = Selection::Kid;
-        self.camera.target = Vec3::new(x, y + 7.8, z);
-        self.camera.distance = 40.0;
-        self.camera.pitch = self.camera.pitch.max(0.12);
+        if open == scene.id {
+            self.selection = Selection::Kid;
+            self.camera.target = Vec3::new(x, y + 7.8, z);
+            self.camera.distance = 40.0;
+            self.camera.pitch = self.camera.pitch.max(0.12);
+        }
         if spot.is_none() {
             self.notes.push(Ok("No ground was found near the start, so the kid stands at the level's centre".into()));
         }

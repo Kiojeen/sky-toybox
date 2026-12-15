@@ -365,7 +365,7 @@ fn wrap(a: f32) -> f32 {
 }
 
 /// A circle around `axis`; each point says whether it is on the near side.
-pub(super) fn ring(lens: &Lens, at: Vec3, axis: Vec3, r: f32) -> Vec<(Pos2, bool)> {
+pub(crate) fn ring(lens: &Lens, at: Vec3, axis: Vec3, r: f32) -> Vec<(Pos2, bool)> {
     let u = axis.any_orthonormal_vector();
     let v = axis.cross(u);
     let to_eye = (lens.eye - at).normalize_or_zero();
@@ -378,7 +378,7 @@ pub(super) fn ring(lens: &Lens, at: Vec3, axis: Vec3, r: f32) -> Vec<(Pos2, bool
         .collect()
 }
 
-pub(super) fn draw_ring(painter: &Painter, pts: &[(Pos2, bool)], color: Color32) {
+pub(crate) fn draw_ring(painter: &Painter, pts: &[(Pos2, bool)], color: Color32) {
     for w in pts.windows(2) {
         let near = w[0].1 || w[1].1;
         painter.line_segment([w[0].0, w[1].0], Stroke::new(if near { 2.0 } else { 1.0 }, if near { color } else { color.gamma_multiply(0.3) }));

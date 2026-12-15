@@ -177,7 +177,7 @@ impl Stage {
     }
 
     /// Drag turns, right or middle drag slides, the wheel zooms.
-    fn steer(&mut self, ui: &egui::Ui, r: &Response) -> bool {
+    pub(crate) fn steer(&mut self, ui: &egui::Ui, r: &Response) -> bool {
         let mut moved = false;
         let delta = ui.input(|i| i.pointer.delta());
         if delta != egui::Vec2::ZERO {

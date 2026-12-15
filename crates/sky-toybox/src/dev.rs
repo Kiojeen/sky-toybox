@@ -16,6 +16,7 @@ pub struct Window {
     pub size: Vec2,
     events: Vec<Event>,
     time: f64,
+    freed: Vec<egui::TextureId>,
     /// The device and its font texture are shared, so one window draws at a time.
     _alone: std::sync::MutexGuard<'static, ()>,
 }
@@ -30,7 +31,7 @@ impl Window {
         let ctx = egui::Context::default();
         let prefs = Prefs { sky_path: Some(root), ..Prefs::default() };
         let app = App::with(&ctx, gpu.clone(), prefs);
-        Some(Self { app, ctx, gpu, size: size.into(), events: Vec::new(), time: 0.0, _alone: alone })
+        Some(Self { app, ctx, gpu, size: size.into(), events: Vec::new(), time: 0.0, freed: Vec::new(), _alone: alone })
     }
 
     /// Draws a frame and returns what to put on screen.
@@ -53,7 +54,12 @@ impl Window {
                 r.update_texture(&self.gpu.device, &self.gpu.queue, *id, delta);
             }
         }
-        out.textures_delta.set.clear();
+        // This frame may still be drawn from them, so they go with the next one.
+        for id in self.freed.drain(..) {
+            r.free_texture(&id);
+        }
+        self.freed.extend(out.textures_delta.free.iter().copied());
+        out.textures_delta.clear();
         out
     }
 
@@ -102,6 +108,21 @@ impl Window {
             self.frame();
         }
         self.frames(2);
+    }
+
+    /// Presses at `from`, moves to `to` over a few frames and lets go.
+    pub fn drag(&mut self, from: impl Into<Pos2>, to: impl Into<Pos2>) {
+        let (from, to) = (from.into(), to.into());
+        self.point(from);
+        let button = |pos, pressed| Event::PointerButton { pos, button: PointerButton::Primary, pressed, modifiers: Modifiers::NONE };
+        self.events.push(button(from, true));
+        self.frame();
+        for i in 1..=8 {
+            self.events.push(Event::PointerMoved(from + (to - from) * (i as f32 / 8.0)));
+            self.frame();
+        }
+        self.events.push(button(to, false));
+        self.frames(3);
     }
 
     /// Clicks the widget that says `label`, as a screen reader would name it.

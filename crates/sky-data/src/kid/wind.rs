@@ -843,6 +843,11 @@ pub fn reset_springs() {
     SPRINGS.with(|s| s.borrow_mut().clear());
 }
 
+/// Forget one kid's springs, so that its cape starts at rest.
+pub fn rest_springs(kid: u64) {
+    SPRINGS.with(|s| s.borrow_mut().retain(|k, _| k.0 != kid));
+}
+
 /// The renderer's entry point: the frame's wind when one is set, else a still wind from the bare
 /// `strength`/`speed` scalars.
 pub fn apply_ambient(bones: &[Bone], posed_world: &mut [Mat4], time_sec: f32, strength: f32, speed: f32) -> Vec<Mat4> {
@@ -949,7 +954,7 @@ impl WindRuntime {
         let on = if s.enabled { 1.0 } else { 0.0 };
         // A linear ramp, eased by a smoothstep where it is used, so both ends are gentle.
         let ramp = dt / EASE_SEC;
-        self.blend = if on > self.blend { (self.blend + ramp).min(1.0) } else { (self.blend - ramp).max(0.0) };
+        self.blend = if on > self.blend { (self.blend + ramp).min(on) } else { (self.blend - ramp).max(on) };
         self.strength += (s.strength.clamp(0.0, 3.0) - self.strength) * k;
         self.gustiness += (s.gustiness.clamp(0.0, 1.0) - self.gustiness) * k;
         self.direction += wrap_pi(s.direction_deg.to_radians() - self.direction) * k;

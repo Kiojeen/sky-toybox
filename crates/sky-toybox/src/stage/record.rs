@@ -2,7 +2,7 @@
 
 use crate::core::jobs::{Job, Jobs, take};
 use anyhow::Result;
-use sky_film::encode::{Backend, Canceller, Encoder, Finished, VideoSettings};
+use sky_film::encode::{Backend, Canceller, Encoder, Finished, VideoFormat, VideoSettings};
 use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
 
@@ -11,6 +11,57 @@ const BUDGET: Duration = Duration::from_millis(45);
 
 /// The sound of a film: 48 kHz stereo, made on the worker that opens the file.
 pub type Sound = Box<dyn FnOnce() -> Result<Vec<f32>> + Send>;
+
+/// The formats this computer can write, found once on a worker.
+#[derive(Default)]
+pub struct Formats {
+    found: Option<(Vec<VideoFormat>, String, bool)>,
+    finding: Option<Job<Backend>>,
+}
+
+impl Formats {
+    pub fn look(&mut self, ctx: &egui::Context, jobs: &mut Jobs) {
+        if self.found.is_some() {
+            return;
+        }
+        match take(&mut self.finding) {
+            Some(b) => {
+                let b = b.unwrap_or(Backend::BuiltIn);
+                self.found = Some((b.formats(), b.description(), matches!(b, Backend::BuiltIn)));
+            }
+            None if self.finding.is_none() => self.finding = Some(Job::start(jobs, ctx, "Looking for video encoders", |_| Ok(Backend::detect()))),
+            None => {}
+        }
+    }
+
+    /// Empty until they are known.
+    pub fn all(&self) -> &[VideoFormat] {
+        self.found.as_ref().map_or(&[], |f| &f.0)
+    }
+
+    pub fn made_by(&self) -> &str {
+        self.found.as_ref().map_or("", |f| &f.1)
+    }
+
+    /// Only the encoder that comes with the app was found.
+    pub fn only_built_in(&self) -> bool {
+        self.found.as_ref().is_some_and(|f| f.2)
+    }
+
+    /// A row to choose one with. A choice this computer cannot write falls back to MP4.
+    pub fn row(&self, ui: &mut egui::Ui, format: &mut VideoFormat) {
+        if !self.all().is_empty() && !self.all().contains(format) {
+            *format = VideoFormat::Mp4H264;
+        }
+        sky_ui::widgets::property_with(ui, "Format", |ui| {
+            egui::ComboBox::from_id_salt("video-format").width(ui.available_width()).selected_text(format.label()).show_ui(ui, |ui| {
+                for &f in self.all() {
+                    ui.selectable_value(format, f, f.label());
+                }
+            });
+        });
+    }
+}
 
 pub struct Recording {
     pub path: PathBuf,
@@ -48,8 +99,9 @@ impl Recording {
         }
     }
 
-    /// Draws and hands over as many frames as fit. Returns the result once, at the end.
-    pub fn step(&mut self, ctx: &egui::Context, jobs: &mut Jobs, mut draw: impl FnMut(u64) -> Result<Vec<u8>>) -> Option<Result<Finished>> {
+    /// Draws and hands over as many frames as fit; `draw` gives `None` while something it needs
+    /// still loads. Returns the result once, at the end.
+    pub fn step(&mut self, ctx: &egui::Context, jobs: &mut Jobs, mut draw: impl FnMut(u64) -> Result<Option<Vec<u8>>>) -> Option<Result<Finished>> {
         if let Some(done) = take(&mut self.closing) {
             return Some(done);
         }
@@ -66,11 +118,14 @@ impl Recording {
         let e = self.encoder.as_mut()?;
         let begun = Instant::now();
         while self.frame < self.total && e.has_room() && begun.elapsed() < BUDGET {
-            if let Err(err) = draw(self.frame).and_then(|px| e.push_frame(&px)) {
-                self.cancel();
-                return Some(Err(err));
+            match draw(self.frame).and_then(|px| px.map(|px| e.push_frame(&px)).transpose()) {
+                Ok(Some(())) => self.frame += 1,
+                Ok(None) => break,
+                Err(err) => {
+                    self.cancel();
+                    return Some(Err(err));
+                }
             }
-            self.frame += 1;
         }
         if self.frame >= self.total && let Some(e) = self.encoder.take() {
             self.closing = Some(Job::start(jobs, ctx, "Finishing the video", move |_| e.finish()));

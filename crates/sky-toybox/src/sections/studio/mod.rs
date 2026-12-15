@@ -8,7 +8,7 @@ pub mod closet;
 pub mod emotes;
 mod export;
 mod levels;
-mod light;
+pub mod light;
 mod looks;
 mod outfit;
 mod place;

@@ -6,11 +6,11 @@ use crate::core::pixels::{copy_image_to_clipboard, frame_rect, rect_to_ndc, uniq
 use crate::core::{Cx, Project};
 use crate::stage::capture::Picture;
 use crate::stage::clips;
-use crate::stage::record::Recording;
+use crate::stage::record::{Formats, Recording};
 use crate::stage::{KidShow, Show, Stage};
 use egui::{Color32, Rect, Stroke, vec2};
 use serde::{Deserialize, Serialize};
-use sky_film::encode::{Backend, Fps, Quality, VideoFormat, VideoSettings};
+use sky_film::encode::{Fps, Quality, VideoFormat, VideoSettings};
 use sky_ui::icon::{Icon, icon_button, icon_text_button, primary_button};
 use sky_ui::theme::{Type, space};
 use sky_ui::widgets::{ValueFormat, hint, progress_bar, property_with, scroll_body, section_label, segmented, slider_row, toggle_row};
@@ -116,8 +116,7 @@ pub struct Capture {
     saving: Option<Job<PathBuf>>,
     clipboard: Option<arboard::Clipboard>,
     running: Option<Running>,
-    formats: Option<(Vec<VideoFormat>, String)>,
-    finding: Option<Job<Backend>>,
+    formats: Formats,
 }
 
 /// An even size of aspect `a` whose longer (or shorter) side is `side`.
@@ -139,7 +138,7 @@ impl Capture {
             }
             return;
         }
-        self.look_for_formats(cx);
+        self.formats.look(cx.ctx, cx.jobs);
         scroll_body(ui, "capture", |ui| {
             let s = &mut cx.prefs.capture;
             property_with(ui, "Shape", |ui| {
@@ -186,21 +185,11 @@ impl Capture {
                 slider_row(ui, "Seconds", &mut s.secs, 0.5..=30.0, 4.0, ValueFormat::unit(1, " s"));
             }
             toggle_row(ui, "Circle the camera once around", &mut s.circle);
-            let (formats, by) = self.formats.as_ref().map_or((&[][..], ""), |(f, b)| (f.as_slice(), b.as_str()));
-            if !formats.is_empty() && !formats.contains(&s.format) {
-                s.format = VideoFormat::Mp4H264;
-            }
-            property_with(ui, "Format", |ui| {
-                egui::ComboBox::from_id_salt("video-format").width(ui.available_width()).selected_text(s.format.label()).show_ui(ui, |ui| {
-                    for &f in formats {
-                        ui.selectable_value(&mut s.format, f, f.label());
-                    }
-                });
-            });
+            self.formats.row(ui, &mut s.format);
             property_with(ui, "Size", |ui| {
                 segmented(ui, &mut s.short, &[(480, "480"), (720, "720"), (1080, "1080"), (1440, "1440"), (2160, "4K")]);
             });
-            property_with(ui, "Frames a second", |ui| {
+            property_with(ui, "Frame rate", |ui| {
                 segmented(ui, &mut s.fps, &[(15, "15"), (24, "24"), (30, "30"), (50, "50"), (60, "60")]);
             });
             if s.format == VideoFormat::Gif && s.fps > 50 {
@@ -218,6 +207,7 @@ impl Capture {
             if icon_text_button(ui, Icon::Video, "Record").clicked() {
                 self.want = Some(Want::Record);
             }
+            let by = self.formats.made_by();
             if !by.is_empty() {
                 hint(ui, format!("Made with: {by}. Without sound; Film adds music and cuts."));
             }
@@ -225,18 +215,6 @@ impl Capture {
             let folder = cx.prefs.exports();
             hint(ui, format!("Saved to {}", folder.display()));
         });
-    }
-
-    fn look_for_formats(&mut self, cx: &mut Cx) {
-        if self.formats.is_some() {
-            return;
-        }
-        match take(&mut self.finding) {
-            Some(Ok(b)) => self.formats = Some((b.formats(), b.description())),
-            Some(Err(_)) => self.formats = Some((Backend::BuiltIn.formats(), Backend::BuiltIn.description())),
-            None if self.finding.is_none() => self.finding = Some(Job::start(cx.jobs, cx.ctx, "Looking for video encoders", |_| Ok(Backend::detect()))),
-            None => {}
-        }
     }
 
     /// Takes a picture as soon as the next frame is drawn.
@@ -386,7 +364,7 @@ impl Capture {
             }
             now.time = show.time + at * *secs;
             now.kids = scene.kids.iter().map(|k| moment(stage, lib, k, scene, at * *secs, if n == 0 { 0.0 } else { *secs / total as f32 })).collect();
-            stage.picture(gpu, lib, project, scene, &now, *picture)
+            stage.picture(gpu, lib, project, scene, &now, *picture).map(Some)
         });
         let Some(done) = done else { return };
         let scene = cx.session.project.scene();

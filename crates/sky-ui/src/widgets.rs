@@ -176,7 +176,7 @@ pub fn slider_row(
         let slider_w = (ui.available_width() - value_w - space::S).max(32.0);
         ui.spacing_mut().slider_width = slider_w;
         ui.add(egui::Slider::new(value, range.clone()).show_value(false).clamping(egui::SliderClamping::Never));
-        ui.add_sized([value_w, 20.0], format.drag(value, range));
+        ui.add_sized([value_w, height::CONTROL], format.drag(value, range));
     });
     *value != before
 }
@@ -299,6 +299,12 @@ pub fn list_row(ui: &mut egui::Ui, selected: bool, add: impl FnOnce(&mut egui::U
         .response;
     ui.add_space(2.0);
     r
+}
+
+/// The frame of a dialog over the whole window.
+pub fn dialog_frame() -> egui::Frame {
+    let p = palette();
+    egui::Frame::new().fill(p.region).stroke(egui::Stroke::new(1.0, p.outline)).corner_radius(6.0).inner_margin(space::L)
 }
 
 /// Frame for toolbars and cards that float over the viewport.

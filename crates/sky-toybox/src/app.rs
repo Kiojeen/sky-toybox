@@ -93,6 +93,8 @@ impl App {
         self.lib.poll();
         self.dialogs(&ctx);
         self.closing(&ctx);
+        let shown = self.section == Section::Textures;
+        self.with_cx(&ctx, dt, |cx, stage, sections, _| sections.textures.background(cx, stage, shown));
 
         let walking = self.stage.walk.is_some();
         shell::keys(&ctx, &mut self.actions, walking);
@@ -304,11 +306,24 @@ impl App {
         if !ctx.input(|i| i.viewport().close_requested()) || self.quitting {
             return;
         }
+        if self.held(ctx) {
+            ctx.send_viewport_cmd(egui::ViewportCommand::CancelClose);
+            return;
+        }
         self.session.record();
         if self.session.is_dirty() {
             ctx.send_viewport_cmd(egui::ViewportCommand::CancelClose);
             self.shell.unsaved = Some(Then::Quit);
         }
+    }
+
+    /// Whether the atlas editor has unsaved changes. Shows it, with its question about them.
+    fn held(&mut self, ctx: &egui::Context) -> bool {
+        let held = self.sections.textures.keeps_open();
+        if held {
+            self.go(ctx, Section::Textures);
+        }
+        held
     }
 
     /// Call once as the window goes away.
@@ -339,6 +354,11 @@ impl App {
 
     pub fn act(&mut self, ctx: &egui::Context, a: Action) {
         ctx.request_repaint();
+        if matches!(a, Action::Undo | Action::Redo) && self.sections.get(self.section).history().is_some() {
+            let (section, redo) = (self.section, matches!(a, Action::Redo));
+            self.with_cx(ctx, 0.0, |cx, _, sections, _| sections.get(section).step_history(redo, cx));
+            return;
+        }
         let project = &mut self.session.project;
         match a {
             Action::Go(s) => self.go(ctx, s),
@@ -361,7 +381,11 @@ impl App {
             Action::About => self.shell.show = Some(shell::Window::About),
             Action::Palette => self.shell.search.open(),
             Action::HideUi => self.shell.hidden = !self.shell.hidden,
-            Action::Quit => self.leave_project(ctx, Then::Quit),
+            Action::Quit => {
+                if !self.held(ctx) {
+                    self.leave_project(ctx, Then::Quit);
+                }
+            }
             Action::UseGameFolder(p) => self.use_game(ctx, p),
             Action::ChooseGameFolder => {
                 let start = self.lib.root.clone().or(self.prefs.sky_path.clone()).unwrap_or_default();

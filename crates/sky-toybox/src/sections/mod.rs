@@ -1,8 +1,11 @@
 //! One module per section. Each draws its own part of the window and shares the stage, the
 //! project and the library through [`Cx`].
 
+pub mod audio;
+pub mod film;
 pub mod home;
 pub mod studio;
+pub mod textures;
 
 use crate::core::{Action, Cx, Prefs, Section};
 use crate::stage::Stage;
@@ -26,6 +29,15 @@ pub trait Pane {
     /// Takes an action addressed to this section. The app has already switched to it.
     fn act(&mut self, _action: Action, _cx: &mut Cx, _stage: &mut Stage) {}
 
+    /// What undo and redo would do, while the section edits a document of its own. `None`
+    /// leaves both to the project.
+    fn history(&self) -> Option<[Option<String>; 2]> {
+        None
+    }
+
+    /// Undo or redo in the section's own document.
+    fn step_history(&mut self, _redo: bool, _cx: &mut Cx) {}
+
     /// Another section is about to be shown.
     fn leave(&mut self, _cx: &mut Cx, _stage: &mut Stage) {}
 
@@ -34,13 +46,16 @@ pub trait Pane {
 }
 
 pub struct Sections {
+    pub audio: audio::Sounds,
     pub home: home::Home,
     pub studio: studio::Studio,
+    pub film: film::Film,
+    pub textures: textures::Textures,
 }
 
 impl Sections {
     pub fn new(prefs: &Prefs) -> Self {
-        Self { home: home::Home::default(), studio: studio::Studio::new(prefs) }
+        Self { audio: audio::Sounds::new(prefs), home: home::Home::default(), studio: studio::Studio::new(prefs), film: film::Film::new(prefs), textures: textures::Textures::new(prefs) }
     }
 
     pub fn get(&mut self, section: Section) -> &mut dyn Pane {
@@ -49,6 +64,9 @@ impl Sections {
                 self.studio.now = section;
                 &mut self.studio
             }
+            Section::Film => &mut self.film,
+            Section::Textures => &mut self.textures,
+            Section::Audio => &mut self.audio,
             _ => &mut self.home,
         }
     }

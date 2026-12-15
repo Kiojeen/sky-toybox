@@ -33,4 +33,9 @@ pub use session::Session;
 use sky_data::paths::AppDirs;
 
 pub const APP_NAME: &str = "Sky Toybox";
+#[cfg(not(test))]
 pub const DIRS: AppDirs = AppDirs::new("sky-toybox", APP_NAME);
+/// Tests keep their preferences and projects away from the user's: a full path replaces the
+/// base folder it is joined to.
+#[cfg(test)]
+pub const DIRS: AppDirs = AppDirs::new(concat!(env!("CARGO_MANIFEST_DIR"), "/../../target/test-home"), APP_NAME);

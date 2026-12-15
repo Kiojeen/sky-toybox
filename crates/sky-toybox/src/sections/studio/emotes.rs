@@ -60,7 +60,7 @@ pub fn play_of(label: &str, clips: Vec<ClipRef>, was: &Play) -> Play {
     Play { label: label.into(), clips, looping: was.looping, speed: was.speed, paused: None }
 }
 
-fn clips_of(i: &AnimBrowserItem) -> Vec<ClipRef> {
+pub fn clips_of(i: &AnimBrowserItem) -> Vec<ClipRef> {
     match i {
         AnimBrowserItem::Single(e) => vec![clips::of_entry(e)],
         AnimBrowserItem::Sequence(s) => clips::of_sequence(s),

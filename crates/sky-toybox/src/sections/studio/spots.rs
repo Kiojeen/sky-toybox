@@ -9,13 +9,11 @@ use sky_data::world::camera_spots::{CameraSpot, SpotKind};
 use sky_render::camera::CameraPreset;
 use sky_ui::icon::{Icon, icon_text_button};
 use sky_ui::widgets::{fold, hint, scroll_body, text_row, toggle_row};
-use std::sync::Arc;
 
 #[derive(Default)]
 pub struct Spots {
     renaming: Option<(usize, String)>,
-    /// The open level and its spots, as indices into `World::camera_spots`.
-    of: Option<(String, Vec<usize>)>,
+    game: GameCameras,
 }
 
 /// Puts the camera where the game has it.
@@ -51,7 +49,10 @@ impl Spots {
                     }
                 });
             });
-            self.from_the_game(ui, cx, stage);
+            let scene = cx.session.project.scene();
+            if let Some(s) = self.game.show(ui, cx, stage.set().is_ready(), scene) {
+                use_spot(stage, scene, &s);
+            }
         });
     }
 
@@ -97,10 +98,19 @@ impl Spots {
             self.renaming = None;
         }
     }
+}
 
-    fn from_the_game(&mut self, ui: &mut egui::Ui, cx: &mut Cx, stage: &mut Stage) {
-        let scene = cx.session.project.scene();
-        let (Some(level), Some(world)) = (&scene.level, &cx.lib.world) else { return };
+/// The cameras the game's artists placed in a level, to look through.
+#[derive(Default)]
+pub struct GameCameras {
+    /// The level listed and its spots, as indices into `World::camera_spots`.
+    of: Option<(String, Vec<usize>)>,
+}
+
+impl GameCameras {
+    /// Lists those of `scene`'s level. Returns the one that was clicked.
+    pub fn show(&mut self, ui: &mut egui::Ui, cx: &Cx, stage_ready: bool, scene: &Scene) -> Option<CameraSpot> {
+        let (Some(level), Some(world)) = (&scene.level, &cx.lib.world) else { return None };
         if self.of.as_ref().is_none_or(|(id, _)| *id != level.id) {
             let mut list: Vec<usize> = (0..world.camera_spots.len()).filter(|&i| world.camera_spots[i].level == level.id).collect();
             list.sort_by(|&a, &b| {
@@ -109,12 +119,12 @@ impl Spots {
             });
             self.of = Some((level.id.clone(), list));
         }
-        let Some((_, list)) = &self.of else { return };
+        let (_, list) = self.of.as_ref()?;
         if list.is_empty() {
-            return;
+            return None;
         }
-        let world = Arc::clone(world);
-        let ready = stage.set().is_ready() && level.origin.is_some();
+        let ready = stage_ready && level.origin.is_some();
+        let mut out = None;
         fold(ui, "The game's own cameras", true, |ui| {
             for kind in SpotKind::ALL {
                 let of_kind: Vec<&CameraSpot> = list.iter().map(|&i| &world.camera_spots[i]).filter(|s| s.kind == kind).collect();
@@ -128,13 +138,14 @@ impl Spots {
                             let name = if kind == SpotKind::CutScene { format!("Camera {}", n + 1) } else { s.label.clone() };
                             let mm = s.lens.map_or(String::new(), |l| format!("{:.0} mm", l.millimetres()));
                             if text_row(ui, false, Some(Icon::Camera), &name, &mm).clicked() {
-                                use_spot(stage, scene, s);
+                                out = Some((*s).clone());
                             }
                         }
                     });
                 });
             }
         });
+        out
     }
 }
 

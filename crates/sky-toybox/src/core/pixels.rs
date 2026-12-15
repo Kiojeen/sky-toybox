@@ -288,6 +288,12 @@ impl Canvas {
         Self { w, h, px }
     }
 
+    /// Draws over a picture that is already there.
+    pub fn over(w: u32, h: u32, px: Vec<u8>) -> Self {
+        debug_assert_eq!(px.len(), (w * h * 4) as usize);
+        Self { w, h, px }
+    }
+
     /// Source-over blend of one straight-alpha colour at coverage `cov` (0..1).
     fn blend(&mut self, x: i64, y: i64, c: [u8; 4], cov: f32) {
         if x < 0 || y < 0 || x >= self.w as i64 || y >= self.h as i64 {
@@ -341,6 +347,35 @@ impl Canvas {
         }
     }
 
+    /// Draws laid out text in one colour. `galley` is in points of `ctx`, `pos` in pixels.
+    pub fn draw_galley(&mut self, ctx: &egui::Context, pos: egui::Pos2, galley: &egui::Galley, color: egui::Color32) {
+        let atlas = ctx.fonts_mut(|f| f.image());
+        self.glyphs(pos, galley, &atlas, ctx.pixels_per_point().max(0.1), color);
+    }
+
+    fn glyphs(&mut self, pos: egui::Pos2, galley: &egui::Galley, atlas: &egui::ColorImage, ppp: f32, color: egui::Color32) {
+        let c = color.to_srgba_unmultiplied();
+        let [aw, _] = atlas.size;
+        for placed in &galley.rows {
+            for glyph in &placed.row.glyphs {
+                let uv = glyph.uv_rect;
+                if uv.is_nothing() {
+                    continue;
+                }
+                let left_top = (placed.pos + glyph.pos.to_vec2() + uv.offset) * ppp;
+                let (gx, gy) = ((pos.x + left_top.x).round() as i64, (pos.y + left_top.y).round() as i64);
+                for ty in uv.min[1]..uv.max[1] {
+                    for tx in uv.min[0]..uv.max[0] {
+                        let cov = f32::from(atlas.pixels[ty as usize * aw + tx as usize].a()) / 255.0;
+                        if cov > 0.0 {
+                            self.blend(gx + i64::from(tx - uv.min[0]), gy + i64::from(ty - uv.min[1]), c, cov);
+                        }
+                    }
+                }
+            }
+        }
+    }
+
     /// Draws one line of text with egui's own fonts (glyphs come from the font atlas).
     /// `size_px` is the cap-to-descender size in canvas pixels. Returns the drawn width.
     pub fn draw_text(
@@ -367,33 +402,7 @@ impl Canvas {
                 text = chars.into_iter().collect::<String>() + "…";
                 continue;
             }
-            let c = color.to_srgba_unmultiplied();
-            let [aw, _] = atlas.size;
-            for placed in &galley.rows {
-                for glyph in &placed.row.glyphs {
-                    let uv = glyph.uv_rect;
-                    if uv.is_nothing() {
-                        continue;
-                    }
-                    let left_top = (placed.pos + glyph.pos.to_vec2() + uv.offset) * ppp;
-                    let gx = pos.x + left_top.x.round();
-                    let gy = pos.y + left_top.y.round();
-                    for ty in uv.min[1]..uv.max[1] {
-                        for tx in uv.min[0]..uv.max[0] {
-                            let texel = atlas.pixels[ty as usize * aw + tx as usize];
-                            let cov = texel.a() as f32 / 255.0;
-                            if cov > 0.0 {
-                                self.blend(
-                                    (gx + (tx - uv.min[0]) as f32) as i64,
-                                    (gy + (ty - uv.min[1]) as f32) as i64,
-                                    c,
-                                    cov,
-                                );
-                            }
-                        }
-                    }
-                }
-            }
+            self.glyphs(pos, &galley, &atlas, ppp, color);
             return width;
         }
     }

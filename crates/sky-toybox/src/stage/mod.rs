@@ -8,7 +8,8 @@
 pub mod capture;
 pub mod clips;
 pub mod exchange;
-mod gizmo;
+pub mod film;
+pub(crate) mod gizmo;
 pub mod level;
 pub mod place;
 pub mod play;
@@ -77,6 +78,8 @@ pub struct Stage {
     parked: Vec<(Set, SceneGpu)>,
     clocks: HashMap<u64, Clock>,
     winds: HashMap<u64, WindRuntime>,
+    /// The shot each film wind belongs to, by its key in `winds`.
+    film_winds: HashMap<u64, u64>,
     worn: HashMap<u64, Worn>,
     /// What the renderer's outfits were last synced to.
     repaints: BTreeMap<String, PathBuf>,
@@ -163,6 +166,7 @@ impl Stage {
             parked: Vec::new(),
             clocks: HashMap::new(),
             winds: HashMap::new(),
+            film_winds: HashMap::new(),
             worn: HashMap::new(),
             repaints: BTreeMap::new(),
             imports: Default::default(),
@@ -177,6 +181,7 @@ impl Stage {
         self.cameras.clear();
         self.clocks.clear();
         self.winds.clear();
+        self.film_winds.clear();
         self.worn.clear();
         self.selection = Selection::Kid;
         self.walk = None;

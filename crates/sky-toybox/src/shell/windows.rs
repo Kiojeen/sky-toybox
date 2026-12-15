@@ -8,7 +8,7 @@ use egui::{Align, Button, Key, Layout, Modal, vec2};
 use sky_ui::UiThemeId;
 use sky_ui::icon::{Icon, icon_button};
 use sky_ui::theme::{Type, height, space};
-use sky_ui::widgets::{ValueFormat, hint, key_hint, property_with, section_label, segmented, slider_row, tab_strip};
+use sky_ui::widgets::{ValueFormat, dialog_frame, hint, key_hint, property_with, section_label, segmented, slider_row, tab_strip};
 use sky_ui::{apply_scaled, palette};
 
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
@@ -28,11 +28,6 @@ pub struct PrefsUi {
     folder: Option<Pick>,
 }
 
-fn frame() -> egui::Frame {
-    let p = palette();
-    egui::Frame::new().fill(p.region).stroke(egui::Stroke::new(1.0, p.outline)).corner_radius(6.0).inner_margin(space::L)
-}
-
 pub fn show(app: &mut App, ctx: &egui::Context) {
     if app.shell.unsaved.is_some() {
         unsaved(app, ctx);
@@ -47,7 +42,7 @@ pub fn show(app: &mut App, ctx: &egui::Context) {
     let screen = ctx.content_rect().size();
     let size = size.min(screen - vec2(80.0, 80.0));
     let mut close = false;
-    let m = Modal::new(egui::Id::unique(title)).frame(frame()).show(ctx, |ui| {
+    let m = Modal::new(egui::Id::unique(title)).frame(dialog_frame()).show(ctx, |ui| {
         ui.set_min_size(size);
         ui.set_max_size(size);
         ui.horizontal(|ui| {
@@ -69,7 +64,7 @@ pub fn show(app: &mut App, ctx: &egui::Context) {
 
 fn unsaved(app: &mut App, ctx: &egui::Context) {
     let (mut save, mut drop, mut stay) = (false, false, false);
-    let m = Modal::new(egui::Id::unique("unsaved")).frame(frame()).show(ctx, |ui| {
+    let m = Modal::new(egui::Id::unique("unsaved")).frame(dialog_frame()).show(ctx, |ui| {
         ui.set_width(380.0);
         ui.label(Type::Title.text(format!("Save \u{201c}{}\u{201d}?", app.session.title())));
         ui.add_space(space::XS);

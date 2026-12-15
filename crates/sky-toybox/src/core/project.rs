@@ -131,8 +131,11 @@ impl Project {
         }
         self.film.fps = self.film.fps.clamp(1, 120);
         self.film.shots.retain(|s| s.secs.is_finite() && s.secs > 0.0);
-        let film_top = self.film.shots.iter().map(|s| s.id).max().unwrap_or(0);
-        self.film.next_id = self.film.next_id.max(film_top + 1);
+        let f = &self.film;
+        let acts = f.shots.iter().flat_map(|s| &s.roles).flat_map(|r| &r.acts).map(|a| a.id);
+        let sounds = f.sounds.iter().flat_map(|t| &t.clips).map(|c| c.id);
+        let top = f.shots.iter().map(|s| s.id).chain(acts).chain(sounds).chain(f.titles.iter().map(|t| t.id)).max();
+        self.film.next_id = self.film.next_id.max(top.unwrap_or(0) + 1);
         self.version = FILE_VERSION;
     }
 }

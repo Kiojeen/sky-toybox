@@ -28,7 +28,8 @@ pub fn show(app: &mut App, ui: &mut egui::Ui) {
     ui.set_clip_rect(left);
     menus(&mut ui, app, &ctx);
     ui.add_space(space::XS);
-    let (undo, redo) = (app.session.can_undo(), app.session.can_redo());
+    let [undo, redo] = history(app);
+    let (undo, redo) = (undo.as_deref(), redo.as_deref());
     let tip = |verb: &str, what: Option<&str>, keys: &str| match what {
         Some(w) => format!("{verb} {w}  {keys}"),
         None => format!("Nothing to {}", verb.to_lowercase()),
@@ -44,6 +45,12 @@ pub fn show(app: &mut App, ui: &mut egui::Ui) {
     if section.uses_stage() {
         scenes(&mut ui, app);
     }
+}
+
+/// What undo and redo would do: in the section's own document if it has one, else the project.
+fn history(app: &mut App) -> [Option<String>; 2] {
+    let own = app.sections.get(app.section).history();
+    own.unwrap_or_else(|| [app.session.can_undo(), app.session.can_redo()].map(|w| w.map(str::to_owned)))
 }
 
 pub fn divider(ui: &mut egui::Ui) {
@@ -192,7 +199,8 @@ fn menus(ui: &mut egui::Ui, app: &mut App, ctx: &egui::Context) {
         go(ui, "Quit", "Ctrl+Q", Action::Quit);
     });
     ui.menu_button("Edit", |ui| {
-        let (undo, redo) = (app.session.can_undo(), app.session.can_redo());
+        let [undo, redo] = history(app);
+        let (undo, redo) = (undo.as_deref(), redo.as_deref());
         ui.add_enabled_ui(undo.is_some(), |ui| {
             if entry(ui, format!("Undo {}", undo.unwrap_or_default()), "Ctrl+Z") {
                 app.actions.push(Action::Undo);
