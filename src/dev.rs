@@ -61,6 +61,12 @@ impl Window {
         }
         self.freed.extend(out.textures_delta.free.iter().copied());
         out.textures_delta.clear();
+        // Two controls with one name steal each other's clicks; egui writes it over them.
+        for s in &out.shapes {
+            if let egui::Shape::Text(t) = &s.shape {
+                assert!(!t.galley.text().contains("use of widget ID"), "{} at {:?}", t.galley.text(), t.pos);
+            }
+        }
         out
     }
 

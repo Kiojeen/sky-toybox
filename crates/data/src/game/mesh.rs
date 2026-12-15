@@ -11,7 +11,7 @@
 //!
 //! File layout (little endian):
 //! * `0x00` u32 version (32), `0x04` name (64 bytes, NUL padded), `0x44` LOD count,
-//!   `0x48` u16 skinned flag, `0x4a` u16 marker count, then 112 bytes per marker
+//!   `0x48` u8 skinned flag, `0x49` u8 another flag, `0x4a` u16 marker count, then 112 bytes per marker
 //!   from `0x4e`: name (64), scale (vec3 + pad), rotation (quat xyzw), position (vec3).
 //! * After the markers: u32, u32 compressed size, u32 decompressed size, the LZ4 block.
 //! * After the block (skinned meshes): the skeleton tail, laid out like an `.animpack`:
@@ -265,7 +265,8 @@ pub fn parse(bytes: &[u8]) -> Result<Mesh> {
         bail!("unsupported mesh version {version}");
     }
     let name = file.cstr(4, 64)?;
-    let skinned = file.u16(0x48)? != 0;
+    // The byte after it is a flag of its own, set on many buildings, and says nothing of bones.
+    let skinned = file.u8(0x48)? != 0;
     let marker_count = file.u16(0x4a)? as usize;
     let header = HEADER_LEN + marker_count * MARKER_LEN;
     if header + 12 > bytes.len() {
@@ -636,5 +637,37 @@ mod tests {
         let p = [Vec3::ZERO, Vec3::Z, Vec3::X];
         let n = smooth_normals(&p, &[0, 1, 2]);
         assert!(n.iter().all(|n| n.abs_diff_eq(Vec3::Y, 1e-6)));
+    }
+
+    /// Buildings of the coliseum and the towns set the flag beside the one for bones.
+    #[test]
+    fn the_second_flag_does_not_mean_bones() {
+        let mut b = wrap_lod(&triangle_lod(false), false, &[]);
+        b[0x49] = 1;
+        let m = parse(&b).unwrap();
+        assert!(!m.skinned);
+        assert_eq!(m.indices, parse(&wrap_lod(&triangle_lod(false), false, &[])).unwrap().indices);
+    }
+
+    #[test]
+    fn every_mesh_of_the_install_has_whole_triangles() {
+        let Some(root) = crate::testing::game_root("every mesh") else { return };
+        let (mut stack, mut files) = (vec![root.join("data/assets")], Vec::new());
+        while let Some(dir) = stack.pop() {
+            for p in std::fs::read_dir(dir).unwrap().flatten().map(|e| e.path()) {
+                if p.is_dir() {
+                    stack.push(p);
+                } else if p.extension().is_some_and(|e| e == "mesh") {
+                    files.push(p);
+                }
+            }
+        }
+        for p in &files {
+            let m = load(p).unwrap();
+            let tris = m.indices.as_chunks::<3>().0;
+            let flat = tris.iter().filter(|t| t[0] == t[1] || t[1] == t[2] || t[0] == t[2]).count();
+            assert!(flat * 20 <= tris.len(), "{}: {flat} of {} triangles are lines", p.display(), tris.len());
+        }
+        eprintln!("{} meshes", files.len());
     }
 }

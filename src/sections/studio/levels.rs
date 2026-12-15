@@ -42,8 +42,9 @@ struct Tour {
     total: usize,
 }
 
+/// The number goes up when levels look different, so that old pictures are drawn again.
 fn picture_key(id: &str) -> PathBuf {
-    PathBuf::from(format!("level:{id}"))
+    PathBuf::from(format!("level:{id}:2"))
 }
 
 impl Levels {

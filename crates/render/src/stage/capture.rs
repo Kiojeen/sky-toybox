@@ -56,6 +56,31 @@ impl CapturedImage {
     }
 }
 
+#[cfg(test)]
+impl AvatarRenderState {
+    /// Write the last rendered frame (viewport or open capture) to a PNG, with the colours
+    /// the viewport shows. `transparent_bg` keeps alpha (and un-premultiplies the colour).
+    pub fn save_screenshot_png(
+        &self,
+        device: &wgpu::Device,
+        queue: &wgpu::Queue,
+        path: &std::path::Path,
+        transparent_bg: bool,
+    ) -> anyhow::Result<()> {
+        let [w, h] = self.targets.size;
+        if w == 0 || h == 0 {
+            anyhow::bail!("viewport has zero size");
+        }
+        let bytes = read_texture_bytes(device, queue, &self.targets.output, [w, h])?;
+        let image = CapturedImage {
+            width: w,
+            height: h,
+            rgba: resolve_capture_pixels(&bytes, w, [w, h], 1, transparent_bg),
+        };
+        image.save_png(path)
+    }
+}
+
 pub(super) struct CaptureSession {
     pub(super) viewport_targets: RenderTargets,
     pub(super) viewport_size: [u32; 2],
@@ -137,7 +162,12 @@ impl Readback {
 
     fn wait(&self, device: &wgpu::Device) -> anyhow::Result<Vec<u8>> {
         let _ = device.poll(wgpu::PollType::wait_indefinitely());
-        self.poll(device).unwrap_or_else(|| anyhow::bail!("the GPU did not hand the picture back"))
+        // Another thread polling the device may hold our message and be about to pass it on.
+        match self.mapped.recv_timeout(std::time::Duration::from_secs(10)) {
+            Ok(Ok(())) => self.bytes(),
+            Ok(Err(e)) => anyhow::bail!("buffer map failed: {e:?}"),
+            Err(_) => anyhow::bail!("the GPU did not hand the picture back"),
+        }
     }
 }
 

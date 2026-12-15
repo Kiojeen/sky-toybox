@@ -8,7 +8,7 @@ mod lessons;
 #[cfg(test)]
 mod tests;
 
-pub use lessons::{GUIDES, Guide, here, named, of};
+pub use lessons::{GUIDES, Guide, here, named};
 
 use crate::app::App;
 use crate::core::Action;

@@ -168,7 +168,7 @@ pub fn slider_row(
     property_row(ui, |ui| {
         let key_rect = egui::Rect::from_min_size(ui.cursor().min, egui::vec2(PROPERTY_KEY_WIDTH, height::CONTROL));
         property_key(ui, key);
-        let r = ui.interact(key_rect, ui.scope_id().with(("reset", key)), egui::Sense::click());
+        let r = ui.interact(key_rect, ui.next_auto_id().with("reset"), egui::Sense::click());
         if r.on_hover_text(format!("Double-click to reset to {}", format.show(default))).double_clicked() {
             *value = default;
         }
