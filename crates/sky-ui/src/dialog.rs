@@ -35,6 +35,15 @@ pub fn pick_open_file(start_dir: &Path, title: &str, filter: Option<(&str, &[&st
     d.pick_file()
 }
 
+/// [`pick_open_file`] for any number of files.
+pub fn pick_open_files(start_dir: &Path, title: &str, filter: Option<(&str, &[&str])>) -> Vec<PathBuf> {
+    let mut d = rfd::FileDialog::new().set_title(title).set_directory(dialog_start_dir(start_dir));
+    if let Some((name, exts)) = filter {
+        d = d.add_filter(name, exts);
+    }
+    d.pick_files().unwrap_or_default()
+}
+
 /// Save dialog starting at `start` (a full path: folder + suggested file name).
 pub fn pick_save_file(start: &Path, title: &str, filter: Option<(&str, &[&str])>) -> Option<PathBuf> {
     let mut d = rfd::FileDialog::new().set_title(title);

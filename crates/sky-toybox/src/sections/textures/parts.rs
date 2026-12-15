@@ -48,9 +48,23 @@ pub fn menu_item(ui: &mut egui::Ui, on: bool, text: &str) -> bool {
     hit
 }
 
-/// A caption on up to two lines, broken anywhere: texture names have no spaces.
+/// Where a name like `UiAccountHTML_Badge02` may go on to the next line, last place first.
+fn breaks(name: &str) -> Vec<usize> {
+    let c: Vec<(usize, char)> = name.char_indices().collect();
+    let between = |w: &[(usize, char)]| (w[1].1.is_uppercase() && !w[0].1.is_uppercase()) || w[0].1 == '_';
+    c.windows(2).rev().filter(|w| between(w)).map(|w| w[1].0).collect()
+}
+
+/// A caption on up to two lines. Texture names have no spaces, so they break between words.
 pub fn two_lines(paint: &egui::Painter, rect: Rect, text: &str, ink: Color32) {
-    let mut job = egui::text::LayoutJob::simple(text.to_owned(), Type::Caption.font(), ink, rect.width());
+    let width = |t: &str| paint.layout_no_wrap(t.to_owned(), Type::Caption.font(), ink).size().x;
+    let mut text = text.to_owned();
+    if width(&text) > rect.width()
+        && let Some(at) = breaks(&text).into_iter().find(|&at| width(&text[..at]) <= rect.width())
+    {
+        text.insert(at, '\n');
+    }
+    let mut job = egui::text::LayoutJob::simple(text, Type::Caption.font(), ink, rect.width());
     job.halign = egui::Align::Center;
     job.wrap.max_rows = 2;
     job.wrap.break_anywhere = true;
@@ -147,6 +161,12 @@ mod tests {
         assert_eq!(hex([0, 0, 0, 128]), "#00000080");
         assert_eq!(parse_hex("12345"), None);
         assert_eq!(parse_hex("\u{e9}\u{e9}\u{e9}"), None);
+    }
+
+    #[test]
+    fn names_break_between_words() {
+        assert_eq!(breaks("UiGlowHard_01"), [11, 6, 2]);
+        assert_eq!(breaks("plain").len(), 0);
     }
 
     #[test]

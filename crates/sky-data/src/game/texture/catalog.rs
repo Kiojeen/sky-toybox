@@ -20,13 +20,13 @@ use crate::game::progress::Progress;
 /// Browsing groups. Assigned from the name, the `ImageDefs.lua` section and usage.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord)]
 pub enum Category {
-    Interface,
-    UiAtlas,
     Characters,
     Environment,
     Terrain,
     Effects,
     Art,
+    UiAtlas,
+    Interface,
     Colors,
     NoiseMasks,
     Fonts,
@@ -35,14 +35,15 @@ pub enum Category {
 }
 
 impl Category {
+    /// In the order they are listed: what kids and levels are made of, then the game's menus.
     pub const ALL: [Category; 12] = [
-        Category::Interface,
-        Category::UiAtlas,
         Category::Characters,
         Category::Environment,
         Category::Terrain,
         Category::Effects,
         Category::Art,
+        Category::UiAtlas,
+        Category::Interface,
         Category::Colors,
         Category::NoiseMasks,
         Category::Fonts,

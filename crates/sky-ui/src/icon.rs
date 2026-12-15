@@ -340,7 +340,9 @@ fn text_face(ui: &mut egui::Ui, icon: Icon, text: &str, selected: bool, primary:
     if ui.is_rect_visible(rect) {
         let enabled = ui.is_enabled();
         let hot = r.hovered() && enabled;
-        let (fill, ink) = if primary {
+        let (fill, ink) = if primary && !enabled {
+            (p.widget, p.text)
+        } else if primary {
             (if hot { p.accent_hover() } else { p.accent }, p.on_accent())
         } else if selected {
             (p.select_bg, p.text)

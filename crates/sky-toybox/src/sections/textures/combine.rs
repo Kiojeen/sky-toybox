@@ -49,6 +49,13 @@ impl Default for Combine {
     }
 }
 
+#[cfg(test)]
+impl Combine {
+    pub fn take_red(&mut self, item: usize) {
+        self.inputs[0] = Some((item, Source::Channel(Channel::R)));
+    }
+}
+
 impl Textures {
     pub(super) fn combine_panel(&mut self, ui: &mut egui::Ui, cx: &mut Cx) {
         hint(ui, "Each channel of a new picture comes from a texture you choose. Open one, then press the plus of a channel.");

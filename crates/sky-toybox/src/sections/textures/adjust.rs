@@ -83,7 +83,9 @@ impl Textures {
         section_label(ui, "Dye");
         property_with(ui, "Colour", |ui| {
             ui.spacing_mut().item_spacing.x = 3.0;
-            for (name, c) in DYES {
+            // As many as fit beside the button for any colour.
+            let fit = ((ui.available_width() - 34.0) / 21.0).max(0.0) as usize;
+            for (name, c) in DYES.into_iter().take(fit) {
                 let on = e.tint == c && e.tint_strength > 0.0;
                 if swatch(ui, Color32::from_rgb(c[0], c[1], c[2]), on, name) {
                     e.tint = c;

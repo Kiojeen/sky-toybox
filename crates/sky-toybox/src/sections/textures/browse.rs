@@ -11,7 +11,7 @@ use sky_data::game::texture::catalog::Category;
 use sky_data::game::texture::channels::Content;
 use sky_data::game::texture::items::{AlphaFilter, GroupBy, Item, KindFilter, Marks, Scope, SizeFilter, SortKey};
 use sky_ui::icon::{Icon, icon_button, icon_text_button, icon_toggle, paint_icon, primary_button};
-use sky_ui::theme::{self, Type, height, space};
+use sky_ui::theme::{self, Type, space};
 use sky_ui::widgets::{empty_state, paint_text, progress_bar, scroll_body, search_field_id, section_label, segmented, text_row};
 use sky_ui::palette;
 
@@ -337,9 +337,10 @@ impl Textures {
                 let (icon_w, gap) = (24.0, ui.spacing().item_spacing.x);
                 let w = (ui.available_width() - icon_w - 2.0 * gap) * 0.5;
                 let before = (self.filter.scope, self.filter.category);
+                let names = SCOPES.map(|s| format!("{}  ({})", scope_icon(s).1, self.scope_count(s, cx)));
                 ComboBox::from_id_salt("scope").selected_text(scope_icon(self.filter.scope).1).width(w).show_ui(ui, |ui| {
-                    for s in SCOPES {
-                        ui.selectable_value(&mut self.filter.scope, s, format!("{}  ({})", scope_icon(s).1, self.scope_count(s, cx)));
+                    for (s, name) in SCOPES.into_iter().zip(names) {
+                        ui.selectable_value(&mut self.filter.scope, s, name);
                     }
                 });
                 let label = self.filter.category.map_or("All categories", Category::label);
@@ -485,7 +486,7 @@ impl Textures {
                 y += h;
             }
         });
-        self.scrolled[usize::from(wide)] = out.state.offset.y;
+        self.scrolled[usize::from(wide)] = out.state.clamped_offset().y;
         if let Some(a) = ask {
             self.answer(a, cx);
         }
@@ -615,7 +616,7 @@ impl Textures {
         self.picture(ui, &paint, art, i, &it.key);
         let label = Rect::from_min_max(pos2(rect.left() + 5.0, art.bottom() + 1.0), rect.max - vec2(5.0, 1.0));
         two_lines(&paint, label, &it.name, if on { p.text } else { p.text.gamma_multiply(0.86) });
-        let mut mark = |at: egui::Pos2, icon: Icon, fill: Color32, ink: Color32| {
+        let mark = |at: egui::Pos2, icon: Icon, fill: Color32, ink: Color32| {
             paint.circle_filled(at, 9.0, fill);
             paint_icon(&paint, Rect::from_center_size(at, vec2(11.0, 11.0)), icon, ink);
         };

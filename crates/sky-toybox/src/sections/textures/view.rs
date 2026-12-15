@@ -62,7 +62,8 @@ impl Textures {
         if icon_button(ui, Icon::Focus, "Fit  F").clicked() {
             self.view.fit_pending = true;
         }
-        if icon_toggle(ui, (self.view.zoom - 1.0).abs() < 1e-3, Icon::OneToOne, "Actual size  0").clicked() {
+        let actual = self.current.is_some() && (self.view.zoom - 1.0).abs() < 1e-3;
+        if icon_toggle(ui, actual, Icon::OneToOne, "Actual size  0").clicked() {
             self.view.zoom = 1.0;
         }
         let zoom = self.view.zoom * 100.0;
@@ -104,10 +105,8 @@ impl Textures {
             self.compare_menu(ui);
         });
         let sprites = self.sprites_here();
-        if sprites > 0 {
-            if icon_toggle(ui, self.view.outlines, Icon::Atlas, &format!("Show its {sprites} sprites")).clicked() {
-                self.view.outlines = !self.view.outlines;
-            }
+        if sprites > 0 && icon_toggle(ui, self.view.outlines, Icon::Atlas, &format!("Show its {sprites} sprites")).clicked() {
+            self.view.outlines = !self.view.outlines;
         }
         line(ui);
         if icon_toggle(ui, self.view.crop_tool, Icon::Crop, "Crop: drag on the picture").clicked() {
@@ -485,7 +484,7 @@ impl Textures {
             return;
         }
         let e = &mut self.edits;
-        if e.rotate % 4 != 0 || e.flip_h || e.flip_v || e.resize.is_some() {
+        if !e.rotate.is_multiple_of(4) || e.flip_h || e.flip_v || e.resize.is_some() {
             cx.notes.error("Cropping comes before turning, flipping and resizing. Undo those first.");
             return;
         }

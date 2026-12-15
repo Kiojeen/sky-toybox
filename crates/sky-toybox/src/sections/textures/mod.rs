@@ -19,7 +19,7 @@ mod thumbs;
 mod view;
 
 use super::{Pane, load_dock, store_dock};
-use crate::core::{Action, Cx, DIRS, Job, Prefs, Section, jobs};
+use crate::core::{Action, Cx, DIRS, Job, Prefs, jobs};
 use crate::stage::Stage;
 use egui::{Key, UiBuilder, Vec2};
 use load::{CompareMode, CompareSource, Current, Hover, Loads, NormalView, ViewState};
@@ -207,12 +207,24 @@ impl Textures {
         self.poll_output(cx);
         self.poll_painting(cx);
         self.atlas.poll(cx);
+        if shown && self.mode == Mode::Atlas && cx.ctx.memory(|m| m.top_modal_layer().is_none()) {
+            self.atlas.file_keys(cx);
+        }
         if self.follow_repaints(cx, true) {
             stage.refresh_repaints();
         }
         if !shown && let Some(t) = &self.thumbs {
             t.save_index();
         }
+    }
+
+    /// True while the atlas editor holds changes nobody has decided about; it then asks.
+    pub fn keeps_open(&mut self) -> bool {
+        let held = self.atlas.keeps_open();
+        if held {
+            self.mode = Mode::Atlas;
+        }
+        held
     }
 
     /// Keeps `items` in step with the library. False while there is nothing to show yet.
@@ -249,7 +261,7 @@ impl Textures {
             t.set_items(items.clone());
             self.thumbs = Some(t);
             self.loads = Some(Loads::new(cx.ctx, cx.gpu));
-            self.atlas.set_game(catalog.clone());
+            self.atlas.set_game(catalog.clone(), cx.ctx);
         }
         if !self.levels_known && self.uses.is_none() && !cx.lib.levels.is_empty() {
             let (levels, cache) = (cx.lib.levels.clone(), cx.lib.root.as_ref().map(|r| Cache::open(DIRS.dir_name, r)).unwrap_or_else(Cache::none));
@@ -457,7 +469,9 @@ impl Textures {
             return;
         }
         if self.mode == Mode::Atlas {
-            self.atlas.keys(cx);
+            if self.atlas.keys(cx) {
+                self.set_mode(Mode::Library, cx);
+            }
             return;
         }
         let typing = ctx.egui_wants_keyboard_input();
@@ -699,13 +713,6 @@ impl Pane for Textures {
 
     fn step_history(&mut self, redo: bool, cx: &mut Cx) {
         self.atlas.step_history(redo, cx);
-    }
-
-    fn keeps_open(&mut self) -> Option<Section> {
-        self.atlas.keeps_open().then(|| {
-            self.mode = Mode::Atlas;
-            Section::Textures
-        })
     }
 
     fn store(&mut self, prefs: &mut Prefs) {

@@ -280,7 +280,7 @@ impl Textures {
                 ui.label(Type::Caption.text(name).color(ink));
                 ui.label(mono(c.stats.min[i].to_string()));
                 ui.label(mono(c.stats.max[i].to_string()));
-                ui.label(mono(format!("{:.1}", c.stats.mean[i])));
+                ui.label(mono(format!("{:.0}", c.stats.mean[i] * 255.0)));
                 ui.end_row();
             }
         });
@@ -302,7 +302,7 @@ impl Textures {
 }
 
 /// The first rows of a list, and all of them after a click.
-fn capped(ui: &mut egui::Ui, salt: impl std::hash::Hash, n: usize, mut add: impl FnMut(&mut egui::Ui, usize)) {
+fn capped(ui: &mut egui::Ui, salt: impl std::hash::Hash + std::fmt::Debug, n: usize, mut add: impl FnMut(&mut egui::Ui, usize)) {
     let id = egui::Id::unique(("texture-list-open", egui::Id::unique(salt)));
     let mut all = ui.data(|d| d.get_temp::<bool>(id)).unwrap_or(false);
     // One over is shown rather than hidden behind a button of the same height.

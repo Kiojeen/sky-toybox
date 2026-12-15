@@ -3,7 +3,7 @@
 
 use super::Textures;
 use super::load::NormalView;
-use super::parts::{channel_choice, mono};
+use super::parts::channel_choice;
 use crate::core::{Action, Cx, Job, Pick, jobs, pick, pixels};
 use anyhow::Result;
 use egui::{Align, Layout, vec2};
@@ -233,10 +233,10 @@ impl Textures {
         } else {
             let o = &mut self.out.opts;
             if mips > 1 {
-                property_with(ui, "Mips", |ui| segmented(ui, &mut o.mips, &[(MipChoice::Current, "This one"), (MipChoice::All, &format!("All {mips}"))]));
+                property_with(ui, "Mips", |ui| ui.push_id("Mips", |ui| segmented(ui, &mut o.mips, &[(MipChoice::Current, "This one"), (MipChoice::All, &format!("All {mips}"))])));
             }
             if layers > 1 {
-                property_with(ui, "Layers", |ui| segmented(ui, &mut o.all_surfaces, &[(false, "This one"), (true, &format!("All {layers}"))]));
+                property_with(ui, "Layers", |ui| ui.push_id("Layers", |ui| segmented(ui, &mut o.all_surfaces, &[(false, "This one"), (true, &format!("All {layers}"))])));
             }
             property_with(ui, "Channels", |ui| channel_choice(ui, "export-channels", &mut o.channels));
             if it.content == Content::NormalMap || self.view.normal != NormalView::Off {
@@ -286,31 +286,18 @@ impl Textures {
     /// Folder and file name.
     fn where_to(&mut self, ui: &mut egui::Ui, cx: &mut Cx, i: usize) {
         section_label(ui, "Where");
-        let dir = cx.prefs.exports();
-        property_with(ui, "Folder", |ui| {
-            ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                ui.spacing_mut().item_spacing.x = 2.0;
-                if icon_button(ui, Icon::Open, "Open this folder").clicked() {
-                    match std::fs::create_dir_all(&dir) {
-                        Ok(()) => cx.act(Action::Reveal(dir.clone())),
-                        Err(e) => cx.notes.error(format!("{} could not be made: {e}", dir.display())),
-                    }
-                }
-                if icon_button(ui, Icon::Pencil, "Choose another folder for everything the app exports").clicked() {
-                    self.out.folder = Some(Pick::folder(cx.ctx, &dir, "Export folder"));
-                }
-                ui.with_layout(Layout::left_to_right(Align::Center), |ui| {
-                    let short = dir.file_name().map_or_else(|| dir.display().to_string(), |n| n.to_string_lossy().into_owned());
-                    ui.add(egui::Label::new(Type::Body.text(short)).truncate()).on_hover_text(dir.display().to_string());
-                });
-            });
-        });
+        if folder_row(ui, cx) {
+            self.out.folder = Some(Pick::folder(cx.ctx, &cx.prefs.exports(), "Export folder"));
+        }
         property_with(ui, "File name", |ui| {
             let t = &mut cx.prefs.textures.name_template;
-            let r = ui.menu_button("+", |ui| {
+            let w = ui.available_width() - 32.0;
+            ui.add(egui::TextEdit::singleline(t).desired_width(w).font(egui::FontId::monospace(Type::Caption.font().size)));
+            let r = icon_button(ui, Icon::Plus, "Add a part that is filled in for each file");
+            egui::Popup::menu(&r).show(|ui| {
                 ui.set_min_width(260.0);
                 for (token, what) in save::TEMPLATE_TOKENS {
-                    if ui.add(egui::Button::new(mono(*token)).shortcut_text(*what).min_size(vec2(260.0, height::CONTROL))).clicked() {
+                    if ui.add(egui::Button::new(*what).shortcut_text(*token).min_size(vec2(260.0, height::CONTROL))).clicked() {
                         t.push_str(token);
                         ui.close();
                     }
@@ -321,8 +308,6 @@ impl Textures {
                     ui.close();
                 }
             });
-            r.response.on_hover_text("Add a part that is filled in for each file");
-            ui.add(egui::TextEdit::singleline(t).desired_width(f32::INFINITY).font(egui::FontId::monospace(Type::Caption.font().size)));
         });
         let o = self.shown_options(cx);
         let name = save::render_template(&o.template, &self.name_parts(i, &o));
@@ -377,8 +362,8 @@ impl Textures {
                 });
             } else {
                 let o = &mut self.out.opts;
-                property_with(ui, "Mips", |ui| segmented(ui, &mut o.mips, &[(MipChoice::Current, "Largest"), (MipChoice::All, "All")]));
-                property_with(ui, "Layers", |ui| segmented(ui, &mut o.all_surfaces, &[(false, "First"), (true, "All")]));
+                property_with(ui, "Mips", |ui| ui.push_id("Mips", |ui| segmented(ui, &mut o.mips, &[(MipChoice::Current, "Largest"), (MipChoice::All, "All")])));
+                property_with(ui, "Layers", |ui| ui.push_id("Layers", |ui| segmented(ui, &mut o.all_surfaces, &[(false, "First"), (true, "All")])));
                 property_with(ui, "Channels", |ui| channel_choice(ui, "batch-channels", &mut o.channels));
                 toggle_row(ui, "Work out blue of normal maps", &mut o.normal_z);
                 toggle_row(ui, "16 bits per channel where the game has them", &mut o.sixteen_bit);
@@ -429,7 +414,30 @@ impl Textures {
 }
 
 /// Says what was written and offers to show it.
-fn report(cx: &mut Cx, files: &[PathBuf], errors: &[String]) {
+/// The export folder, with a way to it. Returns true to choose another one.
+pub(super) fn folder_row(ui: &mut egui::Ui, cx: &mut Cx) -> bool {
+    let dir = cx.prefs.exports();
+    let mut change = false;
+    property_with(ui, "Folder", |ui| {
+        ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+            ui.spacing_mut().item_spacing.x = 2.0;
+            if icon_button(ui, Icon::Open, "Open this folder").clicked() {
+                match std::fs::create_dir_all(&dir) {
+                    Ok(()) => cx.act(Action::Reveal(dir.clone())),
+                    Err(e) => cx.notes.error(format!("{} could not be made: {e}", dir.display())),
+                }
+            }
+            change = icon_button(ui, Icon::Pencil, "Choose another folder for everything the app exports").clicked();
+            ui.with_layout(Layout::left_to_right(Align::Center), |ui| {
+                let short = dir.file_name().map_or_else(|| dir.display().to_string(), |n| n.to_string_lossy().into_owned());
+                ui.add(egui::Label::new(Type::Body.text(short)).truncate()).on_hover_text(dir.display().to_string());
+            });
+        });
+    });
+    change
+}
+
+pub(super) fn report(cx: &mut Cx, files: &[PathBuf], errors: &[String]) {
     let name = |p: &PathBuf| p.file_name().unwrap_or_default().to_string_lossy().into_owned();
     match (files, errors) {
         ([], []) => cx.notes.error("Nothing was written"),
