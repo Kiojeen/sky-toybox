@@ -432,7 +432,7 @@ fn title_of(lib: &Library, p: &Place) -> String {
     level_title(lib, &p.level)
 }
 
-fn level_title(lib: &Library, level: &str) -> String {
+pub fn level_title(lib: &Library, level: &str) -> String {
     let said = lib.world.as_ref().and_then(|w| w.strings.level_name(level));
     said.or_else(|| lib.level(level).map(|l| l.title.clone())).unwrap_or_else(|| level.to_owned())
 }

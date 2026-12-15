@@ -420,6 +420,9 @@ impl List {
             if ui.add_enabled(s.playable(), egui::Button::new("Add to film")).clicked() {
                 *ask = Some(Ask::ToFilm(i));
             }
+            if super::about::on_pad(n) && ui.button("Play on the pad").on_hover_text("Takes its instrument up in Music").clicked() {
+                cx.act(crate::core::Action::PlayOnPad { bank: index.groups[s.group].name.clone(), name: n.key.clone() });
+            }
             if ui.button(if fav { "Remove from favourites" } else { "Add to favourites" }).clicked() {
                 *star = Some(i);
             }

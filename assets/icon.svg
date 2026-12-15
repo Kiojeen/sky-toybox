@@ -1,0 +1,49 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512">
+  <defs>
+    <linearGradient id="sky" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#2c4a86"/>
+      <stop offset=".55" stop-color="#7c86b8"/>
+      <stop offset="1" stop-color="#f3b27a"/>
+    </linearGradient>
+    <linearGradient id="gold" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#ffe6a3"/>
+      <stop offset="1" stop-color="#e5a843"/>
+    </linearGradient>
+    <linearGradient id="cape" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#f58a3c"/>
+      <stop offset="1" stop-color="#d95f22"/>
+    </linearGradient>
+    <radialGradient id="glow" cx=".5" cy=".5" r=".5">
+      <stop offset="0" stop-color="#fff3cf" stop-opacity=".95"/>
+      <stop offset="1" stop-color="#fff3cf" stop-opacity="0"/>
+    </radialGradient>
+    <clipPath id="round"><circle cx="256" cy="262" r="196"/></clipPath>
+    <clipPath id="above"><rect x="0" y="0" width="512" height="346"/></clipPath>
+  </defs>
+  <rect width="512" height="512" rx="112" fill="#1b2136"/>
+  <circle cx="256" cy="262" r="196" fill="url(#sky)"/>
+  <g clip-path="url(#round)" fill="#fff" opacity=".5">
+    <circle cx="96" cy="352" r="44"/><circle cx="150" cy="374" r="52"/>
+    <circle cx="420" cy="346" r="48"/><circle cx="366" cy="376" r="50"/>
+  </g>
+  <circle cx="256" cy="262" r="196" fill="none" stroke="url(#gold)" stroke-width="15"/>
+  <!-- a block and a ball -->
+  <g transform="rotate(-16 146 290)"><rect x="104" y="250" width="80" height="84" rx="10" fill="#3f9c94"/><rect x="104" y="250" width="80" height="22" rx="10" fill="#63c2b4"/><path d="M144 286 l14 28 h-28 Z" fill="#e6fff6"/></g>
+  <circle cx="366" cy="296" r="40" fill="#f2c14e"/><path d="M332 276 A40 40 0 0 1 400 276 Q366 292 332 276 Z" fill="#fff0c0"/>
+  <circle cx="256" cy="300" r="132" fill="url(#glow)"/>
+  <!-- the traveller -->
+  <g clip-path="url(#above)">
+    <path d="M256 206 C214 224 178 262 154 300 Q176 312 200 304 L196 352 L316 352 L312 304 Q336 312 358 300 C334 262 298 224 256 206 Z" fill="url(#cape)"/>
+    <path d="M256 214 L238 352 L274 352 Z" fill="#ffab5e"/>
+    <path d="M256 104 C212 100 188 130 190 166 C191 196 216 222 256 222 C296 222 321 196 322 166 C324 138 306 108 270 104 C280 96 282 88 276 80 C272 92 264 100 256 104 Z" fill="#fdf8ec"/>
+    <ellipse cx="256" cy="176" rx="42" ry="37" fill="#2a1d1c"/>
+    <circle cx="240" cy="176" r="7.5" fill="#fff6d8"/><circle cx="272" cy="176" r="7.5" fill="#fff6d8"/>
+  </g>
+  <!-- the box -->
+  <path d="M126 328 H386 Q396 328 395 338 L384 432 Q382 446 368 446 H144 Q130 446 128 432 L117 338 Q116 328 126 328 Z" fill="#d65a48"/>
+  <path d="M112 318 H400 Q410 318 410 328 V340 Q410 350 400 350 H112 Q102 350 102 340 V328 Q102 318 112 318 Z" fill="#ef7a5f"/>
+  <path d="M256.0 361.0 L266.3 386.8 L294.0 388.6 L272.6 406.4 L279.5 433.4 L256.0 418.5 L232.5 433.4 L239.4 406.4 L218.0 388.6 L245.7 386.8 Z" fill="#ffe6a3" stroke="#ffe6a3" stroke-width="6" stroke-linejoin="round"/>
+  <!-- the star on the ring -->
+  <path d="M256 22 Q261 58 296 66 Q261 74 256 110 Q251 74 216 66 Q251 58 256 22 Z" fill="#fff3cf"/>
+  <path d="M398 132 Q400 150 416 154 Q400 158 398 176 Q396 158 380 154 Q396 150 398 132 Z" fill="#fff3cf"/>
+</svg>

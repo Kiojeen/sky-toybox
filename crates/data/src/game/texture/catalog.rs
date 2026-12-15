@@ -14,8 +14,7 @@ use super::Header;
 use super::atlas::{self, AtlasRegion};
 use super::channels::{self, Content, NameHints};
 use super::defs::{ImageDef, ImageDefs};
-use crate::game::install::{self, LevelInfo};
-use crate::game::progress::Progress;
+use crate::game::install::{self};
 
 /// Browsing groups. Assigned from the name, the `ImageDefs.lua` section and usage.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord)]
@@ -168,42 +167,6 @@ impl UsageIndex {
         }
     }
 
-    /// Material textures of every placed object in `levels`. Unreadable levels are skipped.
-    pub fn add_levels(&mut self, levels: &[LevelInfo], defs: &ImageDefs, progress: Option<&Progress>) {
-        if let Some(p) = progress {
-            p.set_stage("Scanning levels", levels.len());
-        }
-        for info in levels {
-            if progress.is_some_and(|p| p.is_cancelled()) {
-                return;
-            }
-            if let Ok(level) = crate::game::level::Level::load(info) {
-                for obj in &level.objects {
-                    let p = &obj.params;
-                    for (role, tex) in
-                        [("diffuse", &p.diffuse1), ("diffuse 2", &p.diffuse2), ("normal", &p.normal), ("light", &p.light)]
-                    {
-                        if let Some(name) = tex.as_deref().filter(|s| !s.is_empty()) {
-                            let stem = defs.resolve(name).to_string();
-                            self.add(
-                                &stem,
-                                Usage {
-                                    kind: UsageKind::Level,
-                                    owner: info.title.clone(),
-                                    role: role.to_string(),
-                                    realm: Some(info.realm),
-                                },
-                            );
-                        }
-                    }
-                }
-                self.levels_scanned += 1;
-            }
-            if let Some(p) = progress {
-                p.step();
-            }
-        }
-    }
 }
 
 /// One `.ktx` file.
@@ -345,20 +308,6 @@ impl TextureCatalog {
         }
     }
 
-    /// Adds level usage (slow: parses every level) and re-categorises.
-    pub fn scan_levels(&mut self, levels: &[LevelInfo], progress: Option<&Progress>) {
-        let mut usage = std::mem::take(&mut self.usage);
-        usage.add_levels(levels, &self.defs, progress);
-        self.usage = usage;
-        self.reindex();
-    }
-
-    /// Replaces the usage index (e.g. one built on another thread) and re-categorises.
-    pub fn set_usage(&mut self, usage: UsageIndex) {
-        self.usage = usage;
-        self.reindex();
-    }
-
     /// A texture by file stem or logical name (case-insensitive).
     pub fn find(&self, name: &str) -> Option<&TextureEntry> {
         self.index_of(name).map(|i| &self.entries[i])
@@ -397,9 +346,6 @@ impl TextureCatalog {
         self.regions.iter().filter(|r| self.defs.resolve(&r.image).eq_ignore_ascii_case(&e.stem)).collect()
     }
 
-    pub fn usage_of(&self, entry: &TextureEntry) -> Vec<&Usage> {
-        self.usage.get(&entry.stem)
-    }
 }
 
 fn collect_ktx(root: &Path, out: &mut Vec<PathBuf>) {

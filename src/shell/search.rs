@@ -1,7 +1,9 @@
 //! Ctrl+K: one field that finds commands and everything in the game and the project.
 
+use super::guide::GUIDES;
 use crate::app::App;
 use crate::core::{Action, Library, Section, Session};
+use crate::sections::music::Music;
 use crate::stage::clips;
 use crate::stage::place::pretty_name;
 use egui::{Align2, Key, Modifiers, Rect, Sense, pos2, vec2};
@@ -32,6 +34,8 @@ pub struct Search {
     text: String,
     hits: Vec<Hit>,
     at: usize,
+    /// Sheets and instruments there were; they are read when the search opens.
+    music: (usize, usize),
 }
 
 impl Search {
@@ -39,15 +43,24 @@ impl Search {
         (self.open, self.fresh, self.at) = (true, true, 0);
         self.text.clear();
     }
+
+    pub fn is_open(&self) -> bool {
+        self.open
+    }
 }
 
 pub fn show(app: &mut App, ctx: &egui::Context, body: Rect) {
     if !app.shell.search.open {
         return;
     }
+    app.with_cx(ctx, 0.0, |cx, _, sections, _| sections.music.read_lists(cx));
+    let music = &app.sections.music;
     let s = &mut app.shell.search;
-    if s.fresh {
-        s.hits = find("", &app.lib, &app.session);
+    let now = (music.sheets().len(), music.instruments().len());
+    if s.fresh || s.music != now {
+        s.music = now;
+        s.hits = find(&s.text, &app.lib, &app.session, music);
+        s.at = s.at.min(s.hits.len().saturating_sub(1));
     }
     let (down, up, enter, esc) = ctx.input_mut(|i| {
         (
@@ -73,9 +86,9 @@ pub fn show(app: &mut App, ctx: &egui::Context, body: Rect) {
         floating_frame().inner_margin(space::S).shadow(ui.visuals().window_shadow).show(ui, |ui| {
             ui.set_width(width);
             let id = egui::Id::unique("search-text");
-            let hint = "Find an outfit, emote, level, prop, texture, sound or command";
+            let hint = "Find an outfit, emote, level, prop, texture, sound, sheet or command";
             if search_field_id(ui, &mut s.text, hint, Some(id), width) {
-                s.hits = find(&s.text, &app.lib, &app.session);
+                s.hits = find(&s.text, &app.lib, &app.session, music);
                 s.at = 0;
             }
             if s.fresh {
@@ -159,7 +172,7 @@ fn rank(name: &str, also: &str, words: &[String]) -> Option<u32> {
     Some(r * 100 + name.len().min(99) as u32)
 }
 
-fn find(text: &str, lib: &Library, session: &Session) -> Vec<Hit> {
+fn find(text: &str, lib: &Library, session: &Session, music: &Music) -> Vec<Hit> {
     let words: Vec<String> = text.split_whitespace().map(str::to_lowercase).collect();
     let mut all: Vec<Hit> = Vec::new();
     let mut group = |list: &mut dyn Iterator<Item = (Icon, String, String, String, Vec<Action>)>, most: usize| {
@@ -179,9 +192,13 @@ fn find(text: &str, lib: &Library, session: &Session) -> Vec<Hit> {
         cmd(Icon::Plus, "New scene", "", Action::NewScene),
         cmd(Icon::Film, "New shot from this view", "Film", Action::ShotFromView),
         cmd(Icon::Settings, "Preferences", "Ctrl+,", Action::Preferences),
+        cmd(Icon::Info, "Tutorials", "Help", Action::Tutorials),
+        cmd(Icon::Film, "Open the example film", "Film", Action::ExampleFilm),
         cmd(Icon::Key, "Shortcuts", "F1", Action::Shortcuts),
         cmd(Icon::Folder, "Choose the Sky folder", "", Action::ChooseGameFolder),
     ];
+    let guides = GUIDES.iter().map(|g| (Icon::Help, g.title.to_owned(), "Tutorial".to_owned(), format!("tutorial help how {}", g.about), vec![Action::Guide(g.id)]));
+    let commands = commands.into_iter().chain(guides.filter(|_| !words.is_empty()));
     group(&mut sections.chain(commands), if words.is_empty() { 20 } else { PER_KIND });
     let project = &session.project;
     group(
@@ -195,6 +212,16 @@ fn find(text: &str, lib: &Library, session: &Session) -> Vec<Hit> {
     if words.is_empty() {
         return all;
     }
+    let mine = music.sheets().iter().map(|s| (s.name.clone(), s.note.clone(), Action::OpenSheet(s.path.clone())));
+    let shared = project.sheets.iter().map(|s| (s.sheet.name.clone(), "in the project".to_owned(), Action::OpenProjectSheet(s.id)));
+    group(&mut shared.chain(mine).map(|(name, note, open)| (Icon::Music, name, format!("Sheet, {note}"), String::new(), vec![open])), PER_KIND);
+    group(
+        &mut music.instruments().iter().map(|i| {
+            let seasons = i.looks.iter().map(|l| l.season.as_str()).collect::<Vec<_>>().join(" ");
+            (Icon::Piano, i.title.clone(), "Instrument".to_owned(), format!("instrument {seasons}"), vec![Action::Instrument(i.id.clone())])
+        }),
+        PER_KIND,
+    );
     group(
         &mut lib.levels.iter().map(|l| (Icon::World, l.title.clone(), format!("Level in {}", l.realm), l.id.clone(), vec![Action::UseLevel(l.id.clone()), Action::Go(Section::World)])),
         PER_KIND,

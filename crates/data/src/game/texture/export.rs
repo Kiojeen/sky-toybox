@@ -73,10 +73,6 @@ pub fn write_rgba8(path: &Path, w: u32, h: u32, rgba: &[u8], srgb: bool) -> Resu
     write_file(path, &encode_rgba8(w, h, rgba, srgb)?)
 }
 
-pub fn write_rgba16(path: &Path, w: u32, h: u32, rgba: &[u16], srgb: bool) -> Result<()> {
-    write_file(path, &encode_rgba16(w, h, rgba, srgb)?)
-}
-
 impl Image {
     /// Encodes the image as PNG: `Sixteen` keeps float precision, `Eight` clamps.
     pub fn encode_png(&self, depth: PngDepth, srgb: bool) -> Result<Vec<u8>> {

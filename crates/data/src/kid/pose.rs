@@ -29,12 +29,6 @@ impl AvatarPose {
     }
 }
 
-/// Compute per-bone skinning matrices (`posed_world * inv_bind`) for a mesh's skeleton.
-#[allow(dead_code)]
-pub fn compute_skin_matrices(bones: &[Bone], pose: AvatarPose, time_sec: f32) -> Vec<Mat4> {
-    compute_pose_matrices(bones, pose, time_sec).0
-}
-
 /// Compute both `(skin_matrices, posed_world_matrices)` for a mesh's skeleton.
 pub fn compute_pose_matrices(
     bones: &[Bone],

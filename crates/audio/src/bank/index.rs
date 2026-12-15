@@ -130,9 +130,6 @@ impl BankGroup {
         Category::from_bank_name(&self.name)
     }
 
-    pub fn total_size(&self) -> u64 {
-        self.files.iter().map(|f| f.size).sum()
-    }
 }
 
 /// Every bank under an install's `data/assets` folder, grouped by name, in pack order.
@@ -213,6 +210,10 @@ pub struct AudioIndex {
     pub sounds: Vec<SoundEntry>,
     /// Event paths (`event:/music/...`), or GUIDs for events the listing doesn't name.
     pub events: Vec<String>,
+    /// The GUID of each of [`AudioIndex::events`].
+    pub event_ids: Vec<Guid>,
+    /// The sound each waveform of the banks plays.
+    pub waveforms: HashMap<Guid, usize>,
     pub vorbis: VorbisSetups,
     /// Files or chunks that could not be read.
     pub warnings: Vec<String>,
@@ -261,7 +262,6 @@ impl AudioIndex {
                 for w in &fev.warnings {
                     index.warnings.push(format!("{}: {w}", file.path.display()));
                 }
-                let first_sound = index.sounds.len();
                 let mut fsb_first = Vec::new();
                 for f in &fev.fsbs {
                     fsb_first.push(index.sounds.len());
@@ -280,12 +280,11 @@ impl AudioIndex {
                     }
                 }
                 for w in &fev.waveforms {
-                    let fsb = usize::from(w.fsb).min(fsb_first.len().saturating_sub(1));
-                    if let Some(&start) = fsb_first.get(fsb) {
-                        let i = start + w.subsound as usize;
-                        if i < index.sounds.len() && i >= first_sound {
-                            waveforms.insert(w.guid, i);
-                        }
+                    let Some(&start) = fsb_first.get(w.fsb as usize) else { continue };
+                    let end = fsb_first.get(w.fsb as usize + 1).copied().unwrap_or(index.sounds.len());
+                    let i = start.saturating_add(w.subsound as usize);
+                    if i < end {
+                        waveforms.insert(w.guid, i);
                     }
                 }
                 for o in fev.objects {
@@ -296,6 +295,7 @@ impl AudioIndex {
         index.groups = groups;
         progress.set_stage("Naming sounds", 1);
         index.link_events(&objects, &waveforms, &names);
+        index.waveforms = waveforms;
         index.classify();
         progress.step();
         Ok(index)
@@ -349,6 +349,7 @@ impl AudioIndex {
             }
             let id = self.events.len() as u32;
             self.events.push(names.get(guid).cloned().unwrap_or_else(|| guid.to_string()));
+            self.event_ids.push(*guid);
             sounds.sort_unstable();
             sounds.dedup();
             for s in sounds {
@@ -427,20 +428,6 @@ impl AudioIndex {
             })
     }
 
-    /// (decodable, total) sound counts per codec.
-    pub fn codec_stats(&self) -> Vec<(Codec, usize, usize)> {
-        let mut out: Vec<(Codec, usize, usize)> = Vec::new();
-        for s in &self.sounds {
-            match out.iter_mut().find(|(c, ..)| *c == s.codec) {
-                Some(e) => {
-                    e.1 += usize::from(s.playable());
-                    e.2 += 1;
-                }
-                None => out.push((s.codec, usize::from(s.playable()), 1)),
-            }
-        }
-        out
-    }
 }
 
 #[cfg(test)]
@@ -503,7 +490,6 @@ mod tests {
         let pcm = index.decode(loud).unwrap();
         assert_eq!((pcm.sample_rate, pcm.channels, pcm.frames()), (32000, 1, 256));
         assert!((pcm.samples[0] - 3.0 * 64.0 / 32768.0).abs() < 1e-6);
-        assert_eq!(index.codec_stats(), vec![(Codec::Fadpcm, 2, 2)]);
         assert!(index.find("nope", "x").is_none());
         std::fs::remove_dir_all(&dir).ok();
     }

@@ -15,6 +15,7 @@ const FAMILY_UNLIT: u32 = 4u;
 // What `Object.info.z` says of an object that is not an ordinary mesh.
 const CLOUD_CARD: u32 = 1u;
 const SEE_THROUGH: u32 = 2u;
+const SEE_THROUGH_DUAL: u32 = 3u;
 
 struct MeshIn {
     @location(0) position: vec3f,
@@ -80,9 +81,13 @@ fn shade(i: MeshOut, front: bool) -> Surface {
     let single = obj.info.w;
     let ntex = spread(textureSample(tex_normal, samp, uvn), single, 2u);
     let scroll = fract(obj.anim.xy * frame.eye.w);
-    let uv = select(i.uv01.xy * obj.params.x, i.uv01.xy * obj.uv.xy + obj.uv.zw, obj.info.z == SEE_THROUGH);
+    let uv = select(i.uv01.xy * obj.params.x, i.uv01.xy * obj.uv.xy + obj.uv.zw, obj.info.z >= SEE_THROUGH);
     let d1 = spread(textureSample(tex_diffuse1, samp, uv + scroll), single, 0u);
-    let d2 = spread(textureSample(tex_diffuse2, samp, i.uv3 + obj.params.zw), single, 1u);
+    let dual = obj.info.z == SEE_THROUGH_DUAL;
+    let uv2 = select(i.uv3 + obj.params.zw, i.uv01.zw + obj.uv2.xy + fract(obj.uv2.zw * frame.eye.w), dual);
+    let t2 = spread(textureSample(tex_diffuse2, samp, uv2), single, 1u);
+    // The second texture of a see-through shader only thins it.
+    let d2 = select(t2, vec4f(1.0, 1.0, 1.0, t2.a), dual);
     let lt = spread(textureSample(tex_light, samp, i.uv01.zw), single, 3u);
 
     var n0 = normalize(i.normal);
@@ -110,10 +115,10 @@ fn shade(i: MeshOut, front: bool) -> Surface {
         let edge = abs(dot(n0, normalize(frame.eye.xyz - i.world)));
         alpha = 1.0 - exp2(-3.0 * d1.a * edge * clamp((dist - 2.0) * 0.1, 0.0, 1.0));
     }
-    if obj.info.z == SEE_THROUGH {
+    if obj.info.z >= SEE_THROUGH {
         let facing = abs(dot(n0, normalize(frame.eye.xyz - i.world)));
         let scatter = obj.fade.x;
-        alpha *= i.color.w * mix(1.0, pow(select(1.01 - facing, facing, scatter >= 0.0), 3.0), abs(scatter));
+        alpha *= select(1.0, d2.a, dual) * i.color.w * mix(1.0, pow(select(1.01 - facing, facing, scatter >= 0.0), 3.0), abs(scatter));
         if obj.fade.w != obj.fade.z {
             let far = clamp((length(frame.eye.xyz - i.world) - obj.fade.z) / (obj.fade.w - obj.fade.z), 0.0, 1.0);
             alpha *= far * far;
@@ -133,7 +138,7 @@ fn shade(i: MeshOut, front: bool) -> Surface {
     let occ = ntex.z;
 
     var color: vec3f;
-    if obj.info.x == FAMILY_UNLIT && obj.info.z == SEE_THROUGH {
+    if obj.info.x == FAMILY_UNLIT && obj.info.z >= SEE_THROUGH {
         color = albedo;
     } else if obj.info.x == FAMILY_UNLIT || MODE == 3u || MODE == 4u {
         color = albedo * max(1.0, emissive * 4.0);
@@ -143,7 +148,7 @@ fn shade(i: MeshOut, front: bool) -> Surface {
             * ambient_term(albedo_s, metal, spec_color, n, v, i.light2, occ, rough) * lt.x;
         color = sun + amb + albedo_s * (PI * emissive * emissive) * (frame.sky_color.rgb + frame.sun_color.rgb) * 0.5;
     }
-    if obj.info.z == SEE_THROUGH && obj.glow.x > 0.0 {
+    if obj.info.z >= SEE_THROUGH && obj.glow.x > 0.0 {
         // Bright parts glow; how far down from white counts as bright is the first number.
         let above = max(luminance(albedo) - 1.0 + obj.glow.x, 0.0) / obj.glow.x;
         color += albedo * obj.glow.y * above * (1.0 + obj.glow.z);

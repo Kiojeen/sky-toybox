@@ -3,6 +3,7 @@
 //! files are only read. Its documents are files of their own with their own undo.
 
 mod canvas;
+mod gallery;
 mod inspector;
 pub mod jobs;
 mod list;
@@ -13,6 +14,7 @@ mod windows;
 use crate::core::{Cx, Pick, Prefs};
 use crate::sections::{load_dock, store_dock};
 use egui::{Key, UiBuilder, Vec2};
+use gallery::Tiles;
 use jobs::{Done, Wants};
 use serde::{Deserialize, Serialize};
 use data::game::texture::atlas::PixelRect;
@@ -78,11 +80,15 @@ pub enum Tool {
     Add,
 }
 
+/// Around the sheet, as in the viewer.
+const SURROUND: egui::Color32 = egui::Color32::from_rgb(19, 20, 22);
+
 /// Where to go once the game's atlases are read.
 #[derive(Clone, Debug)]
 pub enum Jump {
     Atlas(String),
-    Sprite(String),
+    /// `stem` is the atlas to look on when several have a sprite of this name.
+    Sprite { stem: Option<String>, name: String },
 }
 
 /// Which sprites the Export panel writes.
@@ -126,6 +132,7 @@ pub struct Editor {
     pub game: Option<Arc<GameAtlases>>,
     game_loading: bool,
     jump: Option<Jump>,
+    gallery: gallery::Gallery,
 
     /// Selected regions; the last one is shown in the inspector.
     pub selected: Vec<u64>,
@@ -204,6 +211,7 @@ impl Editor {
             game: None,
             game_loading: false,
             jump: None,
+            gallery: gallery::Gallery::default(),
             selected: Vec::new(),
             list_hover: None,
             canvas_hover: None,
@@ -257,7 +265,7 @@ impl Editor {
 
     /// Shows a game atlas, and a sprite on it.
     pub fn open_game(&mut self, stem: &str, sprite: Option<String>, cx: &mut Cx) {
-        self.jump_to(sprite.map_or_else(|| Jump::Atlas(stem.to_owned()), Jump::Sprite), cx);
+        self.jump_to(sprite.map_or_else(|| Jump::Atlas(stem.to_owned()), |name| Jump::Sprite { stem: Some(stem.to_owned()), name }), cx);
     }
 
     /// Another sheet is open: its own view, no selection.
@@ -361,8 +369,8 @@ impl Editor {
     }
 
     pub fn hint(&self) -> String {
-        if self.project.sheet().is_none() {
-            return "Open one of the game's atlases, or drop a picture and its Lua file here".into();
+        if self.browsing() {
+            return "Click an atlas to open it, or drop a picture and its Lua file here".into();
         }
         if self.tool == Tool::Add {
             return "Drag a frame around a sprite. Right-drag moves the sheet, Esc stops".into();
@@ -502,8 +510,12 @@ impl Editor {
     pub fn keys(&mut self, cx: &mut Cx) -> bool {
         let typing = cx.ctx.egui_wants_keyboard_input();
         let mut leave = false;
+        let browsing = self.browsing();
         for e in cx.ctx.input(|i| i.events.clone()) {
             match e {
+                // The sheet behind the gallery is out of sight, so nothing happens to it.
+                egui::Event::Copy if browsing => {}
+                egui::Event::Key { key, modifiers, .. } if browsing && !matches!(key, Key::Escape | Key::G) && !(key == Key::F && modifiers.command) => {}
                 egui::Event::Copy if !typing => self.copy_lua(cx),
                 egui::Event::Paste(text) if !typing => self.paste.load(None, text),
                 egui::Event::Key { key, pressed: true, modifiers, .. } => leave |= self.key(key, modifiers, typing, cx),
@@ -534,6 +546,7 @@ impl Editor {
             (false, Key::ArrowDown) => self.nudge(Vec2::new(0.0, far)),
             (false, Key::OpenBracket) => self.step(-1, cx),
             (false, Key::CloseBracket) => self.step(1, cx),
+            (false, Key::G) => self.gallery.on = !self.gallery.on && self.project.sheet().is_some(),
             (false, Key::V) => self.tool = Tool::Select,
             (false, Key::N) => self.tool = if self.tool == Tool::Add { Tool::Select } else { Tool::Add },
             (false, Key::F) if m.shift => self.focus_selection = true,
@@ -552,9 +565,11 @@ impl Editor {
         false
     }
 
-    /// Cancels the drag, then the tool, then closes the sprite finder, then deselects.
+    /// Leaves the gallery for the open sheet. Else cancels the drag, then the tool, then closes the sprite finder, then deselects.
     fn escape(&mut self) -> bool {
-        if let Some(drag) = &mut self.drag {
+        if self.gallery.on && self.project.sheet().is_some() {
+            self.gallery.on = false;
+        } else if let Some(drag) = &mut self.drag {
             let was = std::mem::replace(drag, canvas::Drag::Cancelled);
             if let canvas::Drag::Move { key, .. } | canvas::Drag::Resize { key, .. } = was
                 && let Some(s) = self.project.sheet_mut()
@@ -575,7 +590,7 @@ impl Editor {
 
     // ---- drawing ----
 
-    pub fn show(&mut self, ui: &mut egui::Ui, cx: &mut Cx) {
+    pub fn show(&mut self, ui: &mut egui::Ui, cx: &mut Cx, tiles: &mut Tiles) {
         let area = ui.max_rect();
         // Regions can go away with an undo or an import.
         let sheet = self.project.sheet();
@@ -585,11 +600,11 @@ impl Editor {
         // The dock draws panels that change the rest of the editor.
         let mut dock = std::mem::replace(&mut self.dock, Dock::new(layout()));
         let mut asked = None;
-        let centre = dock.show(ui, area, &mut |ui, p| self.panel(ui, p, cx, &mut asked));
+        let centre = dock.show(ui, area, &mut |ui, p| self.panel(ui, p, cx, &mut asked, tiles));
         let mut view = ui.new_child(UiBuilder::new().id_salt("atlas-canvas").max_rect(centre));
         view.set_clip_rect(centre);
-        self.viewport(&mut view, cx, centre, &mut asked);
-        dock.show_floats(ui, area, &mut |ui, p| self.panel(ui, p, cx, &mut asked));
+        self.viewport(&mut view, cx, centre, &mut asked, tiles);
+        dock.show_floats(ui, area, &mut |ui, p| self.panel(ui, p, cx, &mut asked, tiles));
         self.dock = dock;
         if let Some(a) = asked {
             self.answer(a, cx);
@@ -598,13 +613,13 @@ impl Editor {
         self.windows(cx);
     }
 
-    fn panel(&mut self, ui: &mut egui::Ui, p: P, cx: &mut Cx, asked: &mut Option<Ask>) {
+    fn panel(&mut self, ui: &mut egui::Ui, p: P, cx: &mut Cx, asked: &mut Option<Ask>, tiles: &mut Tiles) {
         if p != P::Sprites && self.project.sheet().is_none() {
-            ui::widgets::empty_state(ui, ui::icon::Icon::Atlas, "No atlas open", "Choose one on the left, or open your own.", None);
+            ui::widgets::empty_state(ui, ui::icon::Icon::Atlas, "No atlas open", "Pick one in the middle, or open your own.", None);
             return;
         }
         match p {
-            P::Sprites => self.sprites_panel(ui, cx, asked),
+            P::Sprites => self.sprites_panel(ui, cx, asked, tiles),
             P::Sprite => scroll_body(ui, "atlas-sprite", |ui| match self.selected.len() {
                 0 => self.nothing_selected(ui),
                 1 => self.sprite_panel(ui, cx, asked),

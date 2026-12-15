@@ -29,7 +29,8 @@ fn fs_clouds(i: FsOut) -> CloudOut {
         // of clouds; a free camera should not be blinded by one).
         for (var s = 0; s < 64; s++) {
             let d = cloud_distance(ro + rd * t);
-            if d > 0.0 || t > tmax {
+            // Clear of the cloud by more than the trace below takes for a hit.
+            if d > 2.0 * max(t * cone, 0.02) || t > tmax {
                 break;
             }
             t += max(-d, 0.5);

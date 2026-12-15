@@ -26,11 +26,12 @@ struct Object {
     model: mat4x4f,
     params: vec4f,  // diffuse1 scale, normal scale, diffuse2 offset xy
     tint: vec4f,    // u_color (rgba)
-    info: vec4u,    // x = family, y = flags (1 = selected), z = 1 for a CloudCard, 2 for a see-through shader, w = single-channel textures
+    info: vec4u,    // x = family, y = flags (1 = selected), z = 1 for a CloudCard, 2 for a see-through shader, 3 for one with two textures, w = single-channel textures
     anim: vec4f,    // xy = u_uvScroll (per second), z = 1 - u_alphaFade
     fade: vec4f,    // x = u_scatter, y = softness against solid things (m, 0 = none), zw = clear and full distance (m)
     glow: vec4f,    // xyz = u_selfLit, w = power of a beam's fade along its length
     uv: vec4f,      // xy = scale, zw = offset (see-through shaders)
+    uv2: vec4f,     // xy = offset of their second texture, zw = how far that moves per second
 };
 
 struct Layer {

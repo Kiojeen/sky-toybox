@@ -759,14 +759,6 @@ impl Image {
         }
     }
 
-    /// RGBA f32 in 0..1 for 8-bit data.
-    pub fn to_rgba_f32(&self) -> Vec<f32> {
-        match &self.pixels {
-            Pixels::Rgba8(v) => v.iter().map(|&b| b as f32 / 255.0).collect(),
-            Pixels::RgbaF32(v) => v.clone(),
-        }
-    }
-
     /// The pixel at `(x, y)` as 0..1 floats (raw floats for float images).
     pub fn pixel(&self, x: u32, y: u32) -> Option<[f32; 4]> {
         if x >= self.width || y >= self.height {

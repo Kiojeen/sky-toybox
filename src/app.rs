@@ -16,6 +16,7 @@ pub enum Then {
     New,
     AskOpen,
     Open(PathBuf),
+    ExampleFilm,
     Quit,
 }
 
@@ -209,6 +210,12 @@ impl App {
                 self.pick = Some((Asking::Open, Some(Pick::open(ctx, &dir, "Open a project", Some(filter)))));
             }
             Then::Open(path) => self.open(ctx, &path),
+            Then::ExampleFilm => {
+                self.stage.reset();
+                self.session.replace(crate::sections::film::example::project(&self.lib), None);
+                self.go(ctx, Section::Film);
+                self.sections.film.rewind();
+            }
             Then::Quit => {
                 self.quitting = true;
                 ctx.send_viewport_cmd(egui::ViewportCommand::Close);
@@ -382,6 +389,18 @@ impl App {
             }
             Action::Preferences => self.shell.show = Some(shell::Window::Preferences),
             Action::Shortcuts => self.shell.show = Some(shell::Window::Shortcuts),
+            Action::Tutorials => self.shell.show = Some(shell::Window::Tutorials),
+            Action::Guide(id) => {
+                if let Some(g) = shell::guide::named(id) {
+                    self.shell.show = None;
+                    self.shell.guide = Some(shell::guide::Run::start(g));
+                    self.go(ctx, g.section);
+                }
+            }
+            Action::ExampleFilm => {
+                self.shell.show = None;
+                self.leave_project(ctx, Then::ExampleFilm);
+            }
             Action::About => self.shell.show = Some(shell::Window::About),
             Action::Palette => self.shell.search.open(),
             Action::Export => {
@@ -456,6 +475,7 @@ impl App {
             }
             a @ Action::ShowTexture(_) => self.hand_to(ctx, Section::Textures, a),
             a @ Action::ShowSound { .. } => self.hand_to(ctx, Section::Audio, a),
+            a @ (Action::PlayOnPad { .. } | Action::Instrument(_) | Action::OpenSheet(_) | Action::OpenProjectSheet(_)) => self.hand_to(ctx, Section::Music, a),
             a @ (Action::SoundToFilm { .. } | Action::ShotFromView) => self.hand_to(ctx, Section::Film, a),
             a @ (Action::OpenDesign(_) | Action::ShowDesigns(_)) => self.hand_to(ctx, Section::Spaces, a),
             a @ Action::PrintKid(_) => self.hand_to(ctx, Section::Print, a),
@@ -463,8 +483,10 @@ impl App {
     }
 
     /// Files dropped on the window: projects and scenes open, anything else goes to the section.
+    /// In Music a JSON file is a sheet.
     pub fn dropped_projects(&mut self, ctx: &egui::Context) {
-        let is_project = |p: &PathBuf| p.extension().is_some_and(|e| e == EXTENSION || e == "json");
+        let music = self.section == Section::Music;
+        let is_project = |p: &PathBuf| p.extension().is_some_and(|e| e == EXTENSION || e == "json" && !music);
         let file = ctx.input(|i| i.raw.dropped_files.iter().map(|f| f.path().to_path_buf()).find(is_project));
         if let Some(p) = file {
             self.actions.push(Action::Open(p));
@@ -492,12 +514,14 @@ impl eframe::App for App {
 
 /// Opens the window and runs until it closes.
 pub fn run() -> eframe::Result {
+    crate::core::crash::install();
     let prefs = Prefs::load();
     let size = prefs.window.unwrap_or([1440.0, 900.0]);
     let mut options = eframe::NativeOptions {
         viewport: egui::ViewportBuilder::default()
             .with_title(crate::core::APP_NAME)
             .with_app_id(DIRS.dir_name)
+            .with_icon(ui::brand::window_icon(crate::core::EMBLEM))
             .with_inner_size(size)
             .with_min_inner_size([960.0, 600.0])
             .with_drag_and_drop(true),

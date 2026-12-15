@@ -37,7 +37,7 @@ impl Channel {
     }
 }
 
-/// Where an output channel of a [`swizzle`] / [`pack`] comes from.
+/// Where an output channel of [`pack`] comes from.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum Source {
     Channel(Channel),
@@ -78,11 +78,6 @@ pub fn luma(p: [u8; 4]) -> u8 {
 
 fn pixels(rgba: &[u8]) -> &[[u8; 4]] {
     rgba.as_chunks::<4>().0
-}
-
-/// Rearranges channels: output channel `i` reads `map[i]`.
-pub fn swizzle(rgba: &[u8], map: [Source; 4]) -> Vec<u8> {
-    pixels(rgba).iter().flat_map(|&p| map.map(|s| s.read(p))).collect()
 }
 
 /// A grey, opaque RGBA image of one channel.
@@ -133,35 +128,6 @@ pub fn reconstruct_normal_z(rgba: &[u8]) -> Vec<u8> {
         .flat_map(|p| {
             let [_, _, z] = normal_from_rg(p[0], p[1]);
             [p[0], p[1], (z * 127.5 + 127.5 + 0.5).min(255.0) as u8, 255]
-        })
-        .collect()
-}
-
-/// The same for signed float data (-1..1): returns 0..1 encoded RGBA8.
-pub fn reconstruct_normal_z_f32(rgba: &[f32]) -> Vec<u8> {
-    rgba.as_chunks::<4>()
-        .0
-        .iter()
-        .flat_map(|p| {
-            let (x, y) = (p[0].clamp(-1.0, 1.0), p[1].clamp(-1.0, 1.0));
-            let z = (1.0 - x * x - y * y).max(0.0).sqrt();
-            let e = |v: f32| ((v * 0.5 + 0.5) * 255.0 + 0.5) as u8;
-            [e(x), e(y), e(z), 255]
-        })
-        .collect()
-}
-
-/// Lambert-shaded preview of a normal map lit from `light` (need not be unit length).
-pub fn shade_normals(rgba: &[u8], light: [f32; 3], ambient: f32) -> Vec<u8> {
-    let len = (light[0] * light[0] + light[1] * light[1] + light[2] * light[2]).sqrt().max(1e-6);
-    let l = light.map(|v| v / len);
-    pixels(rgba)
-        .iter()
-        .flat_map(|p| {
-            let n = normal_from_rg(p[0], p[1]);
-            let d = (n[0] * l[0] + n[1] * l[1] + n[2] * l[2]).max(0.0);
-            let v = ((ambient + (1.0 - ambient) * d).clamp(0.0, 1.0) * 255.0 + 0.5) as u8;
-            [v, v, v, 255]
         })
         .collect()
 }
@@ -281,16 +247,6 @@ impl ChannelStats {
         self.pixels > 0 && self.min[3] < 255
     }
 
-    /// Only fully transparent and fully opaque alpha (cut-outs).
-    pub fn alpha_is_binary(&self) -> bool {
-        self.has_alpha() && self.histogram[3][1..255].iter().all(|&k| k == 0)
-    }
-
-    /// Channel `c` holds one value everywhere.
-    pub fn is_constant(&self, c: Channel) -> bool {
-        self.min[c.index()] == self.max[c.index()]
-    }
-
     /// Looks like a tangent-space normal map in RG: X and Y centred on 0.5, nearly
     /// every pixel a valid unit vector, and not flat grey.
     pub fn looks_like_normal_map(&self) -> bool {
@@ -400,12 +356,8 @@ mod tests {
     use super::*;
 
     #[test]
-    fn swizzle_extract_pack() {
+    fn extract_and_pack() {
         let px = vec![10, 20, 30, 40, 50, 60, 70, 80];
-        assert_eq!(
-            swizzle(&px, [Source::Channel(Channel::B), Source::Channel(Channel::G), Source::Channel(Channel::R), Source::One]),
-            vec![30, 20, 10, 255, 70, 60, 50, 255]
-        );
         assert_eq!(extract(&px, Channel::A), vec![40, 40, 40, 255, 80, 80, 80, 255]);
         assert_eq!(extract_plane(&px, Channel::G), vec![20, 60]);
         let packed = pack(2, [Some((&px, Source::Channel(Channel::A))), None, Some((&px, Source::Inverted(Channel::R))), None], [0, 7, 0, 255]);
@@ -414,7 +366,6 @@ mod tests {
         let short = pack(3, [Some((&px, Source::Channel(Channel::R))), None, None, None], [0; 4]);
         assert_eq!(short[8], 0);
         assert_eq!(Channel::parse("Alpha"), Some(Channel::A));
-        assert_eq!(swizzle(&[1, 2, 3], [Source::Zero; 4]), Vec::<u8>::new());
     }
 
     #[test]
@@ -426,10 +377,6 @@ mod tests {
         // Pointing along +X: z ~ 0.
         let n = reconstruct_normal_z(&[255, 128, 0, 255]);
         assert!(n[2] <= 130, "{n:?}");
-        let f = reconstruct_normal_z_f32(&[0.0, 0.0, 0.0, 0.0]);
-        assert!(f[2] >= 254);
-        let lit = shade_normals(&[128, 128, 0, 255], [0.0, 0.0, 1.0], 0.0);
-        assert_eq!(lit[0], 255);
     }
 
     #[test]
@@ -455,7 +402,7 @@ mod tests {
 
         let cut = [0u8, 0, 0, 0, 0, 0, 0, 255].repeat(4);
         let s = ChannelStats::compute(&cut);
-        assert!(s.alpha_is_binary() && s.alpha_levels == 2);
+        assert!(s.alpha_levels == 2);
         let empty = ChannelStats::compute(&[]);
         assert!(!empty.has_alpha() && !empty.grey);
         // Near-white images must not overflow the range checks.

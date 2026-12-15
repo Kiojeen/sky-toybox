@@ -67,6 +67,11 @@ impl GameAtlases {
         Self { catalog, files, by_stem, list }
     }
 
+    /// The crops the Lua files give a texture, in file order.
+    pub fn regions(&self, stem: &str) -> impl Iterator<Item = &RegionDef> {
+        self.by_stem.get(&stem.to_ascii_lowercase()).into_iter().flatten().map(|&(f, r)| &self.files[f].atlas.regions[r])
+    }
+
     /// The texture an image name stands for, when the game has it.
     pub fn resolve(&self, image: &str) -> Option<String> {
         let stem = self.catalog.defs.resolve(image).to_string();

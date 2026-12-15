@@ -2,6 +2,7 @@
 //!
 //! Every bar has a fixed size, so nothing moves when a section or a panel opens.
 
+pub mod guide;
 mod rail;
 mod search;
 mod status;
@@ -22,6 +23,7 @@ const STATUS: f32 = 24.0;
 pub enum Window {
     Preferences,
     Shortcuts,
+    Tutorials,
     About,
 }
 
@@ -32,12 +34,14 @@ pub struct Shell {
     pub unsaved: Option<Then>,
     /// Only the section's view, without bars.
     pub hidden: bool,
+    /// The tutorial that is running.
+    pub guide: Option<guide::Run>,
     prefs_ui: windows::PrefsUi,
 }
 
 impl Shell {
     pub fn new() -> Self {
-        Self { search: Default::default(), show: None, unsaved: None, hidden: false, prefs_ui: Default::default() }
+        Self { search: Default::default(), show: None, unsaved: None, hidden: false, guide: None, prefs_ui: Default::default() }
     }
 }
 
@@ -63,8 +67,9 @@ pub fn keys(ctx: &egui::Context, actions: &mut Vec<Action>, walking: bool) {
                 actions.push(a);
             }
         }
-        for (n, s) in Section::ALL.into_iter().enumerate() {
-            let key = [Key::Num1, Key::Num2, Key::Num3, Key::Num4, Key::Num5, Key::Num6, Key::Num7, Key::Num8][n];
+        // Nine keys for ten sections: egui has Ctrl+0 for the size of the interface.
+        let keys = [Key::Num1, Key::Num2, Key::Num3, Key::Num4, Key::Num5, Key::Num6, Key::Num7, Key::Num8, Key::Num9];
+        for (key, s) in keys.into_iter().zip(Section::ALL) {
             if i.consume_key(Modifiers::COMMAND, key) {
                 actions.push(Action::Go(s));
             }
@@ -87,7 +92,7 @@ pub fn draw(app: &mut App, ui: &mut egui::Ui, dt: f32) {
     let p = palette();
     let all = ctx.content_rect();
     ui.painter().rect_filled(all, 0.0, p.window);
-    if crate::core::prefs::Keys::hit(&ctx, &app.prefs.keys.hide_ui) && (app.section.uses_stage() || app.shell.hidden) {
+    if crate::core::prefs::Keys::hit(&ctx, &app.prefs.keys.hide_ui) && (app.section.has_view() || app.shell.hidden) {
         app.shell.hidden = !app.shell.hidden;
     }
     if app.shell.hidden && ctx.input(|i| i.key_pressed(Key::Escape)) {
@@ -136,4 +141,5 @@ pub fn draw(app: &mut App, ui: &mut egui::Ui, dt: f32) {
     });
     search::show(app, &ctx, body);
     windows::show(app, &ctx);
+    guide::show(app, &ctx);
 }

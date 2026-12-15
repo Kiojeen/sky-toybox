@@ -61,6 +61,12 @@ impl Window {
         }
         self.freed.extend(out.textures_delta.free.iter().copied());
         out.textures_delta.clear();
+        // Two controls with one name steal each other's clicks; egui writes it over them.
+        for s in &out.shapes {
+            if let egui::Shape::Text(t) = &s.shape {
+                assert!(!t.galley.text().contains("use of widget ID"), "{} at {:?}", t.galley.text(), t.pos);
+            }
+        }
         out
     }
 
@@ -99,8 +105,29 @@ impl Window {
         self.frames(2);
     }
 
+    /// Keeps a key down for some frames.
+    pub fn hold(&mut self, key: Key, frames: usize) {
+        self.events.push(Event::Key { key, physical_key: None, pressed: true, repeat: false, modifiers: Modifiers::NONE });
+        self.wait(frames);
+        self.events.push(Event::Key { key, physical_key: None, pressed: false, repeat: false, modifiers: Modifiers::NONE });
+        self.frames(2);
+    }
+
+    /// Frames at the speed a screen shows them, for what moves with the clock.
+    pub fn wait(&mut self, frames: usize) {
+        for _ in 0..frames {
+            self.frame();
+            std::thread::sleep(std::time::Duration::from_millis(16));
+        }
+    }
+
     pub fn text(&mut self, s: &str) {
-        self.events.push(Event::Text(s.into()));
+        self.event(Event::Text(s.into()));
+    }
+
+    /// Anything else the system sends, such as copying and pasting.
+    pub fn event(&mut self, e: Event) {
+        self.events.push(e);
         self.frames(2);
     }
 
@@ -276,6 +303,10 @@ fn the_shell_at_every_size() {
             w.app.actions.push(crate::core::Action::Shortcuts);
             w.frames(3);
             w.shot("shortcuts");
+            w.press(Key::Escape, Modifiers::NONE);
+            w.app.actions.push(crate::core::Action::Tutorials);
+            w.frames(3);
+            w.shot("tutorials");
         }
     }
 }
@@ -412,7 +443,7 @@ fn names_on_screen() {
             w.hit("Add this view as a shot");
         }
         for i in 0..w.tabs().len() {
-            let at = w.tabs()[i];
+            let Some(at) = w.tabs().get(i).copied() else { break };
             w.click(at);
             w.frames(20);
             let names = w.names();

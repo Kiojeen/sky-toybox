@@ -1,6 +1,7 @@
 //! The Sprites panel: which sheet is open, the filter, and the sprites with small pictures.
 
 use super::jobs::Wants;
+use super::gallery::Tiles;
 use super::{Ask, Editor, Jump, sprites};
 use crate::core::Cx;
 use crate::sections::textures::parts::checker;
@@ -36,12 +37,12 @@ pub struct Thumb {
 }
 
 /// Every word is somewhere in the name.
-fn matches(name: &str, words: &[String]) -> bool {
+pub(super) fn matches(name: &str, words: &[String]) -> bool {
     let name = name.to_lowercase();
     words.iter().all(|w| name.contains(w))
 }
 
-fn words(filter: &str) -> Vec<String> {
+pub(super) fn words(filter: &str) -> Vec<String> {
     filter.split_whitespace().map(str::to_lowercase).collect()
 }
 
@@ -75,16 +76,16 @@ impl Editor {
         self.order.ids.clone()
     }
 
-    pub(super) fn sprites_panel(&mut self, ui: &mut egui::Ui, cx: &mut Cx, asked: &mut Option<Ask>) {
+    pub(super) fn sprites_panel(&mut self, ui: &mut egui::Ui, cx: &mut Cx, asked: &mut Option<Ask>, tiles: &mut Tiles) {
         let body = ui.max_rect().shrink(space::S);
         ui.scope_builder(egui::UiBuilder::new().max_rect(body), |ui| {
             self.sheet_picker(ui, cx);
             ui.add_space(space::XS);
-            if self.project.sheet().is_some() {
+            if self.browsing() {
+                self.all_sprites(ui, cx, tiles);
+            } else {
                 self.filter_row(ui, cx);
                 self.list(ui, cx, asked);
-            } else {
-                self.sheet_list(ui, cx, None);
             }
         });
     }
@@ -108,7 +109,7 @@ impl Editor {
             two_ends(ui.painter(), Rect::from_min_max(rect.min + vec2(10.0, 0.0), pos2(rect.right() - 26.0, rect.bottom())), &title, &note);
             let r = r.on_hover_text("Open sheets and the game's atlases");
             egui::Popup::menu(&r).close_behavior(egui::PopupCloseBehavior::CloseOnClickOutside).width(rect.width().max(300.0)).show(|ui| {
-                self.sheet_list(ui, cx, Some(360.0));
+                self.sheet_list(ui, cx);
             });
             if icon_button(ui, Icon::Folder, "Open a picture, its Lua, or a project  Ctrl+O").clicked() {
                 self.ask(Wants::Open, cx);
@@ -121,8 +122,8 @@ impl Editor {
         });
     }
 
-    /// Open sheets, then the game's atlases. `most` is the height in the popup.
-    fn sheet_list(&mut self, ui: &mut egui::Ui, cx: &mut Cx, most: Option<f32>) {
+    /// Open sheets, then the game's atlases.
+    fn sheet_list(&mut self, ui: &mut egui::Ui, cx: &mut Cx) {
         search_field(ui, &mut self.sheet_filter, "Find an atlas");
         ui.add_space(space::XS);
         let words = words(&self.sheet_filter);
@@ -138,8 +139,7 @@ impl Editor {
         let game = self.game.clone();
         let list: Vec<_> = game.iter().flat_map(|g| &g.list).filter(|a| matches(&a.stem, &words)).collect();
         let (mut switch, mut close, mut jump) = (None, None, None);
-        let tall = most.unwrap_or_else(|| ui.available_height());
-        egui::ScrollArea::vertical().id_salt("atlas-sheets").auto_shrink([false, false]).max_height(tall).show(ui, |ui| {
+        egui::ScrollArea::vertical().id_salt("atlas-sheets").auto_shrink([false, false]).max_height(360.0).show(ui, |ui| {
             ui.spacing_mut().item_spacing.y = 0.0;
             if !open.is_empty() {
                 section_label(ui, "Open");
@@ -193,10 +193,9 @@ impl Editor {
         if let Some(uid) = close {
             self.close_sheet(uid, cx);
         }
+        self.gallery.on = false;
         self.sheet_filter.clear();
-        if most.is_some() {
-            ui.close();
-        }
+        ui.close();
     }
 
     fn filter_row(&mut self, ui: &mut egui::Ui, cx: &mut Cx) {

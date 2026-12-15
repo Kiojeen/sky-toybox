@@ -52,6 +52,7 @@ impl Session {
     /// Records a step if the project changed since the last one. Call when the pointer is up,
     /// so a drag is one step.
     pub fn record(&mut self) -> bool {
+        self.look_where_the_user_looks();
         if *self.seen == self.project {
             return false;
         }
@@ -64,6 +65,17 @@ impl Session {
             self.undo.remove(0);
         }
         true
+    }
+
+    /// Which scene is open is kept in the file, but opening another one is not a change to undo
+    /// or to save.
+    fn look_where_the_user_looks(&mut self) {
+        let open = self.project.open;
+        for p in [&mut self.seen, &mut self.saved] {
+            if p.open != open && p.scene_by_id(open).is_some() {
+                Arc::make_mut(p).open = open;
+            }
+        }
     }
 
     /// Takes the project's present state as the starting point of the next step, without
@@ -260,6 +272,13 @@ fn describe(a: &Project, b: &Project) -> &'static str {
             std::cmp::Ordering::Greater => "add message",
             std::cmp::Ordering::Less => "delete message",
             std::cmp::Ordering::Equal => "message",
+        };
+    }
+    if a.sheets != b.sheets {
+        return match b.sheets.len().cmp(&a.sheets.len()) {
+            std::cmp::Ordering::Greater => "add sheet",
+            std::cmp::Ordering::Less => "delete sheet",
+            std::cmp::Ordering::Equal => "sheet edit",
         };
     }
     if a.scenes.len() != b.scenes.len() {

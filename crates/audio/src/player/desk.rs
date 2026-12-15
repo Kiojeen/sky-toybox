@@ -10,6 +10,7 @@ use crate::dsp::{Engine, FxSettings};
 use crate::mix::{BLOCK, Mix, RATE, Reader};
 use crate::resample::Kernel;
 
+use super::live::Live;
 use super::shared::{Mark, Shared};
 
 /// Seconds of fade around anything that would click: a seek, a pause, another source.
@@ -35,6 +36,7 @@ pub(super) enum Cmd {
     /// First and last frame at [`RATE`].
     MixPlay(i64, i64, u32),
     MixPause(i64, u32),
+    Live(Box<dyn Live>),
 }
 
 impl Cmd {
@@ -42,7 +44,7 @@ impl Cmd {
     fn cuts(&self) -> bool {
         match self {
             Self::Load(..) | Self::Replace(..) | Self::Bypass(_) | Self::Pause(..) | Self::Stop(_) | Self::Seek(..) | Self::MixPlay(..) | Self::MixPause(..) => true,
-            Self::Fx(_) | Self::Region(_) | Self::Loop(_) | Self::Play(_) | Self::Mix(_) => false,
+            Self::Fx(_) | Self::Region(_) | Self::Loop(_) | Self::Play(_) | Self::Mix(_) | Self::Live(_) => false,
         }
     }
 }
@@ -51,6 +53,7 @@ impl Cmd {
 pub(super) enum Old {
     Pcm(#[allow(dead_code)] Arc<Pcm>),
     Mix(#[allow(dead_code)] Arc<Mix>),
+    Live(#[allow(dead_code)] Box<dyn Live>),
 }
 
 struct MixDeck {
@@ -172,8 +175,9 @@ pub(super) struct Desk {
     bypass: bool,
     mix: MixDeck,
     mix_serial: u32,
+    live: Option<Box<dyn Live>>,
     rate: f32,
-    /// 0 silent, 1 open.
+    /// For the decks: 0 silent, 1 open.
     gate: f32,
     volume: f32,
 }
@@ -191,6 +195,7 @@ impl Desk {
             bypass: false,
             mix: MixDeck::new(),
             mix_serial: 0,
+            live: None,
             rate: RATE as f32,
             gate: 0.0,
             volume: shared.volume(),
@@ -203,10 +208,19 @@ impl Desk {
         self.rate = rate as f32;
         self.sound.set_rate(rate as f32);
         self.mix.set_rate(rate);
+        if let Some(l) = &mut self.live {
+            l.set_rate(rate);
+        }
         self.volume = self.shared.volume();
     }
 
+    /// Anything to be heard, or about to be.
     pub fn sounding(&self) -> bool {
+        self.decks() || self.live.as_ref().is_some_and(|l| l.sounding())
+    }
+
+    /// One of the decks is playing.
+    fn decks(&self) -> bool {
         self.sound.is_playing() || self.mix.playing
     }
 
@@ -214,6 +228,9 @@ impl Desk {
     pub fn settle(&mut self) {
         self.gate = 0.0;
         self.commands();
+        if let Some(l) = &mut self.live {
+            l.settle();
+        }
         self.tell(self.shared.now(), false);
     }
 
@@ -248,7 +265,7 @@ impl Desk {
                 return;
             }
             let Some(cmd) = self.held.take().or_else(|| self.rx.try_recv().ok()) else { return };
-            if self.sounding() && self.gate > 0.0 && (cmd.cuts() || matches!(cmd, Cmd::Play(_)) && self.mix.playing) {
+            if self.decks() && self.gate > 0.0 && (cmd.cuts() || matches!(cmd, Cmd::Play(_)) && self.mix.playing) {
                 self.held = Some(cmd);
                 return;
             }
@@ -342,6 +359,11 @@ impl Desk {
                 self.mix_serial = serial;
                 self.drop_last();
             }
+            Cmd::Live(mut live) => {
+                live.set_rate(self.rate as u32);
+                let old = self.live.replace(live);
+                self.retire(old.map(Old::Live));
+            }
         }
     }
 
@@ -410,19 +432,23 @@ impl Desk {
                     self.shared.sound.ended.store(self.sound_serial, Ordering::Release);
                 }
             }
-            for f in part.iter_mut() {
+            // What is played live is on top, and no seek or pause of a deck cuts into it.
+            let mut live = [[0.0f32; 2]; BLOCK];
+            if let Some(l) = &mut self.live {
+                l.add(&mut live[..part.len()], heard + (done as f64 / f64::from(self.rate) * 1e9) as u64);
+            }
+            for (f, l) in part.iter_mut().zip(live) {
                 self.gate = if shut { (self.gate - step).max(0.0) } else { (self.gate + step).min(1.0) };
                 // Volume changes glide over a few milliseconds.
                 self.volume += (target - self.volume) * 0.002;
-                let g = self.gate * self.volume;
                 for c in 0..2 {
-                    let v = f[c] * g;
+                    let v = (f[c] * self.gate + l[c]) * self.volume;
                     peak[c] = peak[c].max(v.abs());
                     f[c] = if v.is_finite() { v.clamp(-1.0, 1.0) } else { 0.0 };
                 }
                 self.shared.scope.push((f[0] + f[1]) * 0.5);
             }
-            if !self.sounding() && self.held.is_some() {
+            if !self.decks() && self.held.is_some() {
                 self.gate = 0.0;
             }
             done = end;

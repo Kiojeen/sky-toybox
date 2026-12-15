@@ -158,10 +158,6 @@ impl CreatureMaterial {
         self.textures.iter().find(|(u, _)| u == uniform).map(|(_, t)| t.as_str())
     }
 
-    /// Draws see-through.
-    pub fn is_alpha(&self) -> bool {
-        self.shader.contains("Alpha")
-    }
 }
 
 /// What the mesh file itself says; needs the file to be decoded.

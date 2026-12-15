@@ -87,6 +87,9 @@ fn every_state_at_every_size() {
             w.shot(&format!("textures-{tag}-{n}-{}", title.to_lowercase()));
         }
         w.tab("Info");
+        tex(&mut w).mode = Mode::Atlas;
+        settle(&mut w);
+        w.shot(&format!("textures-{tag}-7-atlases"));
         open_big_atlas(&mut w);
         w.shot(&format!("textures-{tag}-7-atlas"));
         w.press(Key::CloseBracket, Modifiers::NONE);
@@ -139,6 +142,39 @@ fn dialogs_and_empty_states() {
     tex(&mut w).atlas.show_paste("resource \"ImageRegion\" \"One\" { image = \"Mine\", uv = { 0, 0, 0.5, 0.5 }, color = { 1, 0.5, 0 } }\nresource \"ImageRegion\" \"Two\" { image = \"Mine\" }");
     w.frames(3);
     w.shot("textures-x-paste");
+}
+
+/// The game's packed atlases are there to pick from, ready cut, and found by their sprites.
+#[test]
+fn the_games_atlases_open_from_their_pictures() {
+    let Some(mut w) = open("gallery", SIZES[1].1) else { return };
+    tex(&mut w).mode = Mode::Atlas;
+    settle(&mut w);
+    let game = tex(&mut w).atlas.game.clone().expect("the game's atlases");
+    assert!(game.list.len() > 20 && game.list.iter().all(|a| a.sprites > 0));
+    w.press(Key::F, Modifiers::COMMAND);
+    w.frames(2);
+    w.text("heart");
+    settle(&mut w);
+    w.shot("textures-x-atlas-search");
+    let with = game.list.iter().find(|a| a.stem == "UIPackedAtlas1").expect("the first packed atlas");
+    assert!(game.regions(&with.stem).any(|r| r.name.to_lowercase().contains("heart")));
+    w.hit(&with.stem);
+    settle(&mut w);
+    let t = tex(&mut w);
+    let sheet = t.atlas.project.sheet().expect("a sheet");
+    assert_eq!((sheet.regions().len(), t.atlas.browsing()), (with.sprites, false));
+    assert!(sheet.pixels().is_some());
+    // Keys do nothing to the sheet while the gallery hides it.
+    w.press(Key::A, Modifiers::COMMAND);
+    w.press(Key::G, Modifiers::NONE);
+    w.press(Key::Delete, Modifiers::NONE);
+    w.frames(3);
+    w.shot("textures-x-atlas-open");
+    assert!(tex(&mut w).atlas.browsing());
+    assert_eq!(tex(&mut w).atlas.project.sheet().unwrap().regions().len(), with.sprites);
+    w.press(Key::Escape, Modifiers::NONE);
+    assert!(!tex(&mut w).atlas.browsing() && tex(&mut w).mode == Mode::Atlas);
 }
 
 #[test]

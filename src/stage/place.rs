@@ -253,9 +253,25 @@ impl Stage {
     }
 }
 
-/// "AP03_tree-largeA" as a person would write it: "AP03 tree large A".
+/// "AP03_tree-largeA" as a person would write it: "Tree large A, AP03". The season a thing was made
+/// for goes last, so that lists sort by what things are.
 pub fn pretty_name(raw: &str) -> String {
     let raw = raw.strip_prefix("outfit:").unwrap_or(raw);
+    let raw = raw.strip_prefix("AF_").unwrap_or(raw);
+    let letters = raw.bytes().take_while(u8::is_ascii_alphabetic).count();
+    let digits = raw.bytes().skip(letters).take_while(u8::is_ascii_digit).count();
+    let (code, rest) = raw.split_at(letters + digits);
+    let rest = rest.trim_start_matches(['_', '-']);
+    if digits == 2 && matches!(&raw[..letters], "S" | "s" | "AP") && rest.starts_with(|c: char| c.is_ascii_alphabetic()) {
+        let name = words(rest);
+        let mut chars = name.chars();
+        let first = chars.next().map(|c| c.to_ascii_uppercase()).unwrap_or_default();
+        return format!("{first}{}, {}", chars.as_str(), code.to_ascii_uppercase());
+    }
+    words(raw)
+}
+
+fn words(raw: &str) -> String {
     let mut out = String::with_capacity(raw.len() + 8);
     let chars: Vec<char> = raw.chars().collect();
     for (i, &c) in chars.iter().enumerate() {
@@ -292,8 +308,11 @@ mod tests {
     #[test]
     fn mesh_names_become_words() {
         assert_eq!(pretty_name("RainTreeLargeA"), "Rain Tree Large A");
-        assert_eq!(pretty_name("AP03_Prop-chair2"), "AP03 Prop chair 2");
+        assert_eq!(pretty_name("AP03_Prop-chair2"), "Prop chair 2, AP03");
         assert_eq!(pretty_name("outfit:Prop_Umbrella"), "Prop Umbrella");
+        assert_eq!(pretty_name("AF_S27HouseLShape_01"), "House L Shape 01, S27");
+        assert_eq!(pretty_name("s31_tree"), "Tree, S31");
+        assert_eq!(pretty_name("S27_01"), "S27 01");
         assert_eq!(pretty_name("__"), "");
     }
 

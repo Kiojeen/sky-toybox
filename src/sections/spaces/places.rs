@@ -1,9 +1,9 @@
 //! Where to build: the page that opens first, and the list of designs in the project.
 
-use super::super::studio::levels::{Levels, picture_key};
+use super::super::studio::levels::Levels;
 use super::super::studio::waiting;
 use super::{Ask, level_title, model, title_of};
-use crate::core::thumbs::{self, Thumbs};
+use crate::core::thumbs::{self, Thumbs, level_key};
 use crate::core::{Cx, Project};
 use crate::stage::Stage;
 use egui::{Align, Color32, Layout, Rect, Sense, Stroke, UiBuilder, pos2, vec2};
@@ -45,7 +45,7 @@ impl PlacePage {
         let fill = if r.hovered() { p.widget_hover } else { p.widget };
         ui.painter().rect_filled(rect, theme::RADIUS, fill);
         let pic = Rect::from_min_size(rect.min + vec2(4.0, 4.0), vec2((size.y - 8.0) * 16.0 / 9.0, size.y - 8.0));
-        match self.thumbs.get(ui.ctx(), &picture_key(&c.level)) {
+        match self.thumbs.get(ui.ctx(), &level_key(&c.level)) {
             Some(t) => {
                 ui.painter().image(t.id(), pic, Rect::from_min_max(pos2(0.0, 0.0), pos2(1.0, 1.0)), Color32::WHITE);
             }
@@ -159,7 +159,7 @@ impl PlacePage {
             }
             return;
         }
-        let missing: Vec<String> = places.iter().filter(|p| !thumbs::exists(&picture_key(&p.level))).map(|p| p.level.clone()).collect();
+        let missing: Vec<String> = places.iter().filter(|p| !thumbs::exists(&level_key(&p.level))).map(|p| p.level.clone()).collect();
         if missing.len() > 2 && icon_text_button(ui, Icon::Image, "Make pictures of the places").on_hover_text("Opens each place behind the scenes and keeps a small picture of it. This takes a few minutes; you can go on working.").clicked() {
             self.levels.start_tour(missing);
         }

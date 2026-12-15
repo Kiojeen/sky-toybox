@@ -465,6 +465,7 @@ impl Editor {
     fn take(&mut self, done: Done, cx: &mut Cx) {
         match done {
             Done::Game(g) => {
+                self.gallery.set_game(&g);
                 (self.game, self.game_loading) = (Some(g), false);
                 // Sheets waiting for the game's folder can load now.
                 for s in self.project.sheets.iter_mut().filter(|s| matches!(s.source, ImageSource::Game(_))) {
@@ -606,7 +607,7 @@ impl Editor {
         };
         let stem = match &j {
             Jump::Atlas(s) => Some(s.clone()),
-            Jump::Sprite(s) => g.sprite_home(s),
+            Jump::Sprite { stem, name } => stem.clone().or_else(|| g.sprite_home(name)),
         };
         let Some(stem) = stem else { return };
         // The project's own version first: painted on, its picture is a file beside the project.
@@ -629,7 +630,8 @@ impl Editor {
                 None => cx.notes.error(format!("The game has no atlas called {stem}")),
             },
         }
-        if let Jump::Sprite(name) = j
+        self.gallery.on = false;
+        if let Jump::Sprite { name, .. } = j
             && let Some(id) = self.project.sheet().and_then(|s| s.regions().iter().find(|r| r.def.name == name)).map(|r| r.id)
         {
             self.selected = vec![id];

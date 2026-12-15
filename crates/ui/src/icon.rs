@@ -34,6 +34,8 @@ icons! {
     Film = "R 1.8 3 12.4 10 1.4 M5 3 V13 M11 3 V13 M1.8 6.3 H5 M1.8 9.7 H5 M11 6.3 H14.2 M11 9.7 H14.2",
     Image = "R 2 2.5 12 11 1.4 O 5.6 6 1.2 M2.4 12 L6.6 8.6 L9 10.6 L11.2 8.4 L13.8 10.8",
     Sound = "M2 6.6 V9.4 M4.4 4.6 V11.4 M6.8 2.6 V13.4 M9.2 5.2 V10.8 M11.6 3.8 V12.2 M14 6.8 V9.2",
+    Live = "f O 8 8 1.7 A 8 8 4 -52 52 A 8 8 4 128 232 A 8 8 6.8 -46 46 A 8 8 6.8 134 226",
+    Music = "f O 4.6 12 2.1 f O 11.6 10.4 2.1 M6.4 12 V3.8 L13.4 2.2 V10.4 M6.4 6.4 L13.4 4.8",
     Print = "M8 1.8 L13 4.4 V9 L8 11.6 L3 9 V4.4 Z M3 4.4 L8 7 L13 4.4 M8 7 V11.6 M2 14.2 H14",
     // Navigation and tools.
     Select = "M3.6 2.4 L12.6 8 L8.6 9 L6.6 12.8 Z",
@@ -88,6 +90,7 @@ icons! {
     StarFilled = "f O 8 8 3.2 f M8 1.9 L9.8 5.8 L6.2 5.8 Z f M14.1 6.3 L10.9 9.2 L9.8 5.8 Z f M11.8 13.5 L8 11.3 L10.9 9.2 Z f M4.2 13.5 L5.1 9.2 L8 11.3 Z f M1.9 6.3 L6.2 5.8 L5.1 9.2 Z",
     Bookmark = "M4 2.2 H12 V13.8 L8 10.8 L4 13.8 Z",
     Realm = "O 8 8 6 M2 8 H14 M8 2 C4.6 5 4.6 11 8 14 M8 2 C11.4 5 11.4 11 8 14",
+    Help = "O 8 8 6 M6 6.6 C6 3.8 10 3.8 10 6.4 C10 8 8 8 8 9.4 f O 8 11.4 0.8",
     Info = "O 8 8 6 M8 7.4 V11.2 f O 8 5 0.9",
     Warning = "M8 2.2 L14.4 13.4 H1.6 Z M8 6.4 V9.8 f O 8 11.6 0.8",
     Clock = "O 8 8 6 M8 4.4 V8 L10.6 9.6",
@@ -133,6 +136,11 @@ icons! {
     AddRegion = "M2.2 5.2 V2.2 H5.2 M8 2.2 H10 M2.2 8 V10 M2.2 12.2 V13.8 H5 M13.8 2.2 V5 M11.6 7.8 V13.8 M8.6 10.8 H14.6",
     Unused = "R 2 2 12 12 1.2 M2 7 L7 2 M2 12 L12 2 M4.4 14 L14 4.4 M9.4 14 L14 9.4",
     Contrast = "O 8 8 5.8 f M8 2.2 C15.6 2.2 15.6 13.8 8 13.8 Z",
+    Piano = "R 1.8 3 12.4 10 1.2 M5.9 8.8 V13 M10.1 8.8 V13 f R 4.7 3.4 2.4 5.4 0.3 f R 8.9 3.4 2.4 5.4 0.3",
+    Record = "f O 8 8 4.8",
+    Metronome = "M5.8 2.2 H10.2 L12.8 13.6 H3.2 Z M4.1 10.4 H11.9 M8 10.4 L13.6 3.6",
+    Eraser = "M5.8 13.2 L2.4 9.8 L9.4 2.8 L13.6 7 L7.4 13.2 Z M5.8 6.4 L10 10.6 M5.8 13.2 H13.6",
+    Quantise = "M12.8 2.2 V13.8 M2.6 5 H10 M7.6 2.6 L10 5 L7.6 7.4 M2.6 11 H10 M7.6 8.6 L10 11 L7.6 13.4",
     Wand = "M2.4 13.6 L9.6 6.4 M8.2 5 L11 7.8 M11.6 1.8 V4.2 M14.2 4.4 H11.8 M13.6 8.4 V10 M6.2 2.2 V3.8 M5.4 3 H7",
 }
 
@@ -316,11 +324,6 @@ fn icon_face(ui: &mut egui::Ui, icon: Icon, size: Vec2, selected: bool, face: Fa
 /// A quiet 24-point icon button.
 pub fn icon_button(ui: &mut egui::Ui, icon: Icon, tooltip: &str) -> egui::Response {
     icon_face(ui, icon, Vec2::splat(24.0), false, Face::Quiet, tooltip)
-}
-
-/// An icon button with the normal button fill, for icon-only actions beside text buttons.
-pub fn icon_button_raised(ui: &mut egui::Ui, icon: Icon, tooltip: &str) -> egui::Response {
-    icon_face(ui, icon, Vec2::splat(24.0), false, Face::Raised, tooltip)
 }
 
 /// An icon button that stays lit while `selected`.

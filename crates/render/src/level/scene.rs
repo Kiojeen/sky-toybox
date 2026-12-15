@@ -10,7 +10,7 @@ use data::game::level::{Level, LevelEvent};
 use data::game::mesh;
 use data::game::terrain::TerrainMaterialDef;
 
-pub use super::load::load;
+pub use super::load::{load, load_texture, texture_for};
 pub use data::game::Progress;
 
 /// Vertex layout for placed meshes (shared by all instances of a mesh).
@@ -166,10 +166,10 @@ pub fn event_state(events: &[LevelEvent], objects: usize, running: impl Fn(&str)
     state
 }
 
-pub(super) fn convert_mesh(name: &str, m: mesh::Mesh) -> MeshData {
-    let n = m.positions.len();
+/// A mesh's vertices as the GPU takes them.
+pub(super) fn mesh_vertices(m: &mesh::Mesh) -> Vec<MeshVertex> {
     let uv = |set: usize, i: usize| m.uv[set].get(i).copied().unwrap_or(Vec2::ZERO).to_array();
-    let vertices = (0..n)
+    (0..m.positions.len())
         .map(|i| {
             let nrm = m.normals.get(i).copied().unwrap_or(Vec3::Y);
             let q = |v: f32| (v.clamp(-1.0, 1.0) * 127.0).round() as i8;
@@ -182,10 +182,13 @@ pub(super) fn convert_mesh(name: &str, m: mesh::Mesh) -> MeshData {
                 uv3: uv(3, i),
             }
         })
-        .collect();
+        .collect()
+}
+
+pub(super) fn convert_mesh(name: &str, m: mesh::Mesh) -> MeshData {
     MeshData {
         name: name.to_string(),
-        vertices,
+        vertices: mesh_vertices(&m),
         indices: m.indices,
         light_remap: m.light_remap,
         bbox_min: m.bbox_min,

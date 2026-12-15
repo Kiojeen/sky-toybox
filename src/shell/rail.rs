@@ -26,13 +26,14 @@ pub fn show(app: &mut App, ui: &mut egui::Ui) {
         let r = Rect::from_min_size(pos2(rect.left(), y), vec2(rect.width() - 1.0, tall));
         y += tall;
         if s == Section::Home {
-            // Home stands apart: the ones below are places to work.
+            // Home stands apart: the others are places to work.
             y += space::XS;
             ui.painter().hline(r.x_range().shrink(space::M), y, Stroke::new(1.0, p.hairline));
             y += space::XS;
         }
         let tip = format!("{}\n{}", s.title(), s.purpose());
-        if item(ui, r, s.icon(), s.title(), app.section == s, &tip, &format!("Ctrl+{}", i + 1)) {
+        let keys = if i < 9 { format!("Ctrl+{}", i + 1) } else { String::new() };
+        if item(ui, r, s.icon(), s.title(), app.section == s, &tip, &keys) {
             app.actions.push(Action::Go(s));
         }
     }
@@ -66,7 +67,9 @@ fn item(ui: &mut egui::Ui, r: Rect, icon: Icon, name: &str, on: bool, tip: &str,
         let (head, body) = tip.split_once('\n').unwrap_or((tip, ""));
         ui.horizontal(|ui| {
             ui.label(Type::Strong.text(head));
-            ui::widgets::key_hint(ui, keys);
+            if !keys.is_empty() {
+                ui::widgets::key_hint(ui, keys);
+            }
         });
         if !body.is_empty() {
             ui.label(Type::Body.weak(body));

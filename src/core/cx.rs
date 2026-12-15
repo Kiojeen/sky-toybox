@@ -16,15 +16,17 @@ pub enum Section {
     Avatar,
     World,
     Spaces,
+    Live,
     Film,
     Textures,
     Audio,
+    Music,
     Print,
 }
 
 impl Section {
-    pub const ALL: [Section; 8] =
-        [Self::Home, Self::Avatar, Self::World, Self::Spaces, Self::Film, Self::Textures, Self::Audio, Self::Print];
+    pub const ALL: [Section; 10] =
+        [Self::Home, Self::Avatar, Self::World, Self::Spaces, Self::Live, Self::Film, Self::Textures, Self::Audio, Self::Music, Self::Print];
 
     pub fn title(self) -> &'static str {
         match self {
@@ -32,9 +34,11 @@ impl Section {
             Self::Avatar => "Avatar",
             Self::World => "World",
             Self::Spaces => "Spaces",
+            Self::Live => "Live",
             Self::Film => "Film",
             Self::Textures => "Textures",
             Self::Audio => "Audio",
+            Self::Music => "Music",
             Self::Print => "Print",
         }
     }
@@ -46,9 +50,11 @@ impl Section {
             Self::Avatar => "Dress, dye and pose kids, pick emotes, take pictures, export models",
             Self::World => "Explore Sky's levels, place kids and props, save camera spots",
             Self::Spaces => "Furnish your nest and shared spaces, plan shared memories, write messages",
+            Self::Live => "See the world your game has loaded right now and fly through it",
             Self::Film => "Cut shots, move the camera, lay music and titles, export a video",
             Self::Textures => "View, edit and export textures, cut up and pack icon atlases",
             Self::Audio => "Listen to the game's sounds and music, change them, save them",
+            Self::Music => "Play the game's instruments, record and edit sheets, practise them",
             Self::Print => "Put a kid on a stand and make a solid model for a 3D printer",
         }
     }
@@ -59,9 +65,11 @@ impl Section {
             Self::Avatar => Icon::Kid,
             Self::World => Icon::World,
             Self::Spaces => Icon::Cube,
+            Self::Live => Icon::Live,
             Self::Film => Icon::Film,
             Self::Textures => Icon::Image,
             Self::Audio => Icon::Sound,
+            Self::Music => Icon::Music,
             Self::Print => Icon::Print,
         }
     }
@@ -69,6 +77,11 @@ impl Section {
     /// Shows the shared 3D stage.
     pub fn uses_stage(self) -> bool {
         matches!(self, Self::Avatar | Self::World | Self::Spaces | Self::Film)
+    }
+
+    /// Shows a world that is worth the whole window.
+    pub fn has_view(self) -> bool {
+        self.uses_stage() || self == Self::Live
     }
 }
 
@@ -84,6 +97,12 @@ pub enum Action {
     Redo,
     Preferences,
     Shortcuts,
+    /// The list of tutorials.
+    Tutorials,
+    /// Start the tutorial with this id.
+    Guide(&'static str),
+    /// Open a short film that shows what Film can do.
+    ExampleFilm,
     About,
     Palette,
     /// Read the game from this folder.
@@ -109,6 +128,13 @@ pub enum Action {
     ShowTexture(String),
     /// Open a sound in Audio.
     ShowSound { bank: String, name: String },
+    /// Play the instrument that a sound belongs to, on the pad in Music.
+    PlayOnPad { bank: String, name: String },
+    /// Take up an instrument in Music, by its id.
+    Instrument(String),
+    /// Open a sheet of the user's, or one kept in the project, in Music.
+    OpenSheet(PathBuf),
+    OpenProjectSheet(u64),
     /// Put a sound on the film's timeline at the playhead.
     SoundToFilm(SoundPick),
     /// A new shot from what the stage shows now.

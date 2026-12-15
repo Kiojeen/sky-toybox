@@ -61,6 +61,8 @@ pub(super) struct ObjectGpu {
     pub glow: [f32; 4],
     /// UV scale and offset.
     pub uv: [f32; 4],
+    /// Offset and scroll per second of the second texture.
+    pub uv2: [f32; 4],
 }
 
 /// `Layer` in `common.wgsl`: a terrain material, or one terrain-material object.
@@ -181,7 +183,13 @@ struct MeshDrawer<'a> {
     textures: Option<usize>,
 }
 
-impl MeshDrawer<'_> {
+impl<'a> MeshDrawer<'a> {
+    fn new(pass: &mut wgpu::RenderPass<'_>, scene: &'a GpuScene) -> Self {
+        pass.set_bind_group(0, &scene.frame_bg, &[]);
+        pass.set_index_buffer(scene.mesh_indices.slice(..), wgpu::IndexFormat::Uint32);
+        Self { scene, textures: None }
+    }
+
     fn draw(&mut self, pass: &mut wgpu::RenderPass<'_>, d: &DrawItem) {
         if self.textures != Some(d.bind_group) {
             pass.set_bind_group(1, &self.scene.tex_groups[d.bind_group], &[]);
@@ -248,6 +256,8 @@ impl LevelRenderer {
             }
         }
         let visible = self.scene.as_ref().map(|s| Visible::new(s, input, height)).unwrap_or_default();
+        let all = FrameInput { hidden: &[], hidden_layers: &[], selected: &[], ..*input };
+        let guests = self.guests.as_ref().map(|s| Visible::new(s, &all, height)).unwrap_or_default();
         let reflects = input.screen_reflections && visible.water.is_some() && self.scene.as_ref().is_some_and(|s| s.clear_water);
         let plan = self.temporal.plan(input, reflects);
         if let Some(c) = visible.clouds {
@@ -272,7 +282,7 @@ impl LevelRenderer {
             let uniform = frame_uniform(input, targets, proj, rotation, before, eye_moved.extend(pass.weight), pass.reflect);
             set_buffer(device, encoder, &self.frame_buf, bytemuck::bytes_of(&uniform));
             self.temporal.last_shift = Vec2::new(pass.jitter.x, -pass.jitter.y);
-            self.draw_scene(encoder, targets, &visible, reflects);
+            self.draw_scene(encoder, targets, &visible, &guests, input.eye, reflects);
             self.full(encoder, "taa", &targets.taa_view, &self.pipelines.taa, &targets.taa_bg);
             if keep {
                 encoder.copy_texture_to_texture(
@@ -320,11 +330,15 @@ impl LevelRenderer {
     }
 
     /// Passes 1 to 4.
-    fn draw_scene(&self, encoder: &mut wgpu::CommandEncoder, targets: &Targets, visible: &Visible, keep_depth: bool) {
+    fn draw_scene(&self, encoder: &mut wgpu::CommandEncoder, targets: &Targets, visible: &Visible, guests: &Visible, eye: Vec3, keep_depth: bool) {
         // 1-2: opaque scene into HDR.
         {
             let depth = Some((&targets.depth_view, Some(wgpu::LoadOp::Clear(0.0))));
             let mut pass = color_pass(encoder, "scene", &targets.hdr_view, CLEAR, depth);
+            // Guests first: the level's water comes last of all and is drawn over what is in it.
+            if let Some(scene) = &self.guests {
+                self.draw_opaque(&mut pass, scene, targets, guests);
+            }
             if let Some(scene) = &self.scene {
                 self.draw_opaque(&mut pass, scene, targets, visible);
             }
@@ -347,18 +361,23 @@ impl LevelRenderer {
         // 3: atmosphere composite into the second HDR target.
         self.full(encoder, "atmosphere", &targets.hdr2_view, &self.pipelines.atmosphere, &targets.atmosphere_bg);
 
-        // 4: blended objects, back to front.
-        let Some(scene) = self.scene.as_ref().filter(|_| !visible.blended.is_empty()) else {
+        // 4: blended objects, back to front, the level's and the guests' among each other.
+        let far = |d: &DrawItem| d.center.distance_squared(eye);
+        let level = self.scene.iter().flat_map(|s| visible.blended.iter().map(move |d| (s, *d)));
+        let others = self.guests.iter().flat_map(|s| guests.blended.iter().map(move |d| (s, *d)));
+        let mut blended: Vec<(&GpuScene, &DrawItem)> = level.chain(others).collect();
+        if blended.is_empty() {
             return;
-        };
+        }
+        if !guests.blended.is_empty() {
+            blended.sort_by(|a, b| far(b.1).total_cmp(&far(a.1)));
+        }
         let depth = Some((&targets.depth_view, None));
         let mut pass = color_pass(encoder, "blended", &targets.hdr2_view, wgpu::LoadOp::Load, depth);
-        pass.set_bind_group(0, &scene.frame_bg, &[]);
         pass.set_bind_group(2, &targets.solid_bg, &[]);
-        pass.set_index_buffer(scene.mesh_indices.slice(..), wgpu::IndexFormat::Uint32);
-        let mut meshes = MeshDrawer { scene, textures: None };
+        let mut meshes: Option<MeshDrawer> = None;
         let mut current = None;
-        for d in &visible.blended {
+        for (scene, d) in blended {
             if current != Some(d.family) {
                 pass.set_pipeline(match d.family {
                     ShaderFamily::Translucent => &self.pipelines.mesh_translucent,
@@ -367,7 +386,11 @@ impl LevelRenderer {
                 });
                 current = Some(d.family);
             }
-            meshes.draw(&mut pass, d);
+            let drawer = match meshes.take().filter(|m| std::ptr::eq(m.scene, scene)) {
+                Some(m) => m,
+                None => MeshDrawer::new(&mut pass, scene),
+            };
+            meshes.insert(drawer).draw(&mut pass, d);
         }
     }
 
@@ -393,8 +416,7 @@ impl LevelRenderer {
                 pass.draw_indexed(d.indices.clone(), 0, d.entry..d.entry + 1);
             }
         }
-        pass.set_index_buffer(scene.mesh_indices.slice(..), wgpu::IndexFormat::Uint32);
-        let mut meshes = MeshDrawer { scene, textures: None };
+        let mut meshes = MeshDrawer::new(pass, scene);
         let pipes = [&self.pipelines.mesh_opaque, &self.pipelines.mesh_cutout, &self.pipelines.mesh_unlit];
         for (draws, pipe) in visible.opaque.iter().zip(pipes) {
             if !draws.is_empty() {

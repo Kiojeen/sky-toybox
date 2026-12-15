@@ -5,6 +5,7 @@
 
 mod cameras;
 mod details;
+pub mod example;
 mod export;
 mod lanes;
 mod look;
@@ -149,6 +150,20 @@ impl Film {
             thumbs: HashMap::new(),
             reveal: false,
         }
+    }
+
+    pub fn is_playing(&self) -> bool {
+        self.playing
+    }
+
+    /// The export window is open, or the film is being written.
+    pub fn is_exporting(&self) -> bool {
+        self.export.open || self.export.is_running()
+    }
+
+    /// Goes to the start, as for a film that has just been opened.
+    pub fn rewind(&mut self) {
+        (self.at, self.playing, self.sel, self.loose, self.drawn) = (0.0, false, Sel::Shot, None, None);
     }
 
     /// The shot under the playhead: its index and the time inside it.

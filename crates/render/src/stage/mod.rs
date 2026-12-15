@@ -14,7 +14,6 @@ pub mod maps;
 mod pipelines;
 mod pose;
 mod prepare;
-mod preview;
 pub mod realm;
 mod strokes;
 mod sync;
@@ -132,12 +131,6 @@ pub struct AvatarRenderState {
     last_map_sig: (String, Vec<MapMeshPlacement>),
     /// Pictures drawn instead of the game's textures, by texture name.
     repaints: HashMap<String, Arc<(u32, u32, Vec<u8>)>>,
-    preview_pipeline: wgpu::RenderPipeline,
-    preview_color_tex: wgpu::Texture,
-    preview_color_view: wgpu::TextureView,
-    preview_depth_view: wgpu::TextureView,
-    preview_frame_buf: wgpu::Buffer,
-    preview_frame_bg: wgpu::BindGroup,
 }
 
 /// The GPU side of a scene that is not on the stage. See [`AvatarRenderState::swap_scene`].
@@ -269,51 +262,6 @@ impl AvatarRenderState {
             particle_layout,
         };
         let pipelines = build_scene_pipelines(device, &sources, SAMPLE_COUNT);
-        let preview_pipeline =
-            make_avatar_pipeline(device, &sources, "placeable_preview_pipeline", None, true, 1);
-
-        let preview_ext = wgpu::Extent3d {
-            width: 96,
-            height: 96,
-            depth_or_array_layers: 1,
-        };
-        let preview_color_tex = device.create_texture(&wgpu::TextureDescriptor {
-            label: Some("preview_color"),
-            size: preview_ext,
-            mip_level_count: 1,
-            sample_count: 1,
-            dimension: wgpu::TextureDimension::D2,
-            format: SCENE_FORMAT,
-            usage: wgpu::TextureUsages::RENDER_ATTACHMENT | wgpu::TextureUsages::COPY_SRC,
-            view_formats: &[],
-        });
-        let preview_color_view = preview_color_tex.create_view(&Default::default());
-        let preview_depth_tex = device.create_texture(&wgpu::TextureDescriptor {
-            label: Some("preview_depth"),
-            size: preview_ext,
-            mip_level_count: 1,
-            sample_count: 1,
-            dimension: wgpu::TextureDimension::D2,
-            format: wgpu::TextureFormat::Depth32Float,
-            usage: wgpu::TextureUsages::RENDER_ATTACHMENT,
-            view_formats: &[],
-        });
-        let preview_depth_view = preview_depth_tex.create_view(&Default::default());
-        let preview_frame_buf = device.create_buffer(&wgpu::BufferDescriptor {
-            label: Some("preview_frame_buf"),
-            size: std::mem::size_of::<FrameUniforms>() as u64,
-            usage: wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST,
-            mapped_at_creation: false,
-        });
-        let preview_frame_bg = device.create_bind_group(&wgpu::BindGroupDescriptor {
-            label: Some("preview_frame_bg"),
-            layout: &frame_bgl,
-            entries: &[wgpu::BindGroupEntry {
-                binding: 0,
-                resource: preview_frame_buf.as_entire_binding(),
-            }],
-        });
-
         let frame_buffer = device.create_buffer(&wgpu::BufferDescriptor {
             label: Some("frame_uniforms"),
             size: std::mem::size_of::<FrameUniforms>() as u64,
@@ -450,12 +398,6 @@ impl AvatarRenderState {
             posed_joints_src: None,
             last_map_sig: (String::new(), Vec::new()),
             repaints: HashMap::new(),
-            preview_pipeline,
-            preview_color_tex,
-            preview_color_view,
-            preview_depth_view,
-            preview_frame_buf,
-            preview_frame_bg,
         }
     }
 

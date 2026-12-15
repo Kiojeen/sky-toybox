@@ -200,6 +200,20 @@ impl Textures {
         }
     }
 
+    pub fn is_on_atlases(&self) -> bool {
+        self.mode == Mode::Atlas
+    }
+
+    /// The open atlas and how many of its sprites are selected.
+    pub fn atlas_open(&self) -> Option<usize> {
+        (self.mode == Mode::Atlas && !self.atlas.browsing()).then_some(self.atlas.selected.len())
+    }
+
+    /// A picture is open in the viewer.
+    pub fn is_viewing(&self) -> bool {
+        self.mode == Mode::Viewer && self.selected.is_some()
+    }
+
     // ---- the game's textures ----
 
     /// Work that goes on whichever section is open: exports, repaints and the files they are
@@ -620,7 +634,14 @@ impl Pane for Textures {
         self.take_files(cx);
         self.keys(cx);
         if self.mode == Mode::Atlas {
-            self.atlas.show(ui, cx);
+            if let Some(t) = &mut self.thumbs {
+                self.dirty |= t.poll();
+            }
+            let (thumbs, items) = (&mut self.thumbs, &self.items);
+            self.atlas.show(ui, cx, &mut |key| thumbs.as_mut()?.get(items.as_ref()?.index(key)?).cloned());
+            if let Some(t) = &mut self.thumbs {
+                t.flush();
+            }
             return;
         }
         if !ready {
@@ -663,7 +684,7 @@ impl Pane for Textures {
             }
         });
         let mut mode = self.mode;
-        if segmented(ui, &mut mode, &[(Mode::Library, "Library"), (Mode::Viewer, "Viewer"), (Mode::Atlas, "Atlas editor")]) {
+        if segmented(ui, &mut mode, &[(Mode::Library, "Library"), (Mode::Viewer, "Viewer"), (Mode::Atlas, "Atlases")]) {
             self.set_mode(mode, cx);
         }
     }

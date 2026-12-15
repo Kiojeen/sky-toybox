@@ -76,7 +76,7 @@ pub fn draw(rig: &Rig, r: &mut LevelRenderer, scene: &SceneData, eye: Eye, chang
 }
 
 /// [`draw`] with a choice of hidden and highlighted objects.
-fn draw_some(
+pub fn draw_some(
     rig: &Rig,
     r: &mut LevelRenderer,
     scene: &SceneData,
@@ -517,7 +517,8 @@ fn every_level_loads() {
 }
 
 /// Ground level pictures for judging grass and lights. `TOYBOX_LEVELS` picks the levels,
-/// `TOYBOX_SPOT` a patch of plants and `TOYBOX_AT=x,y,z` a place.
+/// `TOYBOX_SPOT` a patch of plants and `TOYBOX_AT=x,y,z,far` a place
+/// and how far to stand from it.
 #[test]
 #[ignore = "for looking at"]
 fn ground_pictures() {
@@ -526,7 +527,7 @@ fn ground_pictures() {
     let only = std::env::var("TOYBOX_SPOT").ok().and_then(|s| s.parse::<usize>().ok());
     let at = std::env::var("TOYBOX_AT").ok().and_then(|s| {
         let v: Vec<f32> = s.split(',').filter_map(|n| n.parse().ok()).collect();
-        <[f32; 3]>::try_from(v).ok()
+        <[f32; 4]>::try_from(v).ok()
     });
     let levels = std::env::var("TOYBOX_LEVELS").unwrap_or_else(|_| "Prairie_ButterflyFields,Rain,DayEnd".into());
     for name in levels.split(',') {
@@ -534,8 +535,9 @@ fn ground_pictures() {
         let mut r = rig.renderer(&scene, (960, 540));
         for (n, yaw) in [0.6f32, 2.2, 3.7, 5.2, 1.4, 3.0].into_iter().enumerate() {
             let mut eye = Eye { yaw, pitch: -0.18, ..Eye::spawn(&scene) };
-            if let Some([x, y, z]) = at {
-                (eye.at, eye.pitch) = (Vec3::new(x, y, z), 0.1);
+            if let Some([x, y, z, back]) = at {
+                eye.pitch = 0.0;
+                eye.at = Vec3::new(x, y, z) - eye.forward() * back;
             }
             if let Some(p) = only.and_then(|i| scene.level.plants.get(i + n)) {
                 eye.at = p.center - eye.forward() * 5.0 + Vec3::Y * 0.5;

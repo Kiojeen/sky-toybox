@@ -13,6 +13,17 @@ fn file(project: &Path) -> Option<PathBuf> {
     Some(data::paths::cache_base()?.join(DIRS.dir_name).join("projects").join(format!("{h:016x}.png")))
 }
 
+/// The name a level's picture goes by. The number goes up when levels look different, so that old
+/// pictures are drawn again.
+pub fn level_key(id: &str) -> PathBuf {
+    PathBuf::from(format!("level:{id}:2"))
+}
+
+/// When the picture was made.
+pub fn made(project: &Path) -> Option<SystemTime> {
+    std::fs::metadata(file(project)?).and_then(|m| m.modified()).ok()
+}
+
 /// Whether there is a picture from earlier.
 pub fn exists(project: &Path) -> bool {
     file(project).is_some_and(|f| f.is_file())

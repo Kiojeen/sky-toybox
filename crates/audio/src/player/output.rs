@@ -11,7 +11,7 @@ use std::time::{Duration, Instant};
 
 use anyhow::{Context, Result, anyhow};
 use cpal::traits::{DeviceTrait, HostTrait, StreamTrait};
-use cpal::{ErrorKind, FromSample, SampleFormat, SizedSample};
+use cpal::{BufferSize, ErrorKind, FromSample, SampleFormat, SizedSample, SupportedBufferSize};
 
 use crate::mix::{BLOCK, RATE};
 
@@ -28,6 +28,16 @@ const TICK: Duration = Duration::from_millis(200);
 const PULL: Duration = Duration::from_millis(5);
 /// Time between tries when the device keeps failing.
 const RETRY: Duration = Duration::from_millis(500);
+/// Frames asked for at a time while somebody plays by hand: 5 ms at 48 kHz. Shorter is not heard
+/// as faster and starts to drop out on a busy machine.
+const SHORT: u32 = 256;
+
+pub(super) enum Order {
+    /// For the callback.
+    Pass(Box<Cmd>),
+    /// See whether there is something to play.
+    Wake,
+}
 
 /// Brings the desk home when the stream drops its callback.
 struct Carrier {
@@ -47,6 +57,8 @@ struct Line {
     _stream: cpal::Stream,
     home: Receiver<Box<Desk>>,
     quiet: Option<Instant>,
+    /// Opened for playing by hand.
+    short: bool,
 }
 
 pub(super) struct Control {
@@ -79,7 +91,7 @@ impl Control {
     }
 
     /// Runs until the player is dropped.
-    pub fn run(mut self, orders: &Receiver<Cmd>) {
+    pub fn run(mut self, orders: &Receiver<Order>) {
         loop {
             let wait = match (&self.line, &self.pull) {
                 (Some(_), _) => Some(TICK),
@@ -97,8 +109,10 @@ impl Control {
                     Err(_) => return,
                 },
             };
-            for cmd in first.into_iter().chain(std::iter::from_fn(|| orders.try_recv().ok())) {
-                self.feed(cmd);
+            for order in first.into_iter().chain(std::iter::from_fn(|| orders.try_recv().ok())) {
+                if let Order::Pass(cmd) = order {
+                    self.feed(*cmd);
+                }
             }
             self.tend();
             while self.trash.try_recv().is_ok() {}
@@ -134,14 +148,20 @@ impl Control {
     }
 
     fn tend(&mut self) {
+        let hold = self.shared.hold.load(Ordering::Relaxed);
         if let Some(line) = &mut self.line {
-            if self.shared.busy.load(Ordering::Relaxed) {
+            if hold || self.shared.busy.load(Ordering::Relaxed) {
                 line.quiet = None;
             } else {
                 line.quiet.get_or_insert_with(Instant::now);
             }
-            if self.shared.broken.load(Ordering::Relaxed) || line.quiet.is_some_and(|t| t.elapsed() > IDLE) {
+            let longer = hold && !line.short;
+            if self.shared.broken.load(Ordering::Relaxed) || longer || line.quiet.is_some_and(|t| t.elapsed() > IDLE) {
                 self.close();
+                if longer {
+                    // Nothing went wrong, so there is no reason to wait with the next.
+                    self.tried = None;
+                }
             }
         }
         let Some(desk) = &mut self.desk else { return };
@@ -163,12 +183,12 @@ impl Control {
             return;
         }
         desk.settle();
-        if !desk.sounding() {
+        if !desk.sounding() && (!hold || self.silent) {
             return;
         }
         if !self.silent && self.tried.is_none_or(|t| t.elapsed() > RETRY) {
             self.tried = Some(Instant::now());
-            let problem = match self.open() {
+            let problem = match self.open(hold) {
                 Ok(name) => {
                     self.say(Some(name), None);
                     return;
@@ -192,6 +212,7 @@ impl Control {
         let Some(line) = self.line.take() else { return };
         let Line { _stream: stream, home, .. } = line;
         drop(stream);
+        self.shared.ahead.store(0, Ordering::Relaxed);
         self.take_home(&home);
         self.shared.broken.store(false, Ordering::Relaxed);
         self.shared.busy.store(false, Ordering::Relaxed);
@@ -206,7 +227,7 @@ impl Control {
         }
     }
 
-    fn open(&mut self) -> Result<String> {
+    fn open(&mut self, short: bool) -> Result<String> {
         let device = cpal::default_host().default_output_device().context("No sound output found")?;
         let name = device.description().map_or_else(|_| "Default output".into(), |d| d.name().to_string());
         let config = device.default_output_config().with_context(|| format!("{name} gives no sound format"))?;
@@ -220,20 +241,35 @@ impl Control {
                 .unwrap_or(config)
         };
         let format = config.sample_format();
+        let frames = match config.buffer_size() {
+            SupportedBufferSize::Range { min, max } if short && min <= max => Some(SHORT.clamp(*min, *max)),
+            _ => None,
+        };
         let cfg: cpal::StreamConfig = config.into();
+        if let Some(n) = frames {
+            let cfg = cpal::StreamConfig { buffer_size: BufferSize::Fixed(n), ..cfg };
+            // A device that will not have it is asked again in its own way.
+            if let Ok(name) = self.start(&device, &name, cfg, format, short) {
+                return Ok(name);
+            }
+        }
+        self.start(&device, &name, cfg, format, short)
+    }
+
+    fn start(&mut self, device: &cpal::Device, name: &str, cfg: cpal::StreamConfig, format: SampleFormat, short: bool) -> Result<String> {
         let (home_tx, home) = sync_channel(1);
         let Some(mut desk) = self.desk.take() else { return Err(anyhow!("no player")) };
         desk.set_rate(cfg.sample_rate);
         let carrier = Carrier { desk: Some(desk), home: home_tx };
         let shared = Arc::clone(&self.shared);
         let stream = match format {
-            SampleFormat::F32 => build::<f32>(&device, cfg, carrier, shared),
-            SampleFormat::I16 => build::<i16>(&device, cfg, carrier, shared),
-            SampleFormat::U16 => build::<u16>(&device, cfg, carrier, shared),
-            SampleFormat::I32 => build::<i32>(&device, cfg, carrier, shared),
-            SampleFormat::F64 => build::<f64>(&device, cfg, carrier, shared),
-            SampleFormat::I8 => build::<i8>(&device, cfg, carrier, shared),
-            SampleFormat::U8 => build::<u8>(&device, cfg, carrier, shared),
+            SampleFormat::F32 => build::<f32>(device, cfg, carrier, shared),
+            SampleFormat::I16 => build::<i16>(device, cfg, carrier, shared),
+            SampleFormat::U16 => build::<u16>(device, cfg, carrier, shared),
+            SampleFormat::I32 => build::<i32>(device, cfg, carrier, shared),
+            SampleFormat::F64 => build::<f64>(device, cfg, carrier, shared),
+            SampleFormat::I8 => build::<i8>(device, cfg, carrier, shared),
+            SampleFormat::U8 => build::<u8>(device, cfg, carrier, shared),
             other => {
                 drop(carrier);
                 Err(anyhow!("{name} wants {other} samples, which are not supported"))
@@ -242,7 +278,7 @@ impl Control {
         .and_then(|s| s.play().context("The sound output does not start").map(|()| s));
         match stream {
             Ok(stream) => {
-                self.line = Some(Line { _stream: stream, home, quiet: None });
+                self.line = Some(Line { _stream: stream, home, quiet: None, short });
                 Ok(format!("{name}, {} kHz", f64::from(cfg.sample_rate) / 1000.0))
             }
             Err(e) => {
@@ -274,6 +310,7 @@ where
         // How long until this block is heard. Some drivers report nonsense; half a second is
         // more than any of them really hold back.
         let ahead = t.playback.saturating_duration_since(t.callback).min(Duration::from_millis(500));
+        shared.ahead.store((ahead.as_micros() as u32).max(1), Ordering::Relaxed);
         let start = pace.next(shared.now() + ahead.as_nanos() as u64, (out.len() / channels) as f64 / rate);
         for (n, chunk) in out.chunks_mut(BLOCK * channels).enumerate() {
             let frames = chunk.len() / channels;

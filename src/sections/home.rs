@@ -2,9 +2,9 @@
 
 use super::Pane;
 use crate::core::session::lost_work;
-use crate::core::thumbs::Thumbs;
-use crate::core::{Action, Cx, Section};
 use super::spaces::prefs::Mode;
+use crate::core::thumbs::{self, Thumbs, level_key};
+use crate::core::{Action, Cx, EMBLEM, Section, crash};
 use crate::stage::Stage;
 use egui::{Align2, Color32, Rect, Sense, Stroke, UiBuilder, pos2, vec2};
 use ui::icon::{Icon, icon_text_button, paint_icon, primary_button};
@@ -19,7 +19,15 @@ pub struct Home {
     thumbs: Thumbs,
     /// Unsaved work of a run that ended badly; looked up once.
     lost: Option<Vec<(PathBuf, SystemTime)>>,
+    /// What an earlier run wrote when it stopped on an error; looked up once.
+    report: Option<Option<String>>,
+    /// Levels that have a picture, newest first, and the last frame that showed them.
+    places: (Vec<usize>, u64),
 }
+
+/// Room the two columns take; on wide windows the sections stand in pairs.
+const NARROW: f32 = 1120.0;
+const WIDE: f32 = 1560.0;
 
 /// Quick starts under each section: what it says, and what it does.
 fn starts(s: Section, cx: &Cx) -> Vec<(&'static str, Vec<Action>)> {
@@ -38,9 +46,11 @@ fn starts(s: Section, cx: &Cx) -> Vec<(&'static str, Vec<Action>)> {
             ("Plan a memory", vec![Action::ShowDesigns(Mode::Memories)]),
             ("Write a message", vec![Action::ShowDesigns(Mode::Messages)]),
         ],
+        Section::Live => vec![("Look into the game", vec![])],
         Section::Film => vec![("Open the timeline", vec![]), ("Film this scene", vec![Action::ShotFromView])],
         Section::Textures => vec![("Browse textures", vec![])],
         Section::Audio => vec![("Browse sounds", vec![])],
+        Section::Music => vec![("Play an instrument", vec![])],
         Section::Print => vec![("Prepare a figure", vec![])],
     }
 }
@@ -48,10 +58,12 @@ fn starts(s: Section, cx: &Cx) -> Vec<(&'static str, Vec<Action>)> {
 impl Pane for Home {
     fn show(&mut self, ui: &mut egui::Ui, cx: &mut Cx, _stage: &mut Stage) {
         let area = ui.max_rect();
-        let width = (area.width() - 2.0 * space::XL).min(1120.0);
+        let room = area.width() - 2.0 * space::XL;
+        let pairs = room >= WIDE - 100.0;
+        let width = room.min(if pairs { WIDE } else { NARROW });
         egui::ScrollArea::vertical().id_salt("home").auto_shrink(false).show(ui, |ui| {
             let left = ((area.width() - width) * 0.5).max(space::XL).round();
-            let top = (area.height() * 0.06).clamp(space::L, 56.0).round();
+            let top = (area.height() * 0.06).clamp(space::L, 96.0).round();
             let two = width > 820.0;
             let list = if two { 340.0 } else { width };
             let origin = ui.cursor().min + vec2(left, top);
@@ -63,7 +75,9 @@ impl Pane for Home {
             let wide = origin.x + width - x;
             let mut b = ui.new_child(UiBuilder::new().id_salt("sections").max_rect(Rect::from_min_size(pos2(x, y), vec2(wide, 4000.0))));
             b.set_max_width(wide);
-            sections(&mut b, cx);
+            sections(&mut b, cx, pairs);
+            b.add_space(space::XL);
+            self.places(&mut b, cx);
             let bottom = used.bottom().max(b.min_rect().bottom()) + space::XL;
             ui.allocate_rect(Rect::from_min_max(ui.cursor().min, pos2(area.left() + left + width, bottom)), Sense::hover());
         });
@@ -76,8 +90,16 @@ impl Pane for Home {
 
 impl Home {
     fn projects(&mut self, ui: &mut egui::Ui, cx: &mut Cx) {
-        ui.label(Type::Display.text("Sky Toybox"));
-        ui.label(Type::Body.weak("Play with the world of Sky: Children of the Light."));
+        ui.horizontal(|ui| {
+            let mark = ui::brand::ui_texture(ui.ctx(), EMBLEM);
+            ui.add(egui::Image::new((mark.id(), vec2(52.0, 52.0))));
+            ui.add_space(space::XS);
+            ui.vertical(|ui| {
+                ui.spacing_mut().item_spacing.y = 2.0;
+                ui.label(Type::Display.text("Sky Toybox"));
+                ui.label(Type::Body.weak("Play with the world of Sky."));
+            });
+        });
         ui.add_space(space::L);
         game_state(ui, cx);
         ui.horizontal(|ui| {
@@ -89,6 +111,8 @@ impl Home {
             }
         });
         self.recovery(ui, cx);
+        self.crashed(ui, cx);
+        welcome(ui, cx);
         ui.add_space(space::L);
         ui.label(Type::Strong.text("Recent"));
         ui.add_space(space::XS);
@@ -162,6 +186,112 @@ impl Home {
             });
         });
     }
+
+    /// An earlier run stopped on an error: its report can be copied and passed on.
+    fn crashed(&mut self, ui: &mut egui::Ui, cx: &mut Cx) {
+        let Some(report) = self.report.get_or_insert_with(crash::report).clone() else { return };
+        ui.add_space(space::M);
+        egui::Frame::new().stroke(Stroke::new(1.0, palette().hairline)).corner_radius(4.0).inner_margin(space::M).show(ui, |ui| {
+            ui.set_width(ui.available_width());
+            ui.label(Type::Strong.text("The app stopped on an error"));
+            ui.label(Type::Body.weak("What went wrong was written down on this computer. Copy it to report the problem."));
+            ui.add_space(space::XS);
+            ui.horizontal(|ui| {
+                if ui.button("Copy the report").clicked() {
+                    ui.ctx().copy_text(report);
+                    cx.notes.info("Report copied");
+                }
+                if ui.button("Dismiss").clicked() {
+                    crash::forget();
+                    self.report = Some(None);
+                }
+            });
+        });
+    }
+
+    /// Levels that have been pictured, to go back to.
+    fn places(&mut self, ui: &mut egui::Ui, cx: &mut Cx) {
+        const CELL: f32 = 168.0;
+        let now = ui.ctx().cumulative_pass_nr();
+        if now > self.places.1 + 1 || self.places.1 == 0 {
+            let mut seen: Vec<_> = cx.lib.levels.iter().enumerate().filter_map(|(i, l)| Some((thumbs::made(&level_key(&l.id))?, i))).collect();
+            seen.sort_by_key(|(at, _)| std::cmp::Reverse(*at));
+            self.places.0 = seen.into_iter().map(|(_, i)| i).collect();
+        }
+        // Nothing is known of them before the game is read.
+        self.places.1 = if cx.lib.levels.is_empty() { 0 } else { now };
+        let across = ((ui.available_width() + space::M) / (CELL + space::M)).floor().max(1.0) as usize;
+        if self.places.0.len() < across.min(3) {
+            return;
+        }
+        ui.label(Type::Strong.text("Places"));
+        ui.add_space(space::XS);
+        let w = (ui.available_width() - space::M * (across as f32 - 1.0)) / across as f32;
+        let pic = vec2(w, (w * 9.0 / 16.0).round());
+        let p = palette();
+        ui.spacing_mut().item_spacing = vec2(space::M, space::M);
+        // As many rows as a tall window has room for under the sections.
+        let rows = ((ui.ctx().content_rect().height() - 480.0) / (pic.y + 22.0 + space::M)).clamp(2.0, 5.0) as usize;
+        for row in self.places.0.chunks(across).take(rows) {
+            ui.horizontal(|ui| {
+                for &i in row {
+                    let Some(l) = cx.lib.levels.get(i) else { continue };
+                    let (r, resp) = ui.allocate_exact_size(pic + vec2(0.0, 22.0), Sense::click());
+                    resp.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, &l.title));
+                    let face = Rect::from_min_size(r.min, pic);
+                    ui.painter().rect_filled(face, theme::RADIUS, p.inset);
+                    if let Some(t) = self.thumbs.get(ui.ctx(), &level_key(&l.id)) {
+                        egui::Image::new(&t).corner_radius(theme::RADIUS).paint_at(ui, face);
+                    }
+                    if resp.hovered() || resp.has_focus() {
+                        ui.painter().rect_stroke(face, theme::RADIUS, Stroke::new(2.0, p.accent), egui::StrokeKind::Inside);
+                    }
+                    paint_text(ui.painter(), pos2(r.left(), r.bottom() - 9.0), &l.title, Type::Caption.font(), p.text_weak, w);
+                    if resp.on_hover_text(format!("Visit {}", l.title)).clicked() {
+                        cx.act(Action::UseLevel(l.id.clone()));
+                        cx.go(Section::World);
+                    }
+                }
+            });
+        }
+    }
+}
+
+/// Where to learn the app, until the first tour is done or the user says no.
+fn welcome(ui: &mut egui::Ui, cx: &mut Cx) {
+    const SEEN: [&str; 2] = ["guide:around", "welcome"];
+    ui.add_space(space::L);
+    if SEEN.iter().any(|s| cx.prefs.seen.contains(*s)) {
+        ui.horizontal(|ui| {
+            if icon_text_button(ui, Icon::Help, "Tutorials").clicked() {
+                cx.act(Action::Tutorials);
+            }
+            if icon_text_button(ui, Icon::Film, "Example film").on_hover_text("A short film to play, take apart and change").clicked() {
+                cx.act(Action::ExampleFilm);
+            }
+        });
+        return;
+    }
+    egui::Frame::new().fill(palette().region).stroke(Stroke::new(1.0, palette().hairline)).corner_radius(6.0).inner_margin(space::M).show(ui, |ui| {
+        ui.set_width(ui.available_width());
+        ui.label(Type::Strong.text("New here?"));
+        ui.label(Type::Body.weak("A short tour shows where things are. Each section has a tutorial of its own, and there is a film to take apart."));
+        ui.add_space(space::XS);
+        ui.horizontal_wrapped(|ui| {
+            if icon_text_button(ui, Icon::Help, "Take the tour").clicked() {
+                cx.act(Action::Guide("around"));
+            }
+            if ui.button("All tutorials").clicked() {
+                cx.act(Action::Tutorials);
+            }
+            if ui.button("Example film").clicked() {
+                cx.act(Action::ExampleFilm);
+            }
+            if ui.button("Not now").clicked() {
+                cx.prefs.seen.insert("welcome".into());
+            }
+        });
+    });
 }
 
 /// Reading, missing or damaged: what stands between the user and the rest of the app.
@@ -182,17 +312,24 @@ fn game_state(ui: &mut egui::Ui, cx: &mut Cx) {
     }
 }
 
-fn sections(ui: &mut egui::Ui, cx: &mut Cx) {
-    ui.spacing_mut().item_spacing.y = 0.0;
+fn sections(ui: &mut egui::Ui, cx: &mut Cx, pairs: bool) {
+    ui.spacing_mut().item_spacing = vec2(space::XL, 0.0);
     let mut go: Option<(Section, Vec<Action>)> = None;
-    for (i, s) in Section::ALL.into_iter().filter(|s| *s != Section::Home).enumerate() {
-        if i > 0 {
-            let y = ui.cursor().top();
-            ui.painter().hline(ui.max_rect().x_range(), y, Stroke::new(1.0, palette().hairline));
-        }
-        if let Some(acts) = section(ui, s, starts(s, cx)) {
-            go = Some((s, acts));
-        }
+    let all: Vec<Section> = Section::ALL.into_iter().filter(|s| *s != Section::Home).collect();
+    let across = if pairs { 2 } else { 1 };
+    let w = (ui.available_width() - space::XL * (across as f32 - 1.0)) / across as f32;
+    for (i, row) in all.chunks(across).enumerate() {
+        ui.horizontal(|ui| {
+            for s in row {
+                if i > 0 {
+                    let at = ui.cursor().min;
+                    ui.painter().hline(at.x..=at.x + w, at.y, Stroke::new(1.0, palette().hairline));
+                }
+                if let Some(acts) = section(ui, *s, w, starts(*s, cx)) {
+                    go = Some((*s, acts));
+                }
+            }
+        });
     }
     if let Some((s, acts)) = go {
         cx.go(s);
@@ -200,9 +337,9 @@ fn sections(ui: &mut egui::Ui, cx: &mut Cx) {
     }
 }
 
-fn section(ui: &mut egui::Ui, s: Section, starts: Vec<(&'static str, Vec<Action>)>) -> Option<Vec<Action>> {
+fn section(ui: &mut egui::Ui, s: Section, w: f32, starts: Vec<(&'static str, Vec<Action>)>) -> Option<Vec<Action>> {
     let p = palette();
-    let (r, resp) = ui.allocate_exact_size(vec2(ui.available_width(), 88.0), Sense::click());
+    let (r, resp) = ui.allocate_exact_size(vec2(w, 88.0), Sense::click());
     resp.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, s.title()));
     let inner = r.shrink2(vec2(0.0, 4.0));
     if resp.hovered() || resp.has_focus() {

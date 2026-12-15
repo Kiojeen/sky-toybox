@@ -3,6 +3,8 @@
 use super::{DIRS, Section};
 use crate::sections::audio::prefs::AudioPrefs;
 use crate::sections::film::FilmOutput;
+use crate::sections::live::prefs::LivePrefs;
+use crate::sections::music::prefs::MusicPrefs;
 use crate::sections::print::Printing;
 use crate::sections::spaces::prefs::SpacesPrefs;
 use crate::sections::studio::capture::CaptureSettings;
@@ -41,7 +43,9 @@ pub struct Prefs {
     pub window: Option<[f32; 2]>,
     pub capture: CaptureSettings,
     pub film: FilmOutput,
+    pub live: LivePrefs,
     pub audio: AudioPrefs,
+    pub music: MusicPrefs,
     pub textures: TexturePrefs,
     pub print: Printing,
     pub spaces: SpacesPrefs,
@@ -67,7 +71,9 @@ impl Default for Prefs {
             window: None,
             capture: CaptureSettings::default(),
             film: FilmOutput::default(),
+            live: LivePrefs::default(),
             audio: AudioPrefs::default(),
+            music: MusicPrefs::default(),
             textures: TexturePrefs::default(),
             print: Printing::default(),
             spaces: SpacesPrefs::default(),

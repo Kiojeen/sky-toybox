@@ -1,0 +1,21 @@
+[package]
+name = "layer"
+description = "A Vulkan layer that shows the app what a program draws, when asked"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+authors.workspace = true
+
+# Runs inside another program: only the format and Vulkan's type definitions.
+[dependencies]
+ash.workspace = true
+capture.workspace = true
+
+[dev-dependencies]
+ash = { workspace = true, features = ["debug", "loaded"] }
+naga = { version = "30", features = ["wgsl-in", "spv-out"] }
+
+[lib]
+name = "toybox_live"
+# The app carries only the cdylib; the rlib is there because cargo builds the library for tests then.
+crate-type = ["cdylib", "rlib"]

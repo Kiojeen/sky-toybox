@@ -10,7 +10,7 @@
 //! * A look-ahead limiter keeps the sum under full scale and leaves quieter mixes bit for bit.
 
 mod fx;
-mod limiter;
+pub mod limiter;
 #[cfg(test)]
 mod tests;
 

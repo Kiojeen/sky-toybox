@@ -22,25 +22,17 @@ mod atlas {
     pub const GLITTER: [f32; 4] = [0.75, 0.0, 1.0, 0.25];
     pub const STAR: [f32; 4] = [0.25, 0.375, 0.375, 0.5];
     pub const DOT: [f32; 4] = [0.375, 0.375, 0.5, 0.5];
-    pub const CIRCLE: [f32; 4] = [0.125, 0.375, 0.25, 0.5];
     pub const RING: [f32; 4] = [0.75, 0.25, 1.0, 0.5];
-    pub const RAY: [f32; 4] = [0.25, 0.75, 0.5, 1.0];
     pub const PETAL: [f32; 4] = [0.375, 0.125, 0.5, 0.25];
-    pub const SNOW: [f32; 4] = [0.5, 0.0, 0.625, 0.125];
-    pub const DUST: [f32; 4] = [0.625, 0.0, 0.75, 0.125];
     pub const WISPY: [f32; 4] = [0.375, 0.25, 0.5, 0.375];
-    pub const POOF: [f32; 4] = [0.0, 0.5, 0.25, 0.75];
     pub const BOON: [f32; 4] = [0.25, 0.5, 0.5, 0.75];
     pub const EXCLAMATION: [f32; 4] = [0.0, 0.75, 0.0625, 0.8125];
-    pub const QUESTION: [f32; 4] = [0.0625, 0.75, 0.125, 0.8125];
     pub const HEART: [f32; 4] = [0.0, 0.8125, 0.0625, 0.875];
     pub const SLEEP: [f32; 4] = [0.0625, 0.8125, 0.125, 0.875];
     pub const LIGHTBULB: [f32; 4] = [0.125, 0.75, 0.25, 0.875];
     pub const HAHAHA: [f32; 4] = [0.0, 0.875, 0.0625, 0.9375];
     pub const ANGRYVEIN: [f32; 4] = [0.0625, 0.875, 0.125, 0.9375];
-    pub const PETAL2: [f32; 4] = [0.0625, 0.9375, 0.125, 1.0];
     pub const BUBBLE: [f32; 4] = [0.125, 0.875, 0.1875, 0.9375];
-    pub const CRESCENT: [f32; 4] = [0.125, 0.9375, 0.1875, 1.0];
     pub const FEATHER: [f32; 4] = [0.1875, 0.9375, 0.25, 1.0];
 }
 

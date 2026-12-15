@@ -254,6 +254,11 @@ impl GameInstall {
         self.images.get(stem).map(PathBuf::as_path)
     }
 
+    /// Every `.ktx` file by the name it is found under.
+    pub fn images(&self) -> impl Iterator<Item = (&str, &Path)> {
+        self.images.iter().map(|(n, p)| (n.as_str(), p.as_path()))
+    }
+
     pub fn level(&self, id: &str) -> Option<&LevelInfo> {
         self.levels.iter().find(|l| l.id.eq_ignore_ascii_case(id))
     }
@@ -391,23 +396,28 @@ pub fn is_internal_level(id: &str) -> bool {
         || matches!(f.as_str(), "tgcoffice" | "undergroundoffice" | "credits" | "worldempty" | "voidsharedspace")
 }
 
-/// `Prairie_NestAndKeeper` -> `Prairie Nest And Keeper`.
+/// `Prairie_NestAndKeeper` -> `Prairie Nest and Keeper`, `TGCOffice` -> `TGC Office`.
 pub fn humanize(id: &str) -> String {
-    let mut out = String::new();
-    let mut prev_lower = false;
-    for ch in id.chars() {
+    let mut words = String::new();
+    let chars: Vec<char> = id.chars().collect();
+    for (i, &ch) in chars.iter().enumerate() {
         if ch == '_' {
-            out.push(' ');
-            prev_lower = false;
+            words.push(' ');
             continue;
         }
-        if ch.is_ascii_uppercase() && prev_lower {
-            out.push(' ');
+        let prev = if i > 0 { chars[i - 1] } else { '_' };
+        let next_lower = chars.get(i + 1).is_some_and(char::is_ascii_lowercase);
+        let begins = ch.is_ascii_uppercase() && (prev.is_ascii_lowercase() || prev.is_ascii_digit() || prev.is_ascii_uppercase() && next_lower);
+        if begins {
+            words.push(' ');
         }
-        prev_lower = ch.is_ascii_lowercase() || ch.is_ascii_digit();
-        out.push(ch);
+        words.push(ch);
     }
-    out
+    let small = |(i, w): (usize, &str)| match w {
+        "Of" | "And" | "The" | "A" if i > 0 => w.to_ascii_lowercase(),
+        _ => w.to_owned(),
+    };
+    words.split(' ').enumerate().map(small).collect::<Vec<_>>().join(" ")
 }
 
 /// Names players use for levels the main table does not cover (from Sky Kid
@@ -438,6 +448,18 @@ fn extra_level_name(id: &str) -> Option<&'static str> {
         "StormEnd" => "Eden Statues",
         "CandleSpaceEnd" => "Heaven",
         "Event_Cinema" => "Cinema",
+        "DayHubCave" => "Prairie Hub Cave",
+        "DuskMid_Past" => "Battlefield Long Ago",
+        "DuskMid_PastMarket" => "Market Long Ago",
+        "DuskEnd_Past" => "Wasteland Temple Long Ago",
+        "Event_DaysOfMischief_Escape" => "Days of Mischief: Escape",
+        "Event_DaysOfMoonlight_HugeMoon" => "Days of Moonlight",
+        "Event_Arr_EyesOfAChild" => "Aurora: Eyes of a Child",
+        "Nest_Night_GO_Town" => "Nest (Van Gogh Town)",
+        "Night_IPHallway" => "Visitors' Hallway",
+        "Night_Shelter" => "Vault Shelter",
+        "Nintendo_CandleSpace" => "Home (Nintendo)",
+        "Season24Void1" => "Season 24 Void",
         _ => return None,
     })
 }
@@ -511,7 +533,9 @@ pub fn describe_level(id: &str) -> (String, &'static str) {
             if let Some(name) = extra_level_name(id) {
                 return (name.to_string(), realm);
             }
-            let title = id.strip_prefix("MainStreet_").map(|r| format!("Aviary {}", humanize(r)));
+            // Families of levels: the ones painted after Van Gogh, the songs of the Aurora concert.
+            let families = [("MainStreet_", "Aviary "), ("Night_GO_", "Van Gogh: "), ("Event_Arr_", "Aurora: "), ("Night_", ""), ("Event_", "")];
+            let title = families.iter().find_map(|(prefix, says)| Some(format!("{says}{}", humanize(id.strip_prefix(prefix)?))));
             (title.unwrap_or_else(|| humanize(id)), realm)
         }
     }
@@ -523,7 +547,9 @@ mod tests {
 
     #[test]
     fn humanizes_folder_names() {
-        assert_eq!(humanize("Prairie_NestAndKeeper"), "Prairie Nest And Keeper");
+        assert_eq!(humanize("Prairie_NestAndKeeper"), "Prairie Nest and Keeper");
+        assert_eq!(humanize("TGCOffice"), "TGC Office");
+        assert_eq!(describe_level("Night_GO_Town").0, "Van Gogh: Town");
         assert_eq!(describe_level("MainStreet_Cafe").0, "Aviary Cafe");
         assert_eq!(describe_level("CandleSpace"), ("Home".to_string(), "Home"));
         assert_eq!(describe_level("Prairie_NestAndKeeper"), ("Bird Nest".to_string(), "Daylight Prairie"));

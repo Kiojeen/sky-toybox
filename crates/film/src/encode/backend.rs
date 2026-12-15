@@ -130,13 +130,6 @@ impl Backend {
         lock(&FOUND).get_or_insert_with(search).clone()
     }
 
-    /// Looks again, for after the player installs ffmpeg.
-    pub fn detect_again() -> Backend {
-        let found = search();
-        *lock(&FOUND) = Some(found.clone());
-        found
-    }
-
     /// For the export panel: "ffmpeg 9.1 with x264" or "Built-in encoder".
     pub fn description(&self) -> String {
         match self {

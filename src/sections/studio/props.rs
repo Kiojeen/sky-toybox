@@ -77,7 +77,8 @@ impl Props {
                 let (raw, nice) = (name.to_lowercase(), pretty_name(name).to_lowercase());
                 words.iter().all(|w| raw.contains(w) || nice.contains(w))
             };
-            let list = (0..meshes.len()).filter(|&i| want.1.is_none_or(|k| Kind::of(&meshes[i].name) == k) && fits(&meshes[i].name)).collect();
+            let mut list: Vec<usize> = (0..meshes.len()).filter(|&i| want.1.is_none_or(|k| Kind::of(&meshes[i].name) == k) && fits(&meshes[i].name)).collect();
+            list.sort_by_cached_key(|&i| pretty_name(&meshes[i].name).to_lowercase());
             self.shown = Some((want, list));
         }
         let Some((_, list)) = &self.shown else { return };

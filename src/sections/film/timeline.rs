@@ -5,7 +5,7 @@
 
 use super::lanes::{Ask, Axis, End, Grab, Lane, Sheet};
 use super::{Film, Sel};
-use crate::core::Cx;
+use crate::core::{Action, Cx};
 use crate::stage::Stage;
 use crate::stage::{film as staged, place::Dragged};
 use egui::{CursorIcon, Pos2, Rect, Sense, Stroke, UiBuilder, pos2, vec2};
@@ -14,7 +14,6 @@ use film::model::MIN_SHOT;
 use ui::icon::{Icon, icon_button, icon_text_button, icon_toggle};
 use ui::palette;
 use ui::theme::{Type, space};
-use ui::widgets::empty_state;
 
 /// Width of the lane names.
 pub(super) const NAMES: f32 = 124.0;
@@ -233,10 +232,7 @@ impl Film {
     pub(super) fn timeline(&mut self, ui: &mut egui::Ui, cx: &mut Cx, stage: &mut Stage) {
         let film = &cx.session.project.film;
         if film.is_empty() && film.sounds.is_empty() && film.titles.is_empty() {
-            if empty_state(ui, Icon::Film, "Your film starts here", "Frame the view above, then make it the first shot.", Some("Add this view as a shot")) {
-                let scene = cx.session.project.scene().id;
-                self.add_shot(cx, scene, staged::pose_of(&stage.camera), true);
-            }
+            self.beginning(ui, cx, stage);
             return;
         }
         ui.spacing_mut().item_spacing.y = 0.0;
@@ -275,6 +271,55 @@ impl Film {
             self.answer(cx, stage, a);
         }
         self.pull(ui, cx, &placed);
+    }
+
+    /// What a film is made of and where to begin, while there is none.
+    fn beginning(&mut self, ui: &mut egui::Ui, cx: &mut Cx, stage: &Stage) {
+        const STEPS: [(Icon, &str, &str); 4] = [
+            (Icon::Camera, "1  Frame", "Turn the picture above until you like the view."),
+            (Icon::Film, "2  Add the shot", "It keeps the view for four seconds."),
+            (Icon::Key, "3  Bring it to life", "Camera moves and emotes are on the left, titles and sound in the bar here."),
+            (Icon::Export, "4  Export", "Add more shots, then save the film as a video."),
+        ];
+        let p = palette();
+        let wide = (ui.available_width() - 2.0 * space::XL).min(900.0);
+        let each = ((wide - 3.0 * space::L) / 4.0).floor();
+        let small = each < 130.0;
+        let tall = if small { 0.0 } else { 92.0 };
+        ui.add_space(((ui.available_height() - tall - 90.0) * 0.45).clamp(space::M, 120.0));
+        ui.vertical_centered(|ui| ui.label(Type::Title.text("Your film starts here")));
+        ui.add_space(space::M);
+        if !small {
+            let (all, _) = ui.allocate_exact_size(vec2(ui.available_width(), tall), Sense::hover());
+            let left = (all.center().x - wide * 0.5).round();
+            for (i, (icon, title, text)) in STEPS.into_iter().enumerate() {
+                let r = Rect::from_min_size(pos2(left + i as f32 * (each + space::L), all.top()), vec2(each, tall));
+                ui::icon::paint_icon(ui.painter(), Rect::from_min_size(r.min, vec2(18.0, 18.0)), icon, p.accent);
+                ui.painter().text(pos2(r.left() + 26.0, r.top() + 9.0), egui::Align2::LEFT_CENTER, title, Type::Strong.font(), p.text);
+                let words = ui.painter().layout(text.to_owned(), Type::Body.font(), p.text_weak, each);
+                ui.painter().galley(r.min + vec2(0.0, 26.0), words, p.text_weak);
+            }
+        }
+        ui.horizontal(|ui| {
+            let gap = ui.spacing().item_spacing.x;
+            let id = ui.scope_id().with("begin-width");
+            // As wide as it was in the last frame, to stand in the middle.
+            let was: f32 = ui.data(|d| d.get_temp(id)).unwrap_or(430.0);
+            ui.add_space(((ui.available_width() - was) * 0.5 - gap).max(0.0));
+            let start = ui.cursor().left();
+            if ui::icon::primary_button(ui, Icon::Plus, "Add this view as a shot").clicked() {
+                let scene = cx.session.project.scene().id;
+                self.add_shot(cx, scene, staged::pose_of(&stage.camera), true);
+            }
+            if icon_text_button(ui, Icon::Help, "Show me how").on_hover_text("A tutorial, step by step").clicked() {
+                cx.act(Action::Guide("film"));
+            }
+            if icon_text_button(ui, Icon::Film, "Open the example film").on_hover_text("A short film to play, take apart and change").clicked() {
+                cx.act(Action::ExampleFilm);
+            }
+            let now = ui.min_rect().right() - start;
+            ui.data_mut(|d| d.insert_temp(id, now));
+        });
     }
 
     /// Playing, cutting, adding and zooming.

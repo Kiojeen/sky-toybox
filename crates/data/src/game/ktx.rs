@@ -101,6 +101,7 @@ pub fn level_size(codec: Codec, w: u32, h: u32) -> u64 {
     }
 }
 
+#[derive(Clone)]
 pub struct KtxImage {
     pub width: u32,
     pub height: u32,
@@ -456,10 +457,6 @@ impl DecodedImage {
         egui::ColorImage::from_rgba_unmultiplied([cw as usize, ch as usize], &pixels)
     }
 
-    /// Crop a UV rectangle into an `egui::ColorImage` using a neutral warm ivory tint.
-    pub fn crop_uv_to_color_image(&self, uv: [f32; 4]) -> egui::ColorImage {
-        self.crop_uv_to_tinted_color_image(uv, [242, 238, 232])
-    }
 }
 
 #[cfg(test)]

@@ -24,6 +24,7 @@ history, preferences). What does not need the app's window is in `crates/`:
 | :-- | :-- | :-- |
 | `data` | File formats, install index, outfits, animation, scene file types, paths | nothing here |
 | `audio` | FMOD banks, decoding, effects, playback | data |
+| `music` | The game's instruments, sheets and their file formats, MIDI keyboards | data, audio |
 | `ui` | Theme, icons, widgets, docks | data |
 | `exchange` | Model files in and out (FBX, glTF, OBJ, COLLADA, Blender) | data |
 | `suggest` | Outfit suggestions | data |
@@ -32,6 +33,9 @@ history, preferences). What does not need the app's window is in `crates/`:
 | `spaces` | Shared spaces, memories, messages: items, places, limits, design files | data |
 | `account` | The user's session and the few requests made with it | data, spaces |
 | `print` | Watertight solids, stands, checks, STL/3MF | data, exchange |
+| `capture` | What the layer and the app say to each other, and the local channel | nothing here |
+| `layer` | Vulkan layer that runs inside the game; small, passive, built by `live` | capture |
+| `live` | Following the game, installing the layer, rebuilding its world (`docs/live.md`) | data, capture |
 
 Nothing but the app itself is called after the game: the app, its repository and its program are
 "Sky Toybox" / `sky-toybox`, while crates, types and functions have no `sky` prefix.

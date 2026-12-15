@@ -1,7 +1,7 @@
 //! Every level of the game by realm, and the small built-in sets.
 
 use super::tiles::readable;
-use crate::core::thumbs::{self, Thumbs};
+use crate::core::thumbs::{self, Thumbs, level_key};
 use crate::core::{Action, Cx};
 use crate::stage::Stage;
 use crate::stage::capture::Picture;
@@ -15,7 +15,6 @@ use ui::palette;
 use ui::theme::{Type, space};
 use ui::widgets::{empty_state, fold, hint, paint_text, progress_bar, row, scroll_body, search_field_id, text_row};
 use std::collections::HashMap;
-use std::path::PathBuf;
 use std::sync::Arc;
 
 const ROW: f32 = 44.0;
@@ -40,10 +39,6 @@ struct Tour {
     /// Still to do, last first.
     left: Vec<String>,
     total: usize,
-}
-
-pub fn picture_key(id: &str) -> PathBuf {
-    PathBuf::from(format!("level:{id}"))
 }
 
 impl Levels {
@@ -135,7 +130,7 @@ impl Levels {
         if ui.is_rect_visible(rect) {
             let p = palette();
             let pic = Rect::from_min_size(rect.min + vec2(4.0, 4.0), vec2(64.0, ROW - 8.0));
-            match self.thumbs.get(ui.ctx(), &picture_key(&l.id)) {
+            match self.thumbs.get(ui.ctx(), &level_key(&l.id)) {
                 Some(t) => {
                     ui.painter().image(t.id(), pic, Rect::from_min_max(pos2(0.0, 0.0), pos2(1.0, 1.0)), Color32::WHITE);
                 }
@@ -183,7 +178,7 @@ impl Levels {
             }
             return;
         }
-        let missing = self.missing.get_or_insert_with(|| cx.lib.levels.iter().filter(|l| !thumbs::exists(&picture_key(&l.id))).map(|l| l.id.clone()).collect());
+        let missing = self.missing.get_or_insert_with(|| cx.lib.levels.iter().filter(|l| !thumbs::exists(&level_key(&l.id))).map(|l| l.id.clone()).collect());
         if missing.len() > 4 && self.text.trim().is_empty() {
             inset.show(ui, |ui| {
                 let about = "Opens each level behind the scenes and keeps a small picture of it. You can go on working.";
@@ -231,7 +226,7 @@ impl Levels {
         let spot = world.as_ref().and_then(|w| overlook(w, id));
         if let Some(done) = stage.level_picture(cx.gpu, cx.lib, id, spot, thumbs::SIZE) {
             match done {
-                Ok(px) => thumbs::save(&picture_key(id), px),
+                Ok(px) => thumbs::save(&level_key(id), px),
                 Err(e) => eprintln!("no picture of {id}: {e:#}"),
             }
             t.left.pop();
@@ -254,7 +249,7 @@ impl Levels {
             return;
         }
         *taken = true;
-        let key = picture_key(&level.id);
+        let key = level_key(&level.id);
         if self.thumbs.get(cx.ctx, &key).is_some() {
             return;
         }
