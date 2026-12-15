@@ -57,6 +57,7 @@ impl App {
 
     pub fn with(ctx: &egui::Context, gpu: egui_wgpu::RenderState, prefs: Prefs) -> Self {
         sky_ui::theme::install_fonts(ctx);
+        sky_ui::theme::set_accent(prefs.accent);
         sky_ui::apply_scaled(ctx, prefs.font_size, prefs.ui_scale, prefs.theme);
         let root = install::find_install(prefs.sky_path.as_deref());
         let now = Instant::now();

@@ -2,7 +2,7 @@
 //!
 //! Frames are drawn by egui's own renderer on a headless device, so a picture shows what a
 //! user sees. Set `SKY_SHOT_DIR` to keep the pictures; they show game content, so they stay
-//! out of the repository.
+//! out of the repository. `SKY_SHOT_THEME` draws them in another theme.
 
 use crate::app::App;
 use crate::core::Prefs;
@@ -29,7 +29,8 @@ impl Window {
         let root = sky_data::testing::sky_root(name)?;
         let gpu = sky_render::headless::gpu()?;
         let ctx = egui::Context::default();
-        let prefs = Prefs { sky_path: Some(root), ..Prefs::default() };
+        let theme = std::env::var("SKY_SHOT_THEME").map(|t| sky_ui::UiThemeId::from_name(&t)).unwrap_or_default();
+        let prefs = Prefs { sky_path: Some(root), theme, ..Prefs::default() };
         let app = App::with(&ctx, gpu.clone(), prefs);
         Some(Self { app, ctx, gpu, size: size.into(), events: Vec::new(), time: 0.0, freed: Vec::new(), _alone: alone })
     }
@@ -304,6 +305,36 @@ fn world_at_every_size() {
             w.frames(60);
             w.shot(&format!("world-{}", tab.to_lowercase()));
         }
+    }
+}
+
+/// Every section in a few other themes.
+#[test]
+fn every_section_in_other_themes() {
+    use crate::core::{Action, Section};
+    use sky_ui::UiThemeId::*;
+    let Some(mut w) = Window::open("themes", SIZES[1].1) else { return };
+    w.settle();
+    w.app.actions.push(Action::Go(Section::World));
+    w.app.actions.push(Action::UseLevel("Prairie_ButterflyFields".into()));
+    w.frames(3);
+    w.settle();
+    w.frames(40);
+    for theme in [CherryBlossom, Bubblegum, LavenderDream, DeepOcean] {
+        w.app.prefs.theme = theme;
+        sky_ui::apply_scaled(&w.ctx, 13.0, 1.0, theme);
+        for section in Section::ALL {
+            w.app.actions.push(Action::Go(section));
+            w.frames(3);
+            w.settle();
+            w.frames(20);
+            w.shot(&format!("theme-{}-{}", theme.name(), section.title().to_lowercase()));
+        }
+        w.app.actions.push(Action::Preferences);
+        w.frames(3);
+        w.hit("Look");
+        w.shot(&format!("theme-{}-look", theme.name()));
+        w.press(Key::Escape, Modifiers::NONE);
     }
 }
 

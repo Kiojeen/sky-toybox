@@ -1,6 +1,7 @@
 //! The Toybox look, shared by every section.
 //!
-//! * [`theme`]: palettes, the type scale, spacing and heights, fonts.
+//! * [`palette`](mod@palette): every theme's colours.
+//! * [`theme`]: the theme in use, the type scale, spacing and heights, fonts.
 //! * [`widgets`]: the rows, fields, lists and messages panels are made of.
 //! * [`dock`]: docked and floating panels with sizes that never depend on content.
 //! * [`icon`]: vector icons and icon buttons.
@@ -11,6 +12,7 @@ pub mod brand;
 pub mod dialog;
 pub mod dock;
 pub mod icon;
+pub mod palette;
 pub mod theme;
 pub mod widgets;
 

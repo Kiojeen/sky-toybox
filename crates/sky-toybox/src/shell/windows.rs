@@ -5,9 +5,8 @@ use crate::app::App;
 use crate::core::prefs::Keys;
 use crate::core::{APP_NAME, Action, Pick, Section, pick};
 use egui::{Align, Button, Key, Layout, Modal, vec2};
-use sky_ui::UiThemeId;
 use sky_ui::icon::{Icon, icon_button};
-use sky_ui::theme::{Type, height, space};
+use sky_ui::theme::{Group, Type, UiThemeId, RADIUS, height, space};
 use sky_ui::widgets::{ValueFormat, dialog_frame, hint, key_hint, property_with, section_label, segmented, slider_row, tab_strip};
 use sky_ui::{apply_scaled, palette};
 
@@ -138,22 +137,28 @@ fn preferences(app: &mut App, ui: &mut egui::Ui) {
             }
         }
         Tab::Look => {
-            let before = (app.prefs.theme, app.prefs.font_size, app.prefs.ui_scale);
-            section_label(ui, "Colours");
-            for pair in UiThemeId::ALL.chunks(2) {
-                ui.horizontal(|ui| {
-                    for &t in pair {
-                        swatch(ui, t, &mut app.prefs.theme);
-                    }
-                });
+            let before = (app.prefs.theme, app.prefs.accent, app.prefs.font_size, app.prefs.ui_scale);
+            for group in Group::ALL {
+                section_label(ui, group.label());
+                let themes: Vec<_> = group.themes().collect();
+                for row in themes.chunks(3) {
+                    ui.horizontal(|ui| {
+                        for &t in row {
+                            swatch(ui, t, &mut app.prefs.theme);
+                        }
+                    });
+                }
             }
+            section_label(ui, "Accent");
+            accents(ui, &mut app.prefs.accent);
             section_label(ui, "Size");
             slider_row(ui, "Text", &mut app.prefs.font_size, 11.0..=18.0, 13.0, ValueFormat::unit(0, " pt"));
             property_with(ui, "Everything", |ui| {
                 let options = [0.8, 0.9, 1.0, 1.1, 1.25, 1.5, 2.0].map(|k| (k, format!("{:.0}%", k * 100.0)));
                 segmented(ui, &mut app.prefs.ui_scale, &options.each_ref().map(|(k, t)| (*k, t.as_str())));
             });
-            if before != (app.prefs.theme, app.prefs.font_size, app.prefs.ui_scale) {
+            if before != (app.prefs.theme, app.prefs.accent, app.prefs.font_size, app.prefs.ui_scale) {
+                sky_ui::theme::set_accent(app.prefs.accent);
                 apply_scaled(ui.ctx(), app.prefs.font_size, app.prefs.ui_scale, app.prefs.theme);
             }
         }
@@ -163,22 +168,64 @@ fn preferences(app: &mut App, ui: &mut egui::Ui) {
     });
 }
 
-/// A theme's own colours as a small picture of the app.
+/// A theme's own colours as a small picture of the app. Three to a row.
 fn swatch(ui: &mut egui::Ui, t: UiThemeId, current: &mut UiThemeId) {
     let c = sky_ui::Palette::for_id(t);
-    let (r, resp) = ui.allocate_exact_size(vec2(250.0, 34.0), egui::Sense::click());
+    let w = ((ui.max_rect().width() - 2.0 * space::S) / 3.0).floor();
+    let (r, resp) = ui.allocate_exact_size(vec2(w, 34.0), egui::Sense::click());
     let on = *current == t;
     resp.widget_info(|| egui::WidgetInfo::selected(egui::Role::RadioButton, true, on, t.label()));
     let paint = ui.painter();
-    paint.rect_filled(r, 4.0, c.window);
-    paint.rect_filled(egui::Rect::from_min_size(r.min, vec2(30.0, 34.0)), 4.0, c.header);
-    paint.circle_filled(r.left_center() + vec2(15.0, 0.0), 5.0, c.accent);
-    paint.text(r.left_center() + vec2(42.0, 0.0), egui::Align2::LEFT_CENTER, t.label(), Type::Body.font(), c.text);
+    paint.rect_filled(r, RADIUS, c.region);
+    let side = egui::Rect::from_min_size(r.min, vec2(30.0, r.height()));
+    paint.rect_filled(side, egui::CornerRadius { nw: RADIUS, sw: RADIUS, ne: 0, se: 0 }, c.header);
+    paint.circle_filled(side.center(), 5.0, c.accent);
+    sky_ui::widgets::paint_text(paint, r.left_center() + vec2(42.0, 0.0), t.label(), Type::Body.font(), c.text, w - 50.0);
     let edge = if on { palette().accent } else if resp.hovered() { palette().focus } else { palette().hairline };
-    paint.rect_stroke(r, 4.0, egui::Stroke::new(if on { 2.0 } else { 1.0 }, edge), egui::StrokeKind::Inside);
+    paint.rect_stroke(r, RADIUS, egui::Stroke::new(if on { 2.0 } else { 1.0 }, edge), egui::StrokeKind::Inside);
     if resp.clicked() {
         *current = t;
     }
+}
+
+/// The theme's accent, a few others, and any colour at all.
+fn accents(ui: &mut egui::Ui, accent: &mut Option<[u8; 3]>) {
+    const PICKS: [(&str, [u8; 3]); 10] = [
+        ("Blue", [92, 148, 208]),
+        ("Cyan", [61, 190, 214]),
+        ("Teal", [64, 190, 160]),
+        ("Green", [112, 184, 92]),
+        ("Gold", [222, 178, 72]),
+        ("Orange", [232, 132, 72]),
+        ("Red", [224, 84, 92]),
+        ("Rose", [240, 110, 150]),
+        ("Pink", [244, 122, 204]),
+        ("Violet", [164, 128, 244]),
+    ];
+    ui.horizontal(|ui| {
+        if ui.add(Button::selectable(accent.is_none(), "The theme's").min_size(vec2(0.0, height::CONTROL))).clicked() {
+            *accent = None;
+        }
+        ui.spacing_mut().item_spacing.x = space::XS;
+        for (name, rgb) in PICKS {
+            let (r, resp) = ui.allocate_exact_size(vec2(height::CONTROL, height::CONTROL), egui::Sense::click());
+            let on = *accent == Some(rgb);
+            resp.widget_info(|| egui::WidgetInfo::selected(egui::Role::RadioButton, true, on, name));
+            let [x, y, z] = rgb;
+            ui.painter().circle_filled(r.center(), 8.0, egui::Color32::from_rgb(x, y, z));
+            if on || resp.hovered() || resp.has_focus() {
+                ui.painter().circle_stroke(r.center(), 10.5, egui::Stroke::new(if on { 2.0 } else { 1.0 }, palette().text));
+            }
+            if resp.on_hover_text(name).clicked() {
+                *accent = Some(rgb);
+            }
+        }
+        let shown = palette().accent;
+        let mut own = accent.unwrap_or([shown.r(), shown.g(), shown.b()]);
+        if ui.color_edit_button_srgb(&mut own).on_hover_text("Any colour").changed() {
+            *accent = Some(own);
+        }
+    });
 }
 
 fn keys(s: &mut PrefsUi, keys: &mut Keys, ui: &mut egui::Ui) {

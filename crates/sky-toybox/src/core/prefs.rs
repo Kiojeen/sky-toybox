@@ -19,6 +19,8 @@ pub struct Prefs {
     /// The game's folder; `None` looks in Steam's libraries.
     pub sky_path: Option<PathBuf>,
     pub theme: UiThemeId,
+    /// An accent colour instead of the theme's own.
+    pub accent: Option<[u8; 3]>,
     pub font_size: f32,
     pub ui_scale: f32,
     pub recent: Vec<PathBuf>,
@@ -47,6 +49,7 @@ impl Default for Prefs {
         Self {
             sky_path: None,
             theme: UiThemeId::default(),
+            accent: None,
             font_size: 13.0,
             ui_scale: 1.0,
             recent: Vec::new(),

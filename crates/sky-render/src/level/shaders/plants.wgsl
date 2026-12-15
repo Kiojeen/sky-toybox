@@ -86,8 +86,10 @@ fn vs_main(v: PlantIn, @builtin(vertex_index) vertex: u32) -> PlantOut {
         let ahead = cross(side, face);
         world = v.position + sway + vec3f(0.0, width * 0.15, 0.0) + (side * q.x + ahead * q.y) * (width * 0.5 * shown);
         let lit = frame.sun_color.rgb * sun_vis * (0.35 + 0.65 * max(to_sun.y, 0.0)) + ambient;
-        o.color = albedo * lit;
-        o.uv = q;
+        // Brighter on the side of the sky, as the tips of the blades are.
+        o.color = albedo * lit * mix(1.15, 2.0, uv.y);
+        let turn = hash13(v.position * 53.0) * 6.2832;
+        o.uv = vec2f(q.x * cos(turn) - q.y * sin(turn), q.x * sin(turn) + q.y * cos(turn));
         o.flower = 1u;
     }
     o.clip = frame.view_proj * vec4f(world, 1.0);
@@ -99,9 +101,13 @@ fn fs_main(i: PlantOut) -> @location(0) vec4f {
     if i.flower == 0u {
         return vec4f(i.color, 1.0);
     }
+    // Five round petals about a small dark middle.
     let r = length(i.uv);
-    if r > 1.0 {
+    let petal = abs(cos(atan2(i.uv.y, i.uv.x) * 2.5));
+    if r > 0.62 + 0.38 * sqrt(petal) {
         discard;
     }
-    return vec4f(i.color * mix(1.08, 0.82, r * r), 1.0);
+    let fold = mix(0.72, 1.0, smoothstep(0.0, 0.5, petal + (0.45 - r)));
+    let middle = mix(0.5, 1.0, smoothstep(0.16, 0.3, r));
+    return vec4f(i.color * fold * middle, 1.0);
 }
