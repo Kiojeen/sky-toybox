@@ -7,11 +7,14 @@
 use super::DIRS;
 use super::icons::Icons;
 use crate::stage::play::Gaits;
+use sky_audio::bank::AudioIndex;
 use sky_data::cache::Cache;
-use sky_data::game::{GameInstall, LevelInfo};
+use sky_data::game::texture::catalog::TextureCatalog;
+use sky_data::game::{GameInstall, LevelInfo, Progress};
 use sky_data::kid::anim::{AnimEntryMeta, AnimLibrary};
 use sky_data::kid::catalog::AssetCatalog;
 use sky_data::scene::StageMeshEntry;
+use sky_data::world::World;
 use sky_film::ClipRef;
 use sky_render::stage::maps;
 use sky_suggest::StyleIndex;
@@ -35,6 +38,10 @@ pub struct Library {
     /// Texture of each world mesh, as the levels use it.
     pub world_textures: Arc<HashMap<String, String>>,
     pub levels: Arc<Vec<LevelInfo>>,
+    pub textures: Option<Arc<TextureCatalog>>,
+    pub sounds: Option<Arc<AudioIndex>>,
+    /// Names, seasons, spirits, creatures and camera spots.
+    pub world: Option<Arc<World>>,
     pub icons: Icons,
     /// Why the install could not be read.
     pub error: Option<String>,
@@ -50,6 +57,9 @@ enum Piece {
     Levels(Vec<LevelInfo>),
     StageMeshes(Vec<StageMeshEntry>),
     WorldTextures(HashMap<String, String>),
+    Textures(TextureCatalog),
+    Sounds(AudioIndex),
+    World(Box<World>),
     Failed(String),
     Done,
 }
@@ -132,6 +142,31 @@ impl Library {
             ));
         }));
 
+        let r = root.to_path_buf();
+        run(Box::new(move |tx| {
+            let _ = tx.send(Piece::World(Box::new(World::load(&r))));
+        }));
+
+        let r = root.to_path_buf();
+        run(Box::new(move |tx| match TextureCatalog::open(&r) {
+            Ok(c) => {
+                let _ = tx.send(Piece::Textures(c));
+            }
+            Err(e) => {
+                let _ = tx.send(Piece::Failed(format!("Textures could not be read: {e:#}")));
+            }
+        }));
+
+        let assets = sky_data::game::install::assets_dir(root);
+        run(Box::new(move |tx| match AudioIndex::build(&assets, &Progress::default()) {
+            Ok(i) => {
+                let _ = tx.send(Piece::Sounds(i));
+            }
+            Err(e) => {
+                let _ = tx.send(Piece::Failed(format!("Sounds could not be read: {e:#}")));
+            }
+        }));
+
         Self { root: Some(root.to_path_buf()), rx: Some(rx), waiting, ..Self::default() }
     }
 
@@ -163,6 +198,9 @@ impl Library {
                 Piece::Levels(l) => self.levels = Arc::new(l),
                 Piece::StageMeshes(m) => self.stage_meshes = Arc::new(m),
                 Piece::WorldTextures(t) => self.world_textures = Arc::new(t),
+                Piece::Textures(t) => self.textures = Some(Arc::new(t)),
+                Piece::Sounds(s) => self.sounds = Some(Arc::new(s)),
+                Piece::World(w) => self.world = Some(Arc::from(w)),
                 Piece::Failed(e) => {
                     eprintln!("{e}");
                     self.error.get_or_insert(e);
@@ -227,6 +265,7 @@ mod tests {
         assert!(lib.install.is_some() && lib.styles.is_some() && lib.anims.is_some());
         assert!(lib.outfits.as_ref().unwrap().items.len() > 500);
         assert!(lib.levels.len() > 20 && !lib.stage_meshes.is_empty() && !lib.world_textures.is_empty());
+        assert!(lib.world.is_some() && lib.textures.is_some() && lib.sounds.is_some());
         let clip = lib.anims.as_ref().unwrap().all_entries[0].clone();
         let r = ClipRef { pack: clip.pack_name.clone(), name: clip.name.clone() };
         assert_eq!(lib.clip(&r).unwrap().name, clip.name);

@@ -1,0 +1,490 @@
+//! A level's copy on the GPU: one vertex and one index buffer for all placed meshes, one pair
+//! for the terrain, per-object data, and the list of draws with their world boxes.
+
+use anyhow::Result;
+use glam::{Mat4, UVec3, Vec3, Vec4};
+use std::collections::HashMap;
+use std::ops::Range;
+
+use sky_data::game::level::{PlacedObject, ShaderFamily};
+use sky_data::game::terrain::{self, TerrainKind};
+
+use super::LevelRenderer;
+use super::clouds::CloudVolume;
+use super::frame::{self, CLOUD_NOISE, CloudParams, LayerGpu, ObjectGpu};
+use super::scene::{self, SceneData};
+use super::textures::{self, Textures};
+
+/// The open ocean's transform scales a unit quad by 10000 (Sky.exe).
+const OCEAN_HALF_SIZE: f32 = 5000.0;
+/// Terrain triangles per draw: small enough to skip what is out of view, big enough to keep the
+/// number of draws low.
+const TERRAIN_DRAW_TRIANGLES: usize = 4096;
+/// Bit of `ObjectGpu::info[1]` and `LayerGpu::info[0]`.
+const FLAG_SELECTED: u32 = 1;
+
+pub(super) struct DrawItem {
+    /// Index into [`SceneData::objects`].
+    pub object: usize,
+    /// Byte ranges in the vertex and light buffers.
+    pub vertices: Range<u64>,
+    pub light: Range<u64>,
+    pub indices: Range<u32>,
+    pub bind_group: usize,
+    pub family: ShaderFamily,
+    pub enabled: bool,
+    pub is_cloud: bool,
+    pub center: Vec3,
+    pub min: Vec3,
+    pub max: Vec3,
+    /// The mesh's own bounds, to place `min`/`max` again when the object moves.
+    local: (Vec3, Vec3),
+}
+
+pub(super) struct TerrainDraw {
+    pub indices: Range<u32>,
+    /// Index into [`TerrainData::layers`](scene::TerrainData::layers).
+    pub layer: usize,
+    /// Entry of the layer storage buffer, passed as the instance index.
+    pub entry: u32,
+    pub kind: TerrainKind,
+    /// Index into [`GpuScene::terrain_groups`].
+    pub bind_group: usize,
+    /// For a terrain-material Beamo: its scene object, so it can be hidden and culled like one.
+    pub object: Option<usize>,
+    pub min: Vec3,
+    pub max: Vec3,
+}
+
+/// What it takes to move a terrain-material Beamo after its vertices were baked.
+struct Piece {
+    draw: usize,
+    /// From where the level has it back to the mesh's own space.
+    unplaced: Mat4,
+    placed: Mat4,
+    local: (Vec3, Vec3),
+}
+
+pub(super) struct CloudGpu {
+    pub bind_group: wgpu::BindGroup,
+    pub params: CloudParams,
+    pub params_buf: wgpu::Buffer,
+}
+
+pub(super) struct GpuScene {
+    pub mesh_vertices: wgpu::Buffer,
+    pub mesh_indices: wgpu::Buffer,
+    pub lights: wgpu::Buffer,
+    objects_buf: wgpu::Buffer,
+    object_data: Vec<ObjectGpu>,
+    layers_buf: wgpu::Buffer,
+    layer_data: Vec<LayerGpu>,
+    pub draws: Vec<DrawItem>,
+    /// Scene object -> index into `draws`.
+    draw_of: HashMap<usize, usize>,
+    /// Scene object -> its terrain piece.
+    pieces: HashMap<usize, Piece>,
+    pub tex_groups: Vec<wgpu::BindGroup>,
+    /// Vertices and indices.
+    pub terrain_buffers: Option<(wgpu::Buffer, wgpu::Buffer)>,
+    pub terrain_groups: Vec<wgpu::BindGroup>,
+    pub terrain_draws: Vec<TerrainDraw>,
+    /// Number of terrain layers; hiding "layer" `layer_count` hides the clouds.
+    pub layer_count: usize,
+    pub clouds: Option<CloudGpu>,
+    pub water: Option<(wgpu::Buffer, u32)>,
+    /// Some of the water is clear, so it reflects the screen (ooze does not).
+    pub clear_water: bool,
+    pub water_bg: wgpu::BindGroup,
+    pub frame_bg: wgpu::BindGroup,
+    selected: Vec<usize>,
+}
+
+impl GpuScene {
+    /// Highlights exactly the objects in `selected`.
+    pub fn select(&mut self, queue: &wgpu::Queue, selected: &[usize]) {
+        if self.selected == selected {
+            return;
+        }
+        let before = std::mem::replace(&mut self.selected, selected.to_vec());
+        for &i in before.iter().chain(selected) {
+            let flag = if selected.contains(&i) { FLAG_SELECTED } else { 0 };
+            if let Some(o) = self.object_data.get_mut(i) {
+                o.info[1] = flag;
+                write_entry(queue, &self.objects_buf, i, o);
+            }
+            if let Some(p) = self.pieces.get(&i) {
+                let entry = self.terrain_draws[p.draw].entry as usize;
+                self.layer_data[entry].info[0] = flag;
+                write_entry(queue, &self.layers_buf, entry, &self.layer_data[entry]);
+            }
+        }
+    }
+
+    pub fn move_object(&mut self, queue: &wgpu::Queue, object: usize, model: Mat4) {
+        let Some(o) = self.object_data.get_mut(object) else {
+            return;
+        };
+        if Mat4::from_cols_array_2d(&o.model) == model {
+            return;
+        }
+        o.model = model.to_cols_array_2d();
+        write_entry(queue, &self.objects_buf, object, o);
+        if let Some(d) = self.draw_of.get(&object).map(|&i| &mut self.draws[i]) {
+            (d.min, d.max) = scene::transform_aabb(model, d.local.0, d.local.1);
+            d.center = (d.min + d.max) * 0.5;
+        }
+        if let Some(p) = self.pieces.get(&object) {
+            let d = &mut self.terrain_draws[p.draw];
+            (d.min, d.max) = scene::transform_aabb(model, p.local.0, p.local.1);
+            let moved = if model == p.placed { Mat4::IDENTITY } else { model * p.unplaced };
+            let entry = d.entry as usize;
+            self.layer_data[entry].moved = moved.to_cols_array_2d();
+            write_entry(queue, &self.layers_buf, entry, &self.layer_data[entry]);
+        }
+    }
+}
+
+fn write_entry<T: bytemuck::Pod>(queue: &wgpu::Queue, buffer: &wgpu::Buffer, index: usize, value: &T) {
+    queue.write_buffer(buffer, (index * std::mem::size_of::<T>()) as u64, bytemuck::bytes_of(value));
+}
+
+/// Fills GPU buffers without an extra copy in between.
+struct Buffers<'a>(&'a wgpu::Device);
+
+impl Buffers<'_> {
+    /// A buffer holding `parts` one after the other (never empty: GPU buffers cannot be).
+    fn joined<'p>(&self, label: &str, usage: wgpu::BufferUsages, parts: impl Iterator<Item = &'p [u8]> + Clone) -> Result<wgpu::Buffer> {
+        let len: usize = parts.clone().map(<[u8]>::len).sum();
+        let size = (len as u64).next_multiple_of(wgpu::COPY_BUFFER_ALIGNMENT).max(256);
+        if size > self.0.limits().max_buffer_size {
+            anyhow::bail!("the level's {label} need {} MB, more than the GPU takes in one piece", size >> 20);
+        }
+        let buffer = self.0.create_buffer(&wgpu::BufferDescriptor { label: Some(label), size, usage, mapped_at_creation: true });
+        {
+            let mut view = buffer.slice(..).get_mapped_range_mut().map_err(|e| anyhow::anyhow!("mapping {label}: {e:?}"))?;
+            let mut at = 0;
+            for p in parts {
+                view.slice(at..at + p.len()).copy_from_slice(p);
+                at += p.len();
+            }
+        }
+        buffer.unmap();
+        Ok(buffer)
+    }
+
+    fn of<T: bytemuck::Pod>(&self, label: &str, usage: wgpu::BufferUsages, data: &[T]) -> Result<wgpu::Buffer> {
+        self.joined(label, usage, std::iter::once(bytemuck::cast_slice(data)))
+    }
+}
+
+impl LevelRenderer {
+    /// Puts a loaded level on the GPU, replacing the one before it.
+    pub fn upload_scene(&mut self, device: &wgpu::Device, queue: &wgpu::Queue, scene: &SceneData) -> Result<()> {
+        // The old level goes first: both may not fit.
+        self.scene = None;
+        use wgpu::BufferUsages as U;
+        let make = Buffers(device);
+        let textures = Textures::upload(device, queue, scene);
+
+        let bytes = |m: &scene::MeshData| std::mem::size_of_val(&m.vertices[..]) as u64;
+        let (mut vertex_at, mut index_at, mut light_at) = (0u64, 0u32, 0u64);
+        let mut mesh_ranges = Vec::with_capacity(scene.meshes.len());
+        for m in &scene.meshes {
+            let (v, i) = (vertex_at, index_at);
+            vertex_at += bytes(m);
+            index_at += m.indices.len() as u32;
+            mesh_ranges.push((v..vertex_at, i..index_at));
+        }
+        let mut tex_groups = Vec::new();
+        let mut group_index: HashMap<[usize; 4], usize> = HashMap::new();
+        let mut object_data = Vec::with_capacity(scene.objects.len());
+        let mut draws = Vec::with_capacity(scene.objects.len());
+        for (i, o) in scene.objects.iter().enumerate() {
+            let placed = &scene.level.objects[o.object];
+            let (object, family) = material(placed, textures.masks(&o.textures));
+            object_data.push(object);
+            let light_start = light_at;
+            light_at += std::mem::size_of_val(&o.light[..]) as u64;
+            if o.terrain || o.light.is_empty() {
+                continue;
+            }
+            let bind_group = *group_index.entry(o.textures).or_insert_with(|| {
+                tex_groups.push(textures.group(device, "object textures", &self.layouts.mesh_tex, &o.textures));
+                tex_groups.len() - 1
+            });
+            let mesh = &scene.meshes[o.mesh];
+            let (vertices, indices) = mesh_ranges[o.mesh].clone();
+            draws.push(DrawItem {
+                object: i,
+                vertices,
+                light: light_start..light_at,
+                indices,
+                bind_group,
+                family,
+                enabled: placed.enabled,
+                is_cloud: placed.is_cloud,
+                center: (o.world_min + o.world_max) * 0.5,
+                min: o.world_min,
+                max: o.world_max,
+                local: (mesh.bbox_min, mesh.bbox_max),
+            });
+        }
+        let terrain = Terrain::new(scene, &textures);
+        let layers_buf = make.of("terrain layers", U::STORAGE | U::COPY_DST, &terrain.layers)?;
+        let objects_buf = make.of("objects", U::STORAGE | U::COPY_DST, &object_data)?;
+        let terrain_buffers = match &scene.terrain {
+            Some(t) => Some((
+                make.of("terrain vertices", U::VERTEX, &t.vertices)?,
+                make.joined("terrain indices", U::INDEX, terrain.indices.iter().map(|i| bytemuck::cast_slice(i)))?,
+            )),
+            None => None,
+        };
+        let (water_verts, clear_water) = water_surfaces(scene);
+        self.scene = Some(GpuScene {
+            mesh_vertices: make.joined("mesh vertices", U::VERTEX, scene.meshes.iter().map(|m| bytemuck::cast_slice(&m.vertices)))?,
+            mesh_indices: make.joined("mesh indices", U::INDEX, scene.meshes.iter().map(|m| bytemuck::cast_slice(&m.indices)))?,
+            lights: make.joined("baked light", U::VERTEX, scene.objects.iter().map(|o| bytemuck::cast_slice(&o.light)))?,
+            frame_bg: frame::bind_group(device, &self.layouts.frame, &self.frame_buf, &self.sampler, &objects_buf, &layers_buf),
+            objects_buf,
+            object_data,
+            layers_buf,
+            layer_data: terrain.layers,
+            draw_of: draws.iter().enumerate().map(|(i, d)| (d.object, i)).collect(),
+            draws,
+            pieces: terrain.pieces,
+            tex_groups,
+            terrain_buffers,
+            terrain_groups: terrain
+                .groups
+                .iter()
+                .map(|ids| textures.group(device, "terrain textures", &self.layouts.terrain_tex, ids))
+                .collect(),
+            terrain_draws: terrain.draws,
+            layer_count: scene.terrain.as_ref().map_or(0, |t| t.layers.len()),
+            clouds: match &scene.clouds {
+                Some(c) => Some(self.upload_clouds(device, queue, c)?),
+                None => None,
+            },
+            water: match &water_verts[..] {
+                [] => None,
+                v => Some((make.of("water", U::VERTEX, v)?, v.len() as u32)),
+            },
+            clear_water,
+            water_bg: textures.group(device, "water textures", &self.layouts.water_tex, &[scene.ocean_normal]),
+            selected: Vec::new(),
+        });
+        self.restart();
+        Ok(())
+    }
+
+    fn upload_clouds(&self, device: &wgpu::Device, queue: &wgpu::Queue, c: &CloudVolume) -> Result<CloudGpu> {
+        use wgpu::TextureFormat as F;
+        let volume = |label: &str, format, dims, data: &[u8]| textures::texture_3d(device, queue, label, format, dims, data);
+        let size = c.dims.as_vec3() * c.voxel;
+        let params = CloudParams {
+            origin: c.origin.extend(c.voxel).to_array(),
+            size: size.extend(c.light_voxel()).to_array(),
+            wind: [0.0, 0.0, 0.0, CLOUD_NOISE],
+            mat: [1.0; 4],
+        };
+        let params_buf = Buffers(device).of("cloud params", wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST, &[params])?;
+        let sdf = volume("cloud sdf", F::R16Float, c.dims, bytemuck::cast_slice(&c.sdf));
+        let light0 = volume("cloud light0", F::Rgba8Unorm, c.light_dims, bytemuck::cast_slice(&c.light0));
+        let light1 = volume("cloud light1", F::Rgba8Unorm, c.light_dims, bytemuck::cast_slice(&c.light1));
+        let noise = match &c.noise {
+            Some((n, data)) => volume("cloud noise", F::R8Unorm, UVec3::splat(*n), data),
+            None => volume("cloud noise", F::R8Unorm, UVec3::splat(textures::NOISE_SIZE), &textures::stand_in_noise()),
+        };
+        use wgpu::BindingResource as R;
+        let entries = [
+            R::TextureView(&sdf),
+            R::TextureView(&noise),
+            R::TextureView(&light0),
+            R::TextureView(&light1),
+            R::Sampler(&self.clamp_sampler),
+            R::Sampler(&self.repeat_sampler),
+            params_buf.as_entire_binding(),
+        ];
+        let entries: Vec<_> = (0..).zip(entries).map(|(binding, resource)| wgpu::BindGroupEntry { binding, resource }).collect();
+        let bind_group =
+            device.create_bind_group(&wgpu::BindGroupDescriptor { label: Some("clouds"), layout: &self.layouts.clouds, entries: &entries });
+        Ok(CloudGpu { bind_group, params, params_buf })
+    }
+}
+
+/// How an object is shaded, and the family it is drawn with. `masks`: its single-channel
+/// textures.
+fn material(placed: &PlacedObject, masks: u32) -> (ObjectGpu, ShaderFamily) {
+    let p = &placed.params;
+    let unlit = placed.shader.starts_with("Unlit");
+    // Sky.exe's Unlit*Alpha* shaders blend by alpha (they are not additive): draw them as unlit
+    // translucent surfaces.
+    let unlit_alpha = placed.family == ShaderFamily::Glow && unlit && !placed.shader.contains("Point");
+    // Unlit*AlphaTest: u_diffuseColor * texture, cut out below 0.5, no lighting.
+    let unlit_cutout = placed.family == ShaderFamily::Cutout && unlit;
+    let blends = matches!(placed.family, ShaderFamily::Translucent | ShaderFamily::Glow);
+    let mut tint = p.color.unwrap_or(Vec4::ONE).max(Vec4::ZERO);
+    if tint.max_element() <= 0.0 {
+        tint = Vec4::ONE;
+    }
+    // The alpha card shaders (LitAlphaColor, UnlitAlpha...) colour by u_diffuseColor.
+    if p.color.is_none()
+        && let Some(c) = p.diffuse_color
+        && (blends || unlit_cutout)
+    {
+        tint = c.truncate().max(Vec3::ZERO).extend(1.0);
+    }
+    if !blends {
+        tint.w = 1.0;
+    }
+    // DarkStone (the dark plants and rocks): albedo is (0.28, 0.37, 0.39) * u_diffuseColor * 0.3,
+    // from its fragment shader.
+    if placed.shader.to_ascii_lowercase().contains("darkstone") {
+        let c = p.diffuse_color.map(|c| c.truncate()).unwrap_or(Vec3::ONE);
+        tint = (c * Vec3::new(0.28, 0.37, 0.39) * 0.3).extend(1.0);
+    }
+    let shaded_as = if unlit_alpha || unlit_cutout { ShaderFamily::Unlit } else { placed.family };
+    let object = ObjectGpu {
+        model: placed.transform.to_cols_array_2d(),
+        params: [p.diffuse1_scale, p.normal_scale, p.diffuse2_offset.x, p.diffuse2_offset.y],
+        tint: tint.to_array(),
+        info: [family_code(shaded_as), 0, u32::from(placed.shader == "CloudCard"), masks],
+        anim: [p.uv_scroll.x, p.uv_scroll.y, 1.0 - p.alpha_fade, 0.0],
+    };
+    (object, if unlit_alpha { ShaderFamily::Translucent } else { placed.family })
+}
+
+fn family_code(f: ShaderFamily) -> u32 {
+    match f {
+        ShaderFamily::Lit => 0,
+        ShaderFamily::Cutout => 1,
+        ShaderFamily::Translucent => 2,
+        ShaderFamily::Glow => 3,
+        ShaderFamily::Unlit => 4,
+        ShaderFamily::Spirit => 5,
+        ShaderFamily::Hidden => 6,
+    }
+}
+
+/// The terrain's draws, worked out before anything is uploaded.
+#[derive(Default)]
+struct Terrain<'a> {
+    layers: Vec<LayerGpu>,
+    /// The index buffer, in parts.
+    indices: Vec<&'a [u32]>,
+    draws: Vec<TerrainDraw>,
+    /// Textures of each bind group; layer `i` uses group `i`.
+    groups: Vec<[usize; 3]>,
+    pieces: HashMap<usize, Piece>,
+}
+
+impl<'a> Terrain<'a> {
+    fn new(scene: &'a SceneData, textures: &Textures) -> Self {
+        let mut out = Self::default();
+        let Some(t) = &scene.terrain else {
+            return out;
+        };
+        let mut at = 0u32;
+        let mut add = |indices: &mut Vec<&'a [u32]>, part: &'a [u32]| {
+            indices.push(part);
+            at += part.len() as u32;
+            at - part.len() as u32
+        };
+        let spread = |start: u32, r: Range<u32>| start + r.start..start + r.end;
+        for (i, layer) in t.layers.iter().enumerate() {
+            let d = &layer.def;
+            out.groups.push(layer.textures);
+            out.layers.push(LayerGpu {
+                color: d.color.extend(d.uv_scale).to_array(),
+                pbr: [d.metalness, d.roughness, d.kind.index() as f32, layer.material as f32],
+                info: [0, textures.masks(&layer.textures), 0, 0],
+                moved: Mat4::IDENTITY.to_cols_array_2d(),
+            });
+            let start = add(&mut out.indices, &layer.indices);
+            for (range, min, max) in scene::split_triangles(&t.vertices, &layer.indices, TERRAIN_DRAW_TRIANGLES) {
+                out.draws.push(TerrainDraw {
+                    indices: spread(start, range),
+                    layer: i,
+                    entry: i as u32,
+                    kind: d.kind,
+                    bind_group: i,
+                    object: None,
+                    min,
+                    max,
+                });
+            }
+        }
+        for p in &t.pieces {
+            let o = &scene.objects[p.object];
+            let mesh = &scene.meshes[o.mesh];
+            let placed = scene.level.objects[o.object].transform;
+            let start = add(&mut out.indices, &p.indices);
+            out.pieces.insert(p.object, Piece {
+                draw: out.draws.len(),
+                unplaced: if placed.determinant() != 0.0 { placed.inverse() } else { Mat4::IDENTITY },
+                placed,
+                local: (mesh.bbox_min, mesh.bbox_max),
+            });
+            out.draws.push(TerrainDraw {
+                indices: start..start + p.indices.len() as u32,
+                layer: p.layer,
+                entry: out.layers.len() as u32,
+                kind: t.layers[p.layer].def.kind,
+                bind_group: p.layer,
+                object: Some(p.object),
+                min: o.world_min,
+                max: o.world_max,
+            });
+            out.layers.push(out.layers[p.layer]);
+        }
+        // The cloud banks as plain surfaces, only for a level whose cloud volume is missing.
+        if scene.clouds.is_none() && !t.cloud_indices.is_empty() {
+            let def = terrain::builtin(80);
+            let start = add(&mut out.indices, &t.cloud_indices);
+            for (range, min, max) in scene::split_triangles(&t.vertices, &t.cloud_indices, TERRAIN_DRAW_TRIANGLES) {
+                out.draws.push(TerrainDraw {
+                    indices: spread(start, range),
+                    layer: t.layers.len(),
+                    entry: out.layers.len() as u32,
+                    kind: TerrainKind::Cloud,
+                    bind_group: out.groups.len(),
+                    object: None,
+                    min,
+                    max,
+                });
+            }
+            out.groups.push([scene::TEX_WHITE; 3]);
+            out.layers.push(LayerGpu {
+                color: def.color.extend(1.0).to_array(),
+                pbr: [0.0, 1.0, TerrainKind::Cloud.index() as f32, 255.0],
+                info: [0; 4],
+                moved: Mat4::IDENTITY.to_cols_array_2d(),
+            });
+        }
+        out
+    }
+}
+
+/// Water surfaces and the open ocean as triangles (xyz, then 1 for ooze), placed as Sky.exe's
+/// ocean system places them: a Water volume is a unit box ([-0.5, 0.5] on each axis of its
+/// transform) whose surface is the top face; the open ocean is a 10 km square at height 0 around
+/// the world origin. Also whether any of it is clear.
+fn water_surfaces(scene: &SceneData) -> (Vec<[f32; 4]>, bool) {
+    let mut verts: Vec<[f32; 4]> = Vec::new();
+    let mut quad = |origin: Vec3, x: Vec3, z: Vec3, ooze: bool| {
+        let c = [origin - x - z, origin + x - z, origin + x + z, origin - x + z];
+        verts.extend([0, 1, 2, 0, 2, 3].map(|i: usize| c[i].extend(if ooze { 1.0 } else { 0.0 }).to_array()));
+    };
+    let level = &scene.level;
+    for w in &level.waters {
+        let m = w.transform;
+        let top = m.w_axis.truncate() + Vec3::Y * (0.5 * m.y_axis.y);
+        quad(top, m.x_axis.truncate() * 0.5, m.z_axis.truncate() * 0.5, w.ooze);
+    }
+    if level.ocean {
+        quad(Vec3::ZERO, Vec3::X * OCEAN_HALF_SIZE, Vec3::Z * OCEAN_HALF_SIZE, level.ooze_default);
+    }
+    let clear = verts.iter().any(|v| v[3] < 0.5);
+    (verts, clear)
+}

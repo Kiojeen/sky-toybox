@@ -1,0 +1,285 @@
+//! Preferences, the shortcut list, About, and the question about unsaved work.
+
+use super::Window;
+use crate::app::App;
+use crate::core::prefs::{FIXED, Keys};
+use crate::core::{APP_NAME, Action, Pick, pick};
+use egui::{Align, Button, Key, Layout, Modal, vec2};
+use sky_ui::UiThemeId;
+use sky_ui::icon::{Icon, icon_button};
+use sky_ui::theme::{Type, height, space};
+use sky_ui::widgets::{ValueFormat, hint, key_hint, property_with, section_label, segmented, slider_row, tab_strip};
+use sky_ui::{apply_scaled, palette};
+
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+enum Tab {
+    #[default]
+    General,
+    Look,
+    Keys,
+}
+
+#[derive(Default)]
+pub struct PrefsUi {
+    tab: Tab,
+    /// The action waiting for its new key.
+    asking: Option<&'static str>,
+    refused: Option<String>,
+    folder: Option<Pick>,
+}
+
+fn frame() -> egui::Frame {
+    let p = palette();
+    egui::Frame::new().fill(p.region).stroke(egui::Stroke::new(1.0, p.outline)).corner_radius(6.0).inner_margin(space::L)
+}
+
+pub fn show(app: &mut App, ctx: &egui::Context) {
+    if app.shell.unsaved.is_some() {
+        unsaved(app, ctx);
+        return;
+    }
+    let Some(which) = app.shell.show else { return };
+    let (title, size) = match which {
+        Window::Preferences => ("Preferences", vec2(520.0, 420.0)),
+        Window::Shortcuts => ("Shortcuts", vec2(560.0, 460.0)),
+        Window::About => ("About", vec2(460.0, 300.0)),
+    };
+    let screen = ctx.content_rect().size();
+    let size = size.min(screen - vec2(80.0, 80.0));
+    let mut close = false;
+    let m = Modal::new(egui::Id::unique(title)).frame(frame()).show(ctx, |ui| {
+        ui.set_min_size(size);
+        ui.set_max_size(size);
+        ui.horizontal(|ui| {
+            ui.label(Type::Title.text(title));
+            ui.with_layout(Layout::right_to_left(Align::Center), |ui| close = icon_button(ui, Icon::Close, "Close  Esc").clicked());
+        });
+        ui.add_space(space::S);
+        match which {
+            Window::Preferences => preferences(app, ui),
+            Window::Shortcuts => shortcuts(app, ui),
+            Window::About => about(ui),
+        }
+    });
+    if close || (m.should_close() && app.shell.prefs_ui.asking.is_none()) {
+        app.shell.show = None;
+        app.shell.prefs_ui.refused = None;
+    }
+}
+
+fn unsaved(app: &mut App, ctx: &egui::Context) {
+    let (mut save, mut drop, mut stay) = (false, false, false);
+    let m = Modal::new(egui::Id::unique("unsaved")).frame(frame()).show(ctx, |ui| {
+        ui.set_width(380.0);
+        ui.label(Type::Title.text(format!("Save \u{201c}{}\u{201d}?", app.session.title())));
+        ui.add_space(space::XS);
+        ui.label("It has changes that are not saved. They are lost if you do not save them.");
+        ui.add_space(space::L);
+        ui.horizontal(|ui| {
+            drop = ui.button("Do not save").clicked();
+            ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                let b = ui.add(Button::new(egui::RichText::new("Save").color(palette().on_accent())).fill(palette().accent));
+                save = b.clicked();
+                stay = ui.button("Cancel").clicked();
+            });
+        });
+        save |= ui.input(|i| i.key_pressed(Key::Enter));
+    });
+    if !(save || drop || stay || m.should_close()) {
+        return;
+    }
+    let then = app.shell.unsaved.take();
+    if save {
+        app.save(ctx, false, then);
+    } else if drop && let Some(then) = then {
+        app.proceed(ctx, then);
+    }
+}
+
+fn preferences(app: &mut App, ui: &mut egui::Ui) {
+    let s = &mut app.shell.prefs_ui;
+    let tab = tab_strip(ui, s.tab, &[(Tab::General, "General"), (Tab::Look, "Look"), (Tab::Keys, "Keys")]);
+    if tab != s.tab {
+        (s.tab, s.asking, s.refused) = (tab, None, None);
+    }
+    ui.add_space(space::S);
+    egui::ScrollArea::vertical().id_salt("prefs").auto_shrink(false).show(ui, |ui| match tab {
+        Tab::General => {
+            section_label(ui, "Sky");
+            let at = app.lib.root.as_ref().map_or("Not found".into(), |r| r.display().to_string());
+            property_with(ui, "Folder", |ui| ui.add(egui::Label::new(&at).truncate()).on_hover_text(&at));
+            ui.horizontal(|ui| {
+                if ui.button("Choose\u{2026}").clicked() {
+                    app.actions.push(Action::ChooseGameFolder);
+                }
+                if app.prefs.sky_path.is_some() && ui.button("Find it again").on_hover_text("Forget this folder and look in Steam's libraries").clicked() {
+                    app.prefs.sky_path = None;
+                    match sky_data::game::install::find_install(None) {
+                        Some(root) => {
+                            app.lib = crate::core::Library::open(&root, ui.ctx());
+                            app.stage.reset();
+                        }
+                        None => app.notes.error("Sky was not found in Steam's libraries"),
+                    }
+                }
+            });
+            hint(ui, "Sky Toybox only reads this folder. It never changes the game.");
+            section_label(ui, "Exports");
+            let to = app.prefs.exports().display().to_string();
+            property_with(ui, "Folder", |ui| ui.add(egui::Label::new(&to).truncate()).on_hover_text(&to));
+            ui.horizontal(|ui| {
+                if ui.button("Choose\u{2026}").clicked() {
+                    app.shell.prefs_ui.folder = Some(Pick::folder(ui.ctx(), &app.prefs.exports(), "Choose where exports go"));
+                }
+                if app.prefs.export_dir.is_some() && ui.button("Use the Pictures folder").clicked() {
+                    app.prefs.export_dir = None;
+                }
+            });
+            if let Some(p) = pick::chosen(&mut app.shell.prefs_ui.folder) {
+                app.prefs.export_dir = Some(p);
+            }
+        }
+        Tab::Look => {
+            let before = (app.prefs.theme, app.prefs.font_size, app.prefs.ui_scale);
+            section_label(ui, "Colours");
+            for pair in UiThemeId::ALL.chunks(2) {
+                ui.horizontal(|ui| {
+                    for &t in pair {
+                        swatch(ui, t, &mut app.prefs.theme);
+                    }
+                });
+            }
+            section_label(ui, "Size");
+            slider_row(ui, "Text", &mut app.prefs.font_size, 11.0..=18.0, 13.0, ValueFormat::unit(0, " pt"));
+            property_with(ui, "Everything", |ui| {
+                let options = [0.8, 0.9, 1.0, 1.1, 1.25, 1.5, 2.0].map(|k| (k, format!("{:.0}%", k * 100.0)));
+                segmented(ui, &mut app.prefs.ui_scale, &options.each_ref().map(|(k, t)| (*k, t.as_str())));
+            });
+            if before != (app.prefs.theme, app.prefs.font_size, app.prefs.ui_scale) {
+                apply_scaled(ui.ctx(), app.prefs.font_size, app.prefs.ui_scale, app.prefs.theme);
+            }
+        }
+        Tab::Keys => {
+            keys(&mut app.shell.prefs_ui, &mut app.prefs.keys, ui);
+        }
+    });
+}
+
+/// A theme's own colours as a small picture of the app.
+fn swatch(ui: &mut egui::Ui, t: UiThemeId, current: &mut UiThemeId) {
+    let c = sky_ui::Palette::for_id(t);
+    let (r, resp) = ui.allocate_exact_size(vec2(250.0, 34.0), egui::Sense::click());
+    let on = *current == t;
+    resp.widget_info(|| egui::WidgetInfo::selected(egui::Role::RadioButton, true, on, t.label()));
+    let paint = ui.painter();
+    paint.rect_filled(r, 4.0, c.window);
+    paint.rect_filled(egui::Rect::from_min_size(r.min, vec2(30.0, 34.0)), 4.0, c.header);
+    paint.circle_filled(r.left_center() + vec2(15.0, 0.0), 5.0, c.accent);
+    paint.text(r.left_center() + vec2(42.0, 0.0), egui::Align2::LEFT_CENTER, t.label(), Type::Body.font(), c.text);
+    let edge = if on { palette().accent } else if resp.hovered() { palette().focus } else { palette().hairline };
+    paint.rect_stroke(r, 4.0, egui::Stroke::new(if on { 2.0 } else { 1.0 }, edge), egui::StrokeKind::Inside);
+    if resp.clicked() {
+        *current = t;
+    }
+}
+
+fn keys(s: &mut PrefsUi, keys: &mut Keys, ui: &mut egui::Ui) {
+    if let Some(id) = s.asking {
+        let pressed = ui.input(|i| i.events.iter().find_map(|e| match e {
+            egui::Event::Key { key, pressed: true, .. } => Some(*key),
+            _ => None,
+        }));
+        if let Some(k) = pressed {
+            s.asking = None;
+            if k != Key::Escape {
+                s.refused = keys.conflict(id, k.name()).map(|why| format!("{}: {why}", k.name()));
+                if s.refused.is_none() {
+                    keys.set(id, k.name().to_owned());
+                }
+            }
+        }
+    }
+    let rows: Vec<_> = keys.rows().into_iter().map(|(a, b, c)| (a, b, c.to_owned())).collect();
+    for (id, label, key) in rows {
+        ui.allocate_ui_with_layout(vec2(ui.available_width(), height::ROW), Layout::left_to_right(Align::Center), |ui| {
+            ui.label(label);
+            ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                let asking = s.asking == Some(id);
+                let text = if asking { "Press a key" } else { &key };
+                if ui.add(Button::new(text).selected(asking).min_size(vec2(96.0, height::CONTROL))).clicked() {
+                    s.asking = (!asking).then_some(id);
+                    s.refused = None;
+                }
+            });
+        });
+    }
+    if let Some(r) = &s.refused {
+        ui.colored_label(palette().warn(), r);
+    }
+    ui.add_space(space::S);
+    if *keys != Keys::default() && ui.button("Put back the first keys").clicked() {
+        *keys = Keys::default();
+    }
+}
+
+fn shortcuts(app: &App, ui: &mut egui::Ui) {
+    let k = &app.prefs.keys;
+    let everywhere = [
+        ("Ctrl+K", "Search everything"),
+        ("Ctrl+1 to 7", "Go to a section"),
+        ("Ctrl+N", "New project"),
+        ("Ctrl+O", "Open"),
+        ("Ctrl+S", "Save"),
+        ("Ctrl+Shift+S", "Save as"),
+        ("Ctrl+Z", "Undo"),
+        ("Ctrl+Shift+Z", "Redo"),
+        ("Ctrl+,", "Preferences"),
+        ("Ctrl+E", "Export what the section makes"),
+    ];
+    let view = [
+        ("Drag", "Orbit"),
+        ("Middle drag", "Pan"),
+        ("Wheel", "Zoom"),
+        ("Ctrl+D", "Duplicate"),
+        ("W A S D", "Walk or fly"),
+        ("Shift", "Run, or fly faster"),
+    ];
+    let line = |ui: &mut egui::Ui, keys: &str, what: &str| {
+        ui.allocate_ui_with_layout(vec2(ui.available_width(), height::CONTROL), Layout::left_to_right(Align::Center), |ui| {
+            ui.label(what);
+            ui.with_layout(Layout::right_to_left(Align::Center), |ui| key_hint(ui, keys));
+        });
+    };
+    egui::ScrollArea::vertical().id_salt("keys").auto_shrink(false).show(ui, |ui| {
+        ui.spacing_mut().item_spacing.x = space::XL;
+        ui.columns(2, |c| {
+            section_label(&mut c[0], "Everywhere");
+            for (keys, what) in everywhere {
+                line(&mut c[0], keys, what);
+            }
+            for (key, what) in FIXED {
+                let mut w = what.to_string();
+                w[..1].make_ascii_uppercase();
+                line(&mut c[0], key.name(), &w);
+            }
+            section_label(&mut c[1], "In the 3D view");
+            for (keys, what) in view {
+                line(&mut c[1], keys, what);
+            }
+            for (_, what, key) in k.rows() {
+                line(&mut c[1], key, what);
+            }
+        });
+    });
+}
+
+fn about(ui: &mut egui::Ui) {
+    ui.label(Type::Strong.text(format!("{APP_NAME} {}", env!("CARGO_PKG_VERSION"))));
+    ui.label("A toybox for Sky: Children of the Light. Dress kids, explore the levels, make short films, look into the textures and sounds, and print figures.");
+    ui.add_space(space::S);
+    ui.label("It holds nothing from the game. Everything you see is read from your own copy of Sky while the app runs.");
+    ui.add_space(space::S);
+    ui.label("Unofficial and made by fans. Not affiliated with or endorsed by thatgamecompany. Sky: Children of the Light and its content belong to thatgamecompany.");
+    ui.add_space(space::S);
+    ui.label(Type::Body.weak("PolyForm Noncommercial License 1.0.0"));
+}

@@ -204,6 +204,13 @@ fn civil_from_days(z: i64) -> (i64, u32, u32) {
     (yoe + era * 400 + i64::from(m <= 2), m, d)
 }
 
+/// `name` with the characters a file name cannot hold replaced; never empty.
+pub fn safe_file_name(name: &str) -> String {
+    let s: String = name.chars().map(|c| if c.is_control() || "/\\:*?\"<>|".contains(c) { '-' } else { c }).collect();
+    let s = s.trim().trim_matches('.').trim();
+    if s.is_empty() { "Untitled".into() } else { s.chars().take(120).collect() }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

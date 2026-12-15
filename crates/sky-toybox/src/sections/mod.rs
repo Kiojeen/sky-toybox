@@ -1,0 +1,70 @@
+//! One module per section. Each draws its own part of the window and shares the stage, the
+//! project and the library through [`Cx`].
+
+pub mod home;
+
+use crate::core::{Action, Cx, Prefs, Section};
+use crate::stage::Stage;
+use sky_ui::dock::{Dock, DockLayout, Panel};
+
+pub trait Pane {
+    /// Draws the section into the whole of `ui`.
+    fn show(&mut self, ui: &mut egui::Ui, cx: &mut Cx, stage: &mut Stage);
+
+    /// The section's own buttons, at the right of the top bar. Laid out right to left.
+    fn bar(&mut self, _ui: &mut egui::Ui, _cx: &mut Cx, _stage: &mut Stage) {}
+
+    /// The section's part of the View menu.
+    fn view_menu(&mut self, _ui: &mut egui::Ui, _cx: &mut Cx, _stage: &mut Stage) {}
+
+    /// What the mouse and keys do right now, for the status bar.
+    fn hint(&self, _cx: &Cx, _stage: &Stage) -> String {
+        String::new()
+    }
+
+    /// Takes an action addressed to this section. The app has already switched to it.
+    fn act(&mut self, _action: Action, _cx: &mut Cx, _stage: &mut Stage) {}
+
+    /// Another section is about to be shown.
+    fn leave(&mut self, _cx: &mut Cx, _stage: &mut Stage) {}
+
+    /// Writes panel arrangements into the preferences, if they changed.
+    fn store(&mut self, _prefs: &mut Prefs) {}
+}
+
+pub struct Sections {
+    pub home: home::Home,
+}
+
+impl Sections {
+    pub fn new(_prefs: &Prefs) -> Self {
+        Self { home: home::Home::default() }
+    }
+
+    pub fn get(&mut self, section: Section) -> &mut dyn Pane {
+        match section {
+            _ => &mut self.home,
+        }
+    }
+
+    pub fn store(&mut self, prefs: &mut Prefs) {
+        for s in Section::ALL {
+            self.get(s).store(prefs);
+        }
+    }
+}
+
+/// A section's panels as the user left them, or `layout` the first time and after panels the
+/// saved arrangement does not know were added.
+pub fn load_dock<T: Panel>(prefs: &Prefs, key: &str, layout: DockLayout<T>) -> Dock<T> {
+    let saved = prefs.docks.get(key).and_then(|v| serde_json::from_value::<DockLayout<T>>(v.clone()).ok());
+    Dock::new(saved.unwrap_or(layout))
+}
+
+pub fn store_dock<T: Panel>(prefs: &mut Prefs, key: &str, dock: &mut Dock<T>) {
+    if dock.take_changed()
+        && let Ok(v) = serde_json::to_value(&dock.layout)
+    {
+        prefs.docks.insert(key.to_owned(), v);
+    }
+}

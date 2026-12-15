@@ -1,11 +1,12 @@
 // Writes a finished level frame into a host app's targets: the tonemapped
 // colour as is, and the level's depth re-expressed in the host's projection
-// and units (see `host_depth` / `view_distance` in mod.rs).
+// and units (see `host_depth` / `view_distance` in host.rs).
 
 struct Params {
     level: vec4f, // level projection [m22, m32, m23, m33]
     host: vec4f,  // host projection [m22, m32, m23, m33]
     scale: vec4f, // x = host units per level unit, y = transparent sky, z = deepest surface depth, w = encoded output
+    shift: vec4f, // xy = pixels the depth buffer is shifted by (anti-aliasing jitter)
 };
 
 @group(0) @binding(0) var color_tex: texture_2d<f32>;
@@ -16,6 +17,27 @@ struct Params {
 fn vs_main(@builtin(vertex_index) i: u32) -> @builtin(position) vec4f {
     let p = vec2f(f32((i << 1u) & 2u), f32(i & 2u));
     return vec4f(p * 2.0 - vec2f(1.0), 0.0, 1.0);
+}
+
+fn depth_at(p: vec2i) -> f32 {
+    return textureLoad(depth_tex, clamp(p, vec2i(0), vec2i(textureDimensions(depth_tex)) - 1), 0);
+}
+
+// The slope between two one-sided differences: the smaller, so an edge is not smeared.
+fn slope(back: f32, ahead: f32) -> f32 {
+    return select(ahead, back, abs(back) < abs(ahead));
+}
+
+// The depth the pixel would have without the jitter. A plane's depth value is linear across the
+// screen, so following the slope of the surface is exact on flat ground.
+fn steady_depth(p: vec2i) -> f32 {
+    let d = depth_at(p);
+    if d <= 0.0 || all(params.shift.xy == vec2f(0.0)) {
+        return d;
+    }
+    let dx = slope(d - depth_at(p - vec2i(1, 0)), depth_at(p + vec2i(1, 0)) - d);
+    let dy = slope(d - depth_at(p - vec2i(0, 1)), depth_at(p + vec2i(0, 1)) - d);
+    return clamp(d + dx * params.shift.x + dy * params.shift.y, d * 0.5, d * 2.0);
 }
 
 struct Out {
@@ -33,7 +55,7 @@ fn fs_main(@builtin(position) pos: vec4f) -> Out {
         rgb = select(1.055 * pow(rgb, vec3f(1.0 / 2.4)) - 0.055, rgb * 12.92, rgb <= vec3f(0.0031308));
     }
     o.color = vec4f(rgb, 1.0);
-    let d = textureLoad(depth_tex, px, 0);
+    let d = steady_depth(px);
     let l = params.level;
     let h = params.host;
     var depth: f32;

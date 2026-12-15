@@ -64,6 +64,12 @@ fn fs_atmosphere(i: FsOut) -> @location(0) vec4f {
     return vec4f(scene * (1.0 - alpha) + a.inscatter, 1.0);
 }
 
+// Saves the depth buffer for the next frame's water reflections.
+@fragment
+fn fs_copy_depth(i: FsOut) -> @location(0) vec4f {
+    return vec4f(textureLoad(depth_tex, vec2i(i.clip.xy), 0), 0.0, 0.0, 1.0);
+}
+
 // --- Exposure -------------------------------------------------------------
 
 @group(1) @binding(2) var hdr_tex: texture_2d<f32>;
@@ -142,4 +148,58 @@ fn fs_tonemap(i: FsOut) -> @location(0) vec4f {
     // Tiny dither to avoid banding in the sky.
     let n = fract(dot(vec2f(171.0, 231.0), i.clip.xy) * vec3f(0.0097087, 0.0140845, 0.0103093)) - 0.5;
     return vec4f(max(c + n / 255.0 * 0.5, vec3f(0.0)), 1.0);
+}
+
+// Temporal anti-aliasing: blend this (jittered) frame with last frame's
+// result, reprojected through the depth buffer and clamped to the colours
+// around the pixel so moving things do not smear.
+@group(1) @binding(5) var history_tex: texture_2d<f32>;
+@group(1) @binding(6) var history_samp: sampler;
+
+// Colours are compared and blended after a soft tonemap, so single very
+// bright pixels (sun glints) cannot dominate.
+fn taa_compress(c: vec3f) -> vec3f {
+    return c / (1.0 + luminance(c));
+}
+
+fn taa_expand(c: vec3f) -> vec3f {
+    return c / max(1.0 - luminance(c), 1e-4);
+}
+
+@fragment
+fn fs_taa(i: FsOut) -> @location(0) vec4f {
+    let size = vec2i(textureDimensions(scene_tex));
+    let p = vec2i(i.clip.xy);
+    let current = taa_compress(textureLoad(scene_tex, p, 0).rgb);
+    if frame.taa.w >= 1.0 {
+        return vec4f(taa_expand(current), 1.0);
+    }
+    if frame.taa.w < 0.0 {
+        // A still: the camera stands, so the passes simply average.
+        let so_far = taa_compress(textureLoad(history_tex, p, 0).rgb);
+        return vec4f(taa_expand(mix(so_far, current, -frame.taa.w)), 1.0);
+    }
+    var lo = current;
+    var hi = current;
+    var closest = textureLoad(depth_tex, p, 0);
+    for (var y = -1; y <= 1; y++) {
+        for (var x = -1; x <= 1; x++) {
+            let q = clamp(p + vec2i(x, y), vec2i(0), size - 1);
+            let c = taa_compress(textureLoad(scene_tex, q, 0).rgb);
+            lo = min(lo, c);
+            hi = max(hi, c);
+            // Reverse-Z: the nearest surface has the largest depth.
+            closest = max(closest, textureLoad(depth_tex, q, 0));
+        }
+    }
+    // Where was this surface last frame?
+    let ndc = vec4f(i.uv.x * 2.0 - 1.0, 1.0 - i.uv.y * 2.0, closest, 1.0);
+    let h = frame.inv_view_proj * ndc;
+    let prev = frame.prev_view_proj * vec4f(h.xyz + frame.taa.xyz * h.w, h.w);
+    let prev_uv = vec2f(prev.x / prev.w * 0.5 + 0.5, 0.5 - prev.y / prev.w * 0.5);
+    if prev.w <= 0.0 || any(prev_uv < vec2f(0.0)) || any(prev_uv > vec2f(1.0)) {
+        return vec4f(taa_expand(current), 1.0);
+    }
+    let history = clamp(taa_compress(textureSampleLevel(history_tex, history_samp, prev_uv, 0.0).rgb), lo, hi);
+    return vec4f(taa_expand(mix(history, current, frame.taa.w)), 1.0);
 }

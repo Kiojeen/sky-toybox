@@ -128,6 +128,12 @@ impl Session {
         let _ = std::fs::remove_file(&self.recovery_file);
     }
 
+    /// Takes over work a broken run left behind: it counts as unsaved.
+    pub fn restore_lost(&mut self, project: Project) {
+        self.replace(project, None);
+        self.saved = Arc::new(Project::default());
+    }
+
     /// Opens a project, or a scene from Sky Kid Studio as a new project.
     pub fn open(&mut self, path: &Path) -> Result<()> {
         let text = std::fs::read_to_string(path).with_context(|| format!("could not open {}", path.display()))?;

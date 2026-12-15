@@ -5,20 +5,24 @@
 //! * [`library`]: the game's content, read in the background.
 //! * [`cx`]: what a section gets to draw itself, and [`cx::Action`]s between sections.
 //! * [`jobs`]: long work with progress and cancel.
-//! * [`icons`], [`prefs`].
+//! * [`pick`]: file dialogs that do not stop the window.
+//! * [`icons`], [`prefs`], [`pixels`].
 
 pub mod cx;
 pub mod icons;
 pub mod jobs;
 pub mod library;
+pub mod pick;
 pub mod pixels;
 pub mod prefs;
 pub mod project;
 pub mod session;
+pub mod thumbs;
 
-pub use cx::{Action, Cx, Section};
+pub use cx::{Action, Cx, Notes, Section};
 pub use jobs::{Job, Jobs};
 pub use library::Library;
+pub use pick::Pick;
 pub use prefs::Prefs;
 pub use project::{Kid, Outfit, Play, Project, Scene};
 pub use session::Session;

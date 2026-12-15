@@ -10,7 +10,6 @@
 override MODE: u32 = 0u;
 
 const FAMILY_UNLIT: u32 = 4u;
-const FLAG_SELECTED: u32 = 1u;
 
 struct MeshIn {
     @location(0) position: vec3f,
@@ -73,10 +72,12 @@ fn shade(i: MeshOut, front: bool) -> Surface {
     let dn_dx = dpdx(i.normal);
     let dn_dy = dpdy(i.normal);
 
-    let ntex = textureSample(tex_normal, samp, uvn);
-    let d1 = textureSample(tex_diffuse1, samp, i.uv01.xy * obj.params.x);
-    let d2 = textureSample(tex_diffuse2, samp, i.uv3 + obj.params.zw);
-    let lt = textureSample(tex_light, samp, i.uv01.zw);
+    let single = obj.info.w;
+    let ntex = spread(textureSample(tex_normal, samp, uvn), single, 2u);
+    let scroll = fract(obj.anim.xy * frame.eye.w);
+    let d1 = spread(textureSample(tex_diffuse1, samp, i.uv01.xy * obj.params.x + scroll), single, 0u);
+    let d2 = spread(textureSample(tex_diffuse2, samp, i.uv3 + obj.params.zw), single, 1u);
+    let lt = spread(textureSample(tex_light, samp, i.uv01.zw), single, 3u);
 
     var n0 = normalize(i.normal);
     if !front {
@@ -95,7 +96,14 @@ fn shade(i: MeshOut, front: bool) -> Surface {
 
     var tint = obj.tint;
     let albedo = d1.rgb * d2.rgb * tint.rgb;
-    var alpha = d1.a * tint.a;
+    var alpha = d1.a * tint.a * obj.anim.z;
+    if obj.info.z == 1u {
+        // CloudCard: alpha = 1 - 2^(-3 * a * |n.v| * near fade), the card
+        // thinning edge-on and within a few metres of the camera.
+        let dist = length(frame.eye.xyz - i.world);
+        let edge = abs(dot(n0, normalize(frame.eye.xyz - i.world)));
+        alpha = 1.0 - exp2(-3.0 * d1.a * edge * clamp((dist - 2.0) * 0.1, 0.0, 1.0));
+    }
     let c = i.color;
     let albedo_s = albedo * min(c.z * 2.0, 1.0);
     let emissive = 2.0 * max(c.z - 0.51, 0.0);
@@ -116,8 +124,7 @@ fn shade(i: MeshOut, front: bool) -> Surface {
         color = sun + amb + albedo_s * (PI * emissive * emissive) * (frame.sky_color.rgb + frame.sun_color.rgb) * 0.5;
     }
     if (obj.info.y & FLAG_SELECTED) != 0u {
-        let pulse = 0.5 + 0.5 * sin(frame.eye.w * 5.0);
-        color = mix(color, vec3f(0.35, 0.75, 1.0) * max(luminance(frame.sky_color.rgb + frame.sun_color.rgb), 0.05) * 2.0, 0.35 + 0.25 * pulse);
+        color = highlight(color);
     }
     return Surface(color, alpha);
 }

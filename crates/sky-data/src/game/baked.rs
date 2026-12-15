@@ -163,18 +163,19 @@ pub fn parse(data: &[u8]) -> Result<BakedLevel> {
             toc.insert(tag, slice);
         }
     }
-    let terrain = match toc.get(b"GEO0") {
-        Some(geo) => Some(parse_geo(geo)?),
-        None => None,
-    };
     let metr_lod_size = toc.get(b"METR").and_then(|m| u32_at(m, 60).ok()).map(|v| v as usize);
-    let object_lights = match toc.get(b"LOD0") {
-        Some(lod) => parse_lod(lod, metr_lod_size).unwrap_or_else(|e| {
-            eprintln!("baked object lighting unreadable: {e:#}");
-            HashMap::new()
-        }),
-        None => HashMap::new(),
-    };
+    // The two big chunks have nothing to do with each other.
+    let (terrain, object_lights) = std::thread::scope(|s| {
+        let lights = toc.get(b"LOD0").map(|lod| s.spawn(move || parse_lod(lod, metr_lod_size)));
+        let terrain = toc.get(b"GEO0").map(|geo| parse_geo(geo)).transpose();
+        let lights = lights.map(|l| l.join().unwrap_or_else(|p| std::panic::resume_unwind(p)));
+        (terrain, lights)
+    });
+    let object_lights = object_lights.unwrap_or_else(|| Ok(HashMap::new())).unwrap_or_else(|e| {
+        eprintln!("baked object lighting unreadable: {e:#}");
+        HashMap::new()
+    });
+    let terrain = terrain?;
     Ok(BakedLevel {
         terrain,
         object_lights,

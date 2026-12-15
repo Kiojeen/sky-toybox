@@ -9,6 +9,18 @@
 // Terrain shader family, fixed per pipeline: 0 rock, 1 sand, 2 snow, 3 grass, 4 cloud.
 override KIND: u32 = 0u;
 
+fn sample_top(l: Layer, uv: vec2f) -> vec4f {
+    return spread(textureSample(tex_top, samp, uv), l.info.y, 0u);
+}
+
+fn sample_side(l: Layer, uv: vec2f) -> vec4f {
+    return spread(textureSample(tex_side, samp, uv), l.info.y, 1u);
+}
+
+fn sample_mask(l: Layer, uv: vec2f) -> vec4f {
+    return spread(textureSample(tex_mask, samp, uv), l.info.y, 2u);
+}
+
 struct TerrainIn {
     @location(0) position: vec3f,
     @location(1) normal: vec4f,
@@ -19,9 +31,14 @@ struct TerrainIn {
     @location(6) light2: vec4f,
 };
 
+// Both passes place vertices with this, so their depths agree.
+fn world_position(position: vec3f, layer: u32) -> vec3f {
+    return (layers[layer].moved * vec4f(position, 1.0)).xyz;
+}
+
 @vertex
-fn vs_depth(v: TerrainIn) -> @builtin(position) @invariant vec4f {
-    return frame.view_proj * vec4f(v.position, 1.0);
+fn vs_depth(v: TerrainIn, @builtin(instance_index) layer: u32) -> @builtin(position) @invariant vec4f {
+    return frame.view_proj * vec4f(world_position(v.position, layer), 1.0);
 }
 
 @fragment
@@ -43,9 +60,11 @@ struct TerrainOutInv {
 @vertex
 fn vs_main(v: TerrainIn, @builtin(instance_index) layer: u32) -> TerrainOutInv {
     var o: TerrainOutInv;
-    o.clip = frame.view_proj * vec4f(v.position, 1.0);
-    o.world = v.position;
-    o.normal = v.normal.xyz;
+    let world = world_position(v.position, layer);
+    o.clip = frame.view_proj * vec4f(world, 1.0);
+    o.world = world;
+    let m = layers[layer].moved;
+    o.normal = mat3x3f(cross(m[1].xyz, m[2].xyz), cross(m[2].xyz, m[0].xyz), cross(m[0].xyz, m[1].xyz)) * v.normal.xyz;
     o.light0 = decode_light0(v.light0, v.light1);
     o.sun_vis = v.light1.y * v.light1.y;
     o.light2 = decode_light2(v.light2);
@@ -80,9 +99,9 @@ fn shade_rock(i: TerrainOutInv, l: Layer) -> vec4f {
     let uv_y = p.xz * vec2f(sign(n0.y), 1.0);
     let uv_z = p.xy * vec2f(sign(n0.z), -1.0) + vec2f(0.0, 0.5);
     let off = vec4f(-0.50195, -0.50195, 0.0, 0.0);
-    let t = (textureSample(tex_side, samp, uv_x) + off) * tw.x
-        + (textureSample(tex_top, samp, uv_y) + off) * tw.y
-        + (textureSample(tex_side, samp, uv_z) + off) * tw.z;
+    let t = (sample_side(l, uv_x) + off) * tw.x
+        + (sample_top(l, uv_y) + off) * tw.y
+        + (sample_side(l, uv_z) + off) * tw.z;
     let tn = unpack_normal(t.xy + vec2f(0.50195));
     let tangent = vec3f(sign(n0.z) * tw.z + sign(n0.y) * tw.y, 0.0, -sign(n0.x) * tw.x);
     let n = normalize(mat3x3f(tangent, cross(n0, tangent), n0) * tn);
@@ -103,7 +122,7 @@ fn shade_rock(i: TerrainOutInv, l: Layer) -> vec4f {
 // SandSh and SnowSh: rippled normal, sun sparkle and a soft view-dependent sheen.
 fn shade_sand(i: TerrainOutInv, l: Layer, snow: bool) -> vec4f {
     let p = i.world.xz * l.color.w;
-    let m = textureSample(tex_mask, samp, p * 1.2 * 2.0);
+    let m = sample_mask(l, p * 1.2 * 2.0);
     var a = 1.0;
     if i.weight < 1.0 {
         a = pow(smoothstep(0.0, 0.65, i.weight), m.x * 4.0 + 0.75);
@@ -113,7 +132,7 @@ fn shade_sand(i: TerrainOutInv, l: Layer, snow: bool) -> vec4f {
     if snow {
         ripple_uv = p * vec2f(1.0, 0.5);
     }
-    let nt = textureSample(tex_top, samp, ripple_uv).xyz * 2.0 - vec3f(1.0);
+    let nt = sample_top(l, ripple_uv).xyz * 2.0 - vec3f(1.0);
     let ripple = vec3f(nt.x, 0.0, nt.y);
     let ripple2 = ripple * 2.0;
     let to_eye = frame.eye.xyz - i.world;
@@ -152,13 +171,13 @@ fn shade_grass(i: TerrainOutInv, l: Layer) -> vec4f {
     let uv0 = vec4f(xz * 0.17, xz * vec2f(0.39, 0.25));
     let t = frame.eye.w;
     let uvm = vec4f(xz / 18.0 + vec2f(t * 0.004, 0.0), xz / 28.8 + vec2f(0.0, t * 0.003));
-    let g1 = textureSample(tex_top, samp, uv0.xy);
-    let g2 = textureSample(tex_top, samp, uv0.zw).xy * 2.0 - vec2f(1.0);
+    let g1 = sample_top(l, uv0.xy);
+    let g2 = sample_top(l, uv0.zw).xy * 2.0 - vec2f(1.0);
     let n12 = (g1.xy - vec2f(0.5)) * g2 + vec2f(0.5);
     let blade = g1.z;
-    let m1 = textureSample(tex_mask, samp, uvm.xy);
-    let m2 = textureSample(tex_side, samp, uvm.zw - n12 * 0.01);
-    let m3 = textureSample(tex_side, samp, uvm.xy * 5.882353 - n12 * 0.125 + m2.xy * 0.03);
+    let m1 = sample_mask(l, uvm.xy);
+    let m2 = sample_side(l, uvm.zw - n12 * 0.01);
+    let m3 = sample_side(l, uvm.xy * 5.882353 - n12 * 0.125 + m2.xy * 0.03);
     let a = clamp((smoothstep(0.0, 0.75, i.weight) * 2.0 + m1.z * 0.5 + m2.z - 1.5) * 2.0, 0.0, 1.0);
     let rough = l.pbr.y;
     let tilt = ((mix(m2.xy, m3.xy, vec2f(blade)) * 2.0 - vec2f(1.0)) * (3.0 - 2.0 * rough)
@@ -193,9 +212,7 @@ fn shade_cloud(i: TerrainOutInv, l: Layer) -> vec4f {
     return vec4f(c, 1.0);
 }
 
-@fragment
-fn fs_main(i: TerrainOutInv) -> @location(0) vec4f {
-    let l = layers[i.layer];
+fn shade(i: TerrainOutInv, l: Layer) -> vec4f {
     switch KIND {
         case 1u: { return shade_sand(i, l, false); }
         case 2u: { return shade_sand(i, l, true); }
@@ -203,4 +220,14 @@ fn fs_main(i: TerrainOutInv) -> @location(0) vec4f {
         case 4u: { return shade_cloud(i, l); }
         default: { return shade_rock(i, l); }
     }
+}
+
+@fragment
+fn fs_main(i: TerrainOutInv) -> @location(0) vec4f {
+    let l = layers[i.layer];
+    let c = shade(i, l);
+    if (l.info.x & FLAG_SELECTED) != 0u {
+        return vec4f(highlight(c.rgb), c.a);
+    }
+    return c;
 }

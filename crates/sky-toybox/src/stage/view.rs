@@ -484,7 +484,7 @@ impl Stage {
         let mut child = ui.new_child(egui::UiBuilder::new().max_rect(rect));
         if let Some(e) = &cx.lib.error {
             if empty_state(&mut child, Icon::Warning, "Sky's files could not be read", e, Some("Choose the game's folder")) {
-                cx.act(Action::CheckGameFolder);
+                cx.act(Action::ChooseGameFolder);
             }
         } else if cx.lib.root.is_none() {
             if empty_state(
@@ -494,7 +494,7 @@ impl Stage {
                 "Outfits, levels, textures and sounds are read from your own copy of the game.",
                 Some("Choose the game's folder"),
             ) {
-                cx.act(Action::CheckGameFolder);
+                cx.act(Action::ChooseGameFolder);
             }
         } else {
             let p = palette();

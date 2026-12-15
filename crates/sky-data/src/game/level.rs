@@ -8,6 +8,7 @@ use std::collections::{HashMap, HashSet};
 use super::env::{EnvZone, Environment};
 use super::install::LevelInfo;
 use super::tgcl::{self, FieldsExt, Object, Value};
+use crate::world::tgcl_scan::{Scan, Val};
 
 /// How a placed object is drawn, derived from the game's shader name.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
@@ -193,11 +194,67 @@ fn read_params(arr: &[tgcl::Fields]) -> MaterialParams {
     p
 }
 
+/// Classes [`Level::from_objects`] looks at.
+const CLASSES: [&str; 14] = [
+    "LevelMesh", "Beamo", "BeamoDecal", "CloudCard", "LevelMaterial", "Water", "SetOceanRender", "SetEnvDefault", "EnvNode",
+    "AvatarSetPos", "Marker", "Clump", "ScheduledEvent", "Enable",
+];
+
+/// The fields read from the two classes that fill most of a level; of the others all are kept.
+fn wanted_field(class: &str, name: &str) -> bool {
+    match class {
+        "LevelMesh" => matches!(
+            name,
+            "resourceName" | "isInvisibleColliderOnly" | "render" | "isTransformOnly" | "transform" | "shaderName" | "bstGuid"
+                | "shaderParams" | "enabled" | "isCloud"
+        ),
+        "Beamo" | "BeamoDecal" => matches!(name, "meshName" | "transform" | "materialBstGuid" | "bstGuid"),
+        _ => true,
+    }
+}
+
+/// The level's objects as [`tgcl::parse`] gives them, with everything a [`Level`] has no use for
+/// left empty: decoding and freeing all of it takes longer than the rest of the file.
+fn read_objects(data: &[u8]) -> Result<Vec<Object>> {
+    let scan = Scan::new(data, |class| CLASSES.contains(&class))?;
+    let mut out = Vec::new();
+    for r in &scan.records {
+        out.resize_with(r.index as usize, || Object { class: String::new(), fields: HashMap::new() });
+        let mut fields = tgcl::Fields::new();
+        scan.each(r, |name, value| {
+            if wanted_field(r.class, name) {
+                fields.insert(name.to_string(), owned(&scan, value));
+            }
+            true
+        })?;
+        out.push(Object { class: r.class.to_string(), fields });
+    }
+    Ok(out)
+}
+
+fn owned(scan: &Scan, value: Val) -> Value {
+    match value {
+        Val::Raw(b) => Value::Raw(b.to_vec()),
+        Val::Str(s) => Value::Str(s.to_string()),
+        Val::Ref(r) => Value::Ref(r),
+        Val::Refs(b) => Value::Refs(b.as_chunks::<4>().0.iter().map(|r| u32::from_le_bytes(*r)).collect()),
+        Val::Nested { .. } => {
+            let mut items: Vec<tgcl::Fields> = Vec::new();
+            // An array that does not read to its end keeps what came before.
+            let _ = scan.each_nested(value, |i, name, v| {
+                items.resize_with(items.len().max(i + 1), HashMap::new);
+                items[i].insert(name.to_string(), owned(scan, v));
+            });
+            Value::Array(items)
+        }
+    }
+}
+
 impl Level {
     pub fn load(info: &LevelInfo) -> Result<Self> {
         let path = info.dir.join("Objects.level.bin");
         let data = std::fs::read(&path).with_context(|| format!("reading {}", path.display()))?;
-        let objects = tgcl::parse(&data).with_context(|| format!("parsing {}", path.display()))?;
+        let objects = read_objects(&data).with_context(|| format!("parsing {}", path.display()))?;
         Ok(Self::from_objects(info.clone(), &objects))
     }
 
@@ -514,6 +571,28 @@ fn resolve_events(objects: &[Object], placed_of_node: &HashMap<usize, usize>) ->
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// Everything in a level as text, hash maps in order.
+    fn describe(l: &Level) -> String {
+        let mut materials: Vec<_> = l.terrain_materials.iter().collect();
+        materials.sort_by_key(|(id, _)| **id);
+        let flags = (l.ocean, l.ooze_default);
+        format!("{:?} {materials:?} {:?} {:?} {:?} {:?} {:?} {flags:?} {:?}", l.objects, l.waters, l.spawns, l.env, l.env_zones, l.env_presets, l.events)
+    }
+
+    #[test]
+    fn reading_only_what_is_needed_changes_nothing() {
+        let Some(root) = crate::testing::sky_root("reading_only_what_is_needed_changes_nothing") else {
+            return;
+        };
+        let install = crate::game::install::GameInstall::open(&root).expect("install opens");
+        for info in install.levels.iter().step_by(6) {
+            let data = std::fs::read(info.dir.join("Objects.level.bin")).expect("reads");
+            let full = Level::from_objects(info.clone(), &tgcl::parse(&data).expect("parses"));
+            let quick = Level::load(info).expect("loads");
+            assert!(describe(&full) == describe(&quick), "{}", info.id);
+        }
+    }
 
     #[test]
     fn shader_families() {

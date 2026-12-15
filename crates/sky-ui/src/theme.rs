@@ -549,6 +549,7 @@ pub fn apply_scaled(ctx: &egui::Context, font_size: f32, ui_scale: f32, theme: U
         s.scroll.bar_inner_margin = 4.0;
         s.scroll.bar_outer_margin = 0.0;
         s.scroll.handle_min_length = 24.0;
+        s.scroll.foreground_color = false;
         for (name, font) in [
             (egui::TextStyle::Heading, Type::Title.font()),
             (egui::TextStyle::Body, Type::Body.font()),

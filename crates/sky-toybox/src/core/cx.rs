@@ -81,7 +81,11 @@ pub enum Action {
     Shortcuts,
     About,
     Palette,
-    CheckGameFolder,
+    /// Read the game from this folder.
+    UseGameFolder(PathBuf),
+    ChooseGameFolder,
+    HideUi,
+    Quit,
 
     /// Load a level into the open scene.
     UseLevel(String),
@@ -92,6 +96,7 @@ pub enum Action {
     /// Put a world mesh (by name) in front of the camera.
     PlaceProp(String),
     OpenScene(u64),
+    NewScene,
     SelectKid(u64),
     /// Open a game texture (by name) in Textures.
     ShowTexture(String),

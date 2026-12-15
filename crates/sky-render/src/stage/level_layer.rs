@@ -14,7 +14,7 @@ use glam::{Mat4, Vec3};
 use sky_data::game::env::{EnvZone, Environment, environment_at};
 use sky_data::game::terrain::TerrainKind;
 use crate::level::scene::SceneData;
-use crate::level::{FrameInput, HostTarget, LevelRenderer};
+use crate::level::{FrameInput, FrameMode, HostTarget, LevelRenderer};
 
 /// Near plane of the level camera, in level units (the studio's 0.2).
 const LEVEL_NEAR: f32 = 0.2 / LEVEL_SCALE;
@@ -47,6 +47,12 @@ pub struct LevelFrame<'a> {
 }
 
 pub struct LevelLayer {
+    /// Smooth the level's edges: over time in the viewport, by averaging in captures.
+    pub antialias: bool,
+    /// Expose each capture for its own picture instead of holding the viewport's exposure. For
+    /// films, whose frames must depend on the film alone; off, so that the tiles of one picture
+    /// match.
+    pub meter_captures: bool,
     bc_supported: bool,
     renderer: Option<LevelRenderer>,
     level: Option<Loaded>,
@@ -77,6 +83,8 @@ struct Loaded {
 impl LevelLayer {
     pub fn new(device: &wgpu::Device) -> Self {
         Self {
+            antialias: true,
+            meter_captures: false,
             bc_supported: device.features().contains(wgpu::Features::TEXTURE_COMPRESSION_BC),
             renderer: None,
             level: None,
@@ -225,7 +233,7 @@ impl LevelLayer {
         let camera = frame.camera;
         let eye = level.to_level.transform_point3(camera.eye());
         let look_at = level.to_level.transform_point3(camera.target);
-        let view = Mat4::look_at_rh(eye, look_at, Vec3::Y);
+        let view = camera.roll() * Mat4::look_at_rh(eye, look_at, Vec3::Y);
         let proj = camera.projection_with(frame.aspect, |fov, aspect| {
             Mat4::perspective_infinite_reverse_rh(fov, aspect, LEVEL_NEAR)
         });
@@ -250,6 +258,17 @@ impl LevelLayer {
             fog_height: env.fog_height,
             time: frame.time,
             dt,
+            mode: if frame.frozen {
+                FrameMode::Still { samples: if self.antialias { still_samples(target.size) } else { 1 } }
+            } else {
+                FrameMode::Live
+            },
+            auto_exposure: !frame.frozen || self.meter_captures,
+            taa: self.antialias,
+            // A cropped capture is one tile of a picture: tiles only match when none of them
+            // reflects its own part of the screen.
+            screen_reflections: !(frame.frozen && camera.crop.is_some()),
+            undulation: env.undulation_scale,
             exposure: env.exposure * frame.exposure,
             fog: true,
             show_disabled: false,
@@ -276,6 +295,13 @@ impl LevelLayer {
         };
         renderer.render_into(device, queue, encoder, &input, &host)
     }
+}
+
+/// Passes to average for a capture of this size: 8 up to 1080p, fewer for larger ones. They all
+/// go to the GPU at once, and drivers reset a GPU that is busy for several seconds.
+fn still_samples([w, h]: [u32; 2]) -> u32 {
+    const PIXELS: u64 = 16 << 20;
+    (PIXELS / (w as u64 * h as u64).max(1)).clamp(1, 8) as u32
 }
 
 /// Whether the user moved, turned or scaled a level placement away from where the level has it.

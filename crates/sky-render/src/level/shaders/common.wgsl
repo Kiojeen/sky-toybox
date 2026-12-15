@@ -16,20 +16,25 @@ struct Frame {
     earth: vec4f,          // u_earthPosRad
     tints: array<vec4f, 5>, // atmosphere LUT, index 0 = bottom .. 4 = top
     viewport: vec4f,       // width, height, 1/width, 1/height
-    misc: vec4f,           // x = exposure scale, y = night (0..1), z, w unused
+    misc: vec4f,           // x = exposure scale, y = night (0..1), z = cloud undulation, w = previous frame valid
     sun: vec4f,            // xy = u_sunSizeIntMoonPhase.xy (size, intensity), zw = u_sunAccess
+    prev_view_proj: mat4x4f, // last frame's unjittered eye-relative view-projection (u_viewProjOld)
+    taa: vec4f,            // xyz = eye - last eye, w = weight of this frame (1 = no history, < 0 = plain average)
 };
 
 struct Object {
     model: mat4x4f,
     params: vec4f,  // diffuse1 scale, normal scale, diffuse2 offset xy
     tint: vec4f,    // u_color (rgba)
-    info: vec4u,    // x = family, y = flags (1 = selected), z, w unused
+    info: vec4u,    // x = family, y = flags (1 = selected), z = 1 for a CloudCard, w = single-channel textures
+    anim: vec4f,    // xy = u_uvScroll (per second), z = 1 - u_alphaFade
 };
 
 struct Layer {
     color: vec4f,   // rgb = u_matColor, w = u_matUvScale
     pbr: vec4f,     // x = metalness, y = roughness, z = kind, w = material id
+    info: vec4u,    // x = flags (1 = selected), y = single-channel textures
+    moved: mat4x4f, // from where the vertices were baked to where they are now
 };
 
 @group(0) @binding(0) var<uniform> frame: Frame;
@@ -38,6 +43,20 @@ struct Layer {
 @group(0) @binding(3) var<storage, read> layers: array<Layer>;
 
 const PI: f32 = 3.14159265;
+const FLAG_SELECTED: u32 = 1u;
+
+// A texel of material texture `index`; `single` has a bit for each one that stores a single
+// channel, which stands for all four.
+fn spread(texel: vec4f, single: u32, index: u32) -> vec4f {
+    return select(texel, texel.rrrr, ((single >> index) & 1u) != 0u);
+}
+
+// A lit colour with the selection's slow blue pulse over it.
+fn highlight(color: vec3f) -> vec3f {
+    let pulse = 0.5 + 0.5 * sin(frame.eye.w * 5.0);
+    let blue = vec3f(0.35, 0.75, 1.0) * max(luminance(frame.sky_color.rgb + frame.sun_color.rgb), 0.05) * 2.0;
+    return mix(color, blue, 0.35 + 0.25 * pulse);
+}
 
 fn decode_light0(l0: vec4f, l1: vec4f) -> vec4f {
     // v_light0: baked irradiance, sky/sun mix and point-light intensity.
