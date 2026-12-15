@@ -38,7 +38,10 @@ pub fn instructions(code: &[u32]) -> impl Iterator<Item = (u32, &[u32])> {
 
 pub fn slots(code: &[u32]) -> Vec<Slot> {
     use std::collections::HashMap;
-    let (mut set, mut binding, mut types, mut out): (HashMap<u32, u32>, HashMap<u32, u32>, HashMap<u32, (u32, Vec<u32>)>, Vec<Slot>) = Default::default();
+    let mut set = HashMap::new();
+    let mut binding = HashMap::new();
+    let mut types: HashMap<u32, (u32, Vec<u32>)> = HashMap::new();
+    let mut out = Vec::new();
     for (op, a) in instructions(code) {
         match op {
             71 if a[1] == 34 => drop(set.insert(a[0], a[2])),

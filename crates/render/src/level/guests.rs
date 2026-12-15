@@ -32,7 +32,7 @@ pub struct Guest<'a> {
 pub fn gather(guests: &[Guest], mut texture: impl FnMut(&str) -> Option<Upload>) -> SceneData {
     let builtin = [("<white>", solid([255; 4], true)), ("<flat-normal>", solid([128, 128, 255, 255], false)), ("<black>", solid([0, 0, 0, 255], true))];
     let mut textures: Vec<TextureData> = builtin.map(|(name, upload)| TextureData { name: name.into(), upload }).into();
-    debug_assert!(TEX_WHITE == 0 && TEX_FLAT_NORMAL == 1 && TEX_BLACK == 2);
+    const { assert!(TEX_WHITE == 0 && TEX_FLAT_NORMAL == 1 && TEX_BLACK == 2) };
     let mut known: HashMap<&str, Option<TexId>> = HashMap::new();
     let mut scene = empty();
     for g in guests.iter().filter(|g| !g.mesh.indices.is_empty() && g.family != ShaderFamily::Hidden) {

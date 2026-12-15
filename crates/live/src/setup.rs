@@ -63,7 +63,8 @@ impl Places {
         Ok(Self::within(&data, folder))
     }
 
-    fn within(data: &Path, folder: PathBuf) -> Self {
+    /// Under another folder for data than the user's, and another one for the channel.
+    pub fn within(data: &Path, folder: PathBuf) -> Self {
         let own = data.join("sky-toybox").join("live");
         let library = own.join(format!("{}toybox_live{}", std::env::consts::DLL_PREFIX, std::env::consts::DLL_SUFFIX));
         let manifest = if cfg!(windows) { own.join(MANIFEST) } else { data.join("vulkan").join("implicit_layer.d").join(MANIFEST) };

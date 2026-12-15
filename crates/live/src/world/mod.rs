@@ -17,6 +17,7 @@ pub mod level;
 mod material;
 pub mod shape;
 mod store;
+pub mod who;
 
 pub use eye::{Camera, Frame, Light};
 pub use level::{LevelIndex, Placed};
@@ -649,6 +650,3 @@ fn key(scene: &Scene, d: &Draw, kind: &Kind) -> u64 {
     d.push.iter().for_each(|p| h.bytes(&scene.blocks[*p as usize].0));
     h.0
 }
-
-#[cfg(test)]
-mod tests;

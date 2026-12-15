@@ -6,6 +6,8 @@
 use std::fs::File;
 use std::io::{self, Read, Seek, SeekFrom};
 use std::path::{Path, PathBuf};
+use std::sync::{Arc, Condvar, Mutex, MutexGuard};
+use std::thread::JoinHandle;
 use std::time::{Duration, SystemTime};
 
 /// File name of the log, in the folder the game is installed in.
@@ -113,11 +115,92 @@ impl Follow {
     pub fn level(&self) -> Option<&str> {
         self.lines.level.as_deref()
     }
+}
 
-    /// How long ago the game last wrote to its log.
-    pub fn quiet_for(&self) -> Option<Duration> {
-        std::fs::metadata(&self.path).ok()?.modified().ok()?.elapsed().ok()
+/// What there is to see of the game from outside.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct Seen {
+    pub runs: bool,
+    /// Folder name of the level it opened last; of its last run while it does not run.
+    pub level: Option<String>,
+}
+
+#[derive(Default)]
+struct Watching {
+    stop: bool,
+    /// Nobody looks.
+    resting: bool,
+    seen: Option<Seen>,
+}
+
+/// Looks at the log and at the running programs once a second, on a thread of its own.
+pub struct Watch {
+    shared: Arc<(Mutex<Watching>, Condvar)>,
+    thread: Option<JoinHandle<()>>,
+}
+
+const BETWEEN: Duration = Duration::from_secs(1);
+
+impl Watch {
+    /// `wake` is called from the thread when something has changed.
+    pub fn start(root: &Path, wake: impl Fn() + Send + 'static) -> Self {
+        Self::with(root, game_runs, wake)
     }
+
+    fn with(root: &Path, runs: impl Fn() -> bool + Send + 'static, wake: impl Fn() + Send + 'static) -> Self {
+        let shared = Arc::new((Mutex::new(Watching::default()), Condvar::new()));
+        let (mut follow, s) = (Follow::new(root), shared.clone());
+        let thread = std::thread::Builder::new().name("follow".into()).spawn(move || {
+            loop {
+                // Without a log there is no level, which is all there is to say about it.
+                let _ = follow.look();
+                let new = Seen { runs: runs(), level: follow.level().map(str::to_owned) };
+                let mut w = lock(&s.0);
+                if w.seen.as_ref() != Some(&new) {
+                    w.seen = Some(new);
+                    drop(w);
+                    wake();
+                    w = lock(&s.0);
+                }
+                let mut left = Some(BETWEEN);
+                while !w.stop && (w.resting || left.is_some()) {
+                    w = s.1.wait_timeout(w, left.take().unwrap_or(BETWEEN * 60)).unwrap_or_else(|e| e.into_inner()).0;
+                }
+                if w.stop {
+                    break;
+                }
+            }
+        });
+        Self { shared, thread: thread.ok() }
+    }
+
+    /// The last look; `None` before the first is over.
+    pub fn seen(&self) -> Option<Seen> {
+        lock(&self.shared.0).seen.clone()
+    }
+
+    /// Stops looking until told otherwise.
+    pub fn rest(&self, resting: bool) {
+        let mut w = lock(&self.shared.0);
+        if w.resting != resting {
+            w.resting = resting;
+            self.shared.1.notify_all();
+        }
+    }
+}
+
+impl Drop for Watch {
+    fn drop(&mut self) {
+        lock(&self.shared.0).stop = true;
+        self.shared.1.notify_all();
+        if let Some(t) = self.thread.take() {
+            let _ = t.join();
+        }
+    }
+}
+
+fn lock<T>(m: &Mutex<T>) -> MutexGuard<'_, T> {
+    m.lock().unwrap_or_else(|e| e.into_inner())
 }
 
 /// Whether the game runs, by the names of the running programs and nothing else about them.
@@ -207,11 +290,42 @@ mod tests {
         f.write_all(&[vec![b'.'; PIECE * 2], b"\nLevel load: Prairie_Island\n".to_vec()].concat()).unwrap();
         assert!(follow.look().unwrap());
         assert_eq!(follow.level(), Some("Prairie_Island"));
-        assert!(follow.quiet_for().unwrap() < Duration::from_secs(60));
         // The game starts anew: a shorter file, at first without a level.
         std::fs::write(&path, b"hello\n").unwrap();
         follow.look().unwrap();
         assert_eq!(follow.level(), None);
+        std::fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[test]
+    fn a_watch_tells_what_changes_and_rests() {
+        use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
+        let dir = folder("watch");
+        let (runs, woken) = (Arc::new(AtomicBool::new(false)), Arc::new(AtomicU32::new(0)));
+        let (r, w) = (runs.clone(), woken.clone());
+        let watch = Watch::with(&dir, move || r.load(Ordering::Relaxed), move || _ = w.fetch_add(1, Ordering::Relaxed));
+        let until = |what: &str, fits: &dyn Fn(&Seen) -> bool| {
+            for _ in 0..400 {
+                if watch.seen().is_some_and(|s| fits(&s)) {
+                    return;
+                }
+                std::thread::sleep(Duration::from_millis(10));
+            }
+            panic!("{what}: {:?}", watch.seen());
+        };
+        until("the first look", &|s| !s.runs && s.level.is_none());
+        std::fs::write(log_path(&dir), b"Level load: Dawn\n").unwrap();
+        runs.store(true, Ordering::Relaxed);
+        until("the game", &|s| s.runs && s.level.as_deref() == Some("Dawn"));
+        watch.rest(true);
+        std::thread::sleep(Duration::from_millis(50));
+        runs.store(false, Ordering::Relaxed);
+        std::thread::sleep(BETWEEN + Duration::from_millis(300));
+        assert!(watch.seen().unwrap().runs, "nobody looks while it rests");
+        watch.rest(false);
+        until("the end", &|s| !s.runs);
+        assert!(woken.load(Ordering::Relaxed) >= 3);
+        drop(watch);
         std::fs::remove_dir_all(dir).unwrap();
     }
 

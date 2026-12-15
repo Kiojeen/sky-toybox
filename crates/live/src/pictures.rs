@@ -73,16 +73,17 @@ fn name(path: &Path) -> Option<u64> {
     }
     let (codec, _) = Codec::from_gl(word(28))?;
     let size = [word(36).max(1), word(40).max(1)];
-    let (faces, mips) = (word(52).max(1), word(56).clamp(1, 16));
-    if size.iter().any(|s| *s > LARGEST) || faces != 1 {
+    let (layers, faces, mips) = (word(48).max(1), word(52).max(1), word(56).clamp(1, 16));
+    if size.iter().any(|s| *s > LARGEST) || layers > 2048 || faces != 1 {
         return None;
     }
     let part = probe::region(size, mips);
-    // Each mip follows its length, on multiples of four.
+    // Each mip follows its length, on multiples of four. All its layers are together, and the
+    // first stands for the file.
     let mut at = 64 + u64::from(word(60));
     for m in 0..part.mip {
         let [w, h] = probe::mip_size(size, m);
-        at += 4 + level_size(codec, w, h).next_multiple_of(4);
+        at += 4 + (level_size(codec, w, h) * u64::from(layers)).next_multiple_of(4);
     }
     let format = format(codec);
     let (bw, bh, n) = probe::block(format)?;
@@ -163,27 +164,33 @@ mod tests {
         let start = std::time::Instant::now();
         let all = Pictures::read(&install);
         println!("{} textures, {} of them look different, in {:?}", install.images().count(), all.len(), start.elapsed());
-        let mut other = 0;
-        for (n, (name, path)) in install.images().enumerate().filter(|(n, _)| n % 7 == 0) {
+        let (mut other, mut lost) = (0, Vec::new());
+        let mut files: Vec<_> = install.images().collect();
+        files.sort_unstable();
+        for (name, path) in files {
             let Ok(k) = data::game::ktx::load(path) else { continue };
-            // Every other one as if the game had left out the largest mip.
-            let skip = usize::from(n % 2 == 1 && k.levels.len() > 5);
-            let [w, h] = probe::mip_size([k.width, k.height], skip as u32);
-            let about = ImageInfo { image: 1, format: format(k.codec), size: [w, h], mips: (k.levels.len() - skip) as u32, readable: true };
-            let part = probe::region(about.size, about.mips);
-            let mip = &k.levels[part.mip as usize + skip];
-            let (bw, bh, n) = probe::block(about.format).unwrap();
-            let [mw, _] = probe::mip_size(about.size, part.mip);
-            let row = (mw.div_ceil(bw) * n) as usize;
-            let bytes: Vec<u8> = (0..part.size[1].div_ceil(bh))
-                .flat_map(|y| {
-                    let at = (part.at[1] / bh + y) as usize * row;
-                    mip[at..at + (part.size[0].div_ceil(bw) * n) as usize].iter().copied()
-                })
-                .collect();
-            let found = all.find(&about, &bytes).unwrap_or_else(|| panic!("{name} is not found"));
-            other += usize::from(found != name);
+            // As it is, and as if the game had left out the largest mip.
+            for skip in 0..=usize::from(k.levels.len() > 5) {
+                let [w, h] = probe::mip_size([k.width, k.height], skip as u32);
+                let about = ImageInfo { image: 1, format: format(k.codec), size: [w, h], mips: (k.levels.len() - skip) as u32, readable: true };
+                let part = probe::region(about.size, about.mips);
+                let mip = &k.levels[part.mip as usize + skip];
+                let (bw, bh, n) = probe::block(about.format).unwrap();
+                let [mw, _] = probe::mip_size(about.size, part.mip);
+                let row = (mw.div_ceil(bw) * n) as usize;
+                let bytes: Vec<u8> = (0..part.size[1].div_ceil(bh))
+                    .flat_map(|y| {
+                        let at = (part.at[1] / bh + y) as usize * row;
+                        mip[at..at + (part.size[0].div_ceil(bw) * n) as usize].iter().copied()
+                    })
+                    .collect();
+                match all.find(&about, &bytes) {
+                    Some(found) => other += usize::from(found != name),
+                    None => lost.push(format!("{name} ({}x{}, {} mips, {:?}, {skip} left out)", k.width, k.height, k.levels.len(), k.codec)),
+                }
+            }
         }
+        assert!(lost.is_empty(), "{} are not found: {lost:#?}", lost.len());
         println!("{other} are taken for one that looks the same");
     }
 }
