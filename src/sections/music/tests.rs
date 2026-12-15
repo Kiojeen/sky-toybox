@@ -645,3 +645,18 @@ fn notation_in_the_light_theme_and_its_exports() {
     w.frames(3);
     w.shot("score-export-panel");
 }
+
+#[test]
+fn a_long_sheet_is_engraved_on_a_worker_and_narrow_windows_have_a_menu() {
+    let Some(mut w) = open("music-score-long", [760.0, 1054.0]) else { return };
+    let mut long = Sheet { name: "Long".into(), ..Sheet::default() };
+    long.layers[0].notes = (0..6_000).map(|i| Note::new(i * BEAT / 2, (i % 15) as u8, 200)).collect();
+    open_score(&mut w, long);
+    assert!(room(&mut w).score.systems() > 50);
+    w.hit("Score options");
+    w.shot("score-options");
+    w.hit("A staff each");
+    score_ready(&mut w);
+    assert!(w.app.prefs.music.each_staff);
+    w.shot("score-long");
+}
