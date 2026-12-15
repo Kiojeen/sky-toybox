@@ -244,10 +244,198 @@ pub struct LoadedAnimPack {
     clips: Vec<AnimClipData>,
 }
 
+/// How a clip of `n` keys gets from its last key back to its first.
+///
+/// Sky's clips come in three kinds. Some repeat the first key at the end (`broomIdle`), some stop
+/// one step short of it (`swimIdle`, `idleWeak1`), and one-shot emotes end somewhere else
+/// entirely. Holding the last key until the wrap, as a plain `frame % n` does, makes the first
+/// two kinds hitch on every repeat (a sixth of a second on clips that play at 0.2x) and the third
+/// jump.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct LoopSeam {
+    n: u32,
+    kind: SeamKind,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq)]
+enum SeamKind {
+    /// Plays once and rests on the last key.
+    Once,
+    /// The last key is the first key again.
+    Closed,
+    /// The first key is the step after the last one.
+    Open,
+    /// The ends differ: ease from the last key to the first over this many frames.
+    Eased(f32),
+}
+
+impl LoopSeam {
+    pub fn once(n: u32) -> Self {
+        Self { n: n.max(1), kind: SeamKind::Once }
+    }
+
+    /// Compares the gap between the ends with the steps beside it. `rate` is keys per second.
+    fn measure(n: u32, rate: f32, key: impl Fn(u32) -> Option<Vec<LocalTransform>>) -> Self {
+        if n < 3 {
+            return Self { n: n.max(1), kind: if n < 2 { SeamKind::Once } else { SeamKind::Open } };
+        }
+        let step = |a: u32, b: u32| -> f32 {
+            let (Some(a), Some(b)) = (key(a), key(b)) else { return 0.0 };
+            a.iter()
+                .zip(&b)
+                .enumerate()
+                .map(|(i, (x, y))| {
+                    let turn = x.rot.angle_between(y.rot);
+                    let mut d = x.pos - y.pos;
+                    if i == 0 {
+                        // The kid stays anchored, so the root's drift is never seen.
+                        d = Vec3::new(0.0, d.y, 0.0);
+                    }
+                    turn * turn + d.length_squared()
+                })
+                .sum::<f32>()
+                .sqrt()
+        };
+        let gap = step(n - 1, 0);
+        let beside = [(0, 1), (1, 2), (n - 3, n - 2), (n - 2, n - 1)]
+            .into_iter()
+            .map(|(a, b)| step(a, b))
+            .fold(0.0, f32::max);
+        let kind = if gap < (0.35 * beside).max(0.03) {
+            SeamKind::Closed
+        } else if gap <= 1.6 * beside {
+            SeamKind::Open
+        } else {
+            // About as long as the clip itself would take to cover that distance.
+            let quarter = step(n / 4, n / 4 + 1).max(step(n / 2, n / 2 + 1));
+            let pace = beside.max(quarter).max(1e-3);
+            let rate = rate.max(1.0);
+            let secs = (1.5 * gap / pace / rate).clamp(0.15, 0.45);
+            SeamKind::Eased((secs * rate).max(1.0))
+        };
+        Self { n, kind }
+    }
+
+    /// Frames from one start to the next.
+    pub fn period(&self) -> f32 {
+        let last = (self.n - 1) as f32;
+        match self.kind {
+            SeamKind::Once | SeamKind::Closed => last.max(1.0),
+            SeamKind::Open => self.n as f32,
+            SeamKind::Eased(b) => last + b,
+        }
+    }
+
+    /// Where in the clip `frame` frames of playing lands.
+    pub fn wrap(&self, frame: f32) -> f32 {
+        match self.kind {
+            SeamKind::Once => frame.clamp(0.0, (self.n - 1) as f32),
+            _ => frame.rem_euclid(self.period()),
+        }
+    }
+
+    /// The key `i` steps along, following the loop past either end.
+    fn key_index(&self, i: i64) -> u32 {
+        let n = self.n as i64;
+        match self.kind {
+            SeamKind::Closed => i.rem_euclid((n - 1).max(1)) as u32,
+            SeamKind::Open => i.rem_euclid(n) as u32,
+            SeamKind::Once | SeamKind::Eased(_) => i.clamp(0, n - 1) as u32,
+        }
+    }
+
+    /// The pose at `at` frames (from [`Self::wrap`]). `curved` runs a curve through the keys.
+    fn sample(
+        &self,
+        at: f32,
+        curved: bool,
+        key: impl Fn(u32) -> Option<Vec<LocalTransform>>,
+    ) -> Option<Vec<LocalTransform>> {
+        let last = (self.n - 1) as f32;
+        if let SeamKind::Eased(len) = self.kind
+            && at > last
+        {
+            let (a0, a, b, b1) = (key(self.n.saturating_sub(2))?, key(self.n - 1)?, key(0)?, key(1.min(self.n - 1))?);
+            let u = ((at - last) / len).clamp(0.0, 1.0);
+            return Some((0..a.len()).map(|i| ease_between(&a0[i], &a[i], &b[i], &b1[i], len, u)).collect());
+        }
+        let lo = at.floor();
+        let f = at - lo;
+        let i = lo as i64;
+        let a = key(self.key_index(i))?;
+        if f <= 1e-3 {
+            return Some(a);
+        }
+        let b = key(self.key_index(i + 1))?;
+        if !curved {
+            return Some(
+                a.iter()
+                    .zip(&b)
+                    .map(|(a, b)| LocalTransform {
+                        scale: a.scale.lerp(b.scale, f),
+                        rot: a.rot.slerp(b.rot, f),
+                        pos: a.pos.lerp(b.pos, f),
+                    })
+                    .collect(),
+            );
+        }
+        let (p, q) = (key(self.key_index(i - 1))?, key(self.key_index(i + 2))?);
+        Some(
+            (0..a.len())
+                .map(|i| LocalTransform {
+                    scale: a[i].scale.lerp(b[i].scale, f),
+                    rot: hermite_rot(a[i].rot, b[i].rot, 0.5, (p[i].rot, b[i].rot), (a[i].rot, q[i].rot), f),
+                    pos: hermite(a[i].pos, b[i].pos, 0.5 * (b[i].pos - p[i].pos), 0.5 * (q[i].pos - a[i].pos), f),
+                })
+                .collect(),
+        )
+    }
+}
+
+fn hermite(a: Vec3, b: Vec3, ma: Vec3, mb: Vec3, t: f32) -> Vec3 {
+    let (t2, t3) = (t * t, t * t * t);
+    a * (2.0 * t3 - 3.0 * t2 + 1.0) + ma * (t3 - 2.0 * t2 + t) + b * (3.0 * t2 - 2.0 * t3) + mb * (t3 - t2)
+}
+
+/// Rotation curve from `a` to `b` whose end speeds are `k` times the turns `va` and `vb`.
+fn hermite_rot(a: Quat, b: Quat, k: f32, va: (Quat, Quat), vb: (Quat, Quat), t: f32) -> Quat {
+    let turn = |(from, to): (Quat, Quat)| {
+        let q = to * from.inverse();
+        (if q.w < 0.0 { -q } else { q }).to_scaled_axis()
+    };
+    // Work in turns away from `a`: small, so they add like vectors.
+    let whole = turn((a, b));
+    let r = hermite(Vec3::ZERO, whole, turn(va) * k, turn(vb) * k, t);
+    (Quat::from_scaled_axis(r) * a).normalize()
+}
+
+/// Eases one bone from the end of a clip (`a0` then `a`) to its start (`b` then `b1`) over `len`
+/// frames, carrying on at the speed it had so the repeat neither stops nor jumps.
+fn ease_between(a0: &LocalTransform, a: &LocalTransform, b: &LocalTransform, b1: &LocalTransform, len: f32, t: f32) -> LocalTransform {
+    // A long ease at full speed would overshoot: keep the tangents within twice the distance.
+    let fit = |v: f32, whole: f32| if v * len > 2.0 * whole { 2.0 * whole / v.max(1e-9) } else { len };
+    let whole = a.pos.distance(b.pos);
+    let (pa, pb) = (a.pos - a0.pos, b1.pos - b.pos);
+    let turn = a.rot.angle_between(b.rot);
+    let (ra, rb) = (a0.rot.angle_between(a.rot), b.rot.angle_between(b1.rot));
+    let toward = |(from, to): (Quat, Quat), k: f32| {
+        let q = to * from.inverse();
+        let q = if q.w < 0.0 { -q } else { q };
+        (Quat::IDENTITY, Quat::from_scaled_axis(q.to_scaled_axis() * k))
+    };
+    LocalTransform {
+        scale: a.scale.lerp(b.scale, t),
+        rot: hermite_rot(a.rot, b.rot, 1.0, toward((a0.rot, a.rot), fit(ra, turn)), toward((b.rot, b1.rot), fit(rb, turn)), t),
+        pos: hermite(a.pos, b.pos, pa * fit(pa.length(), whole), pb * fit(pb.length(), whole), t),
+    }
+}
+
 /// Registry holding `AnimationList.dat` metadata and lazily decompressed `.animpack` archives.
 pub struct AnimLibrary {
     pack_paths: HashMap<String, PathBuf>,
     loaded_packs: HashMap<String, LoadedAnimPack>,
+    /// How each clip played so far meets its own start, by (pack, first key, last key).
+    seams: HashMap<(String, u32, u32), LoopSeam>,
     pub curated_entries: Vec<AnimEntryMeta>,
     pub all_entries: Vec<AnimEntryMeta>,
     /// Deduped browser tiles (sequences collapsed; internal parts hidden).
@@ -291,6 +479,7 @@ impl AnimLibrary {
         Ok(Self {
             pack_paths,
             loaded_packs: HashMap::new(),
+            seams: HashMap::new(),
             curated_entries,
             all_entries,
             browser_items,
@@ -382,47 +571,45 @@ impl AnimLibrary {
         }
         let fps = pack.fps.max(1) as f32;
         let span = entry.frame_count().max(1);
-        let frame_f = if span <= 1 {
-            entry.start_frame as f32
+        let seam = if loop_anim && !paused { self.loop_seam(entry) } else { LoopSeam::once(span) };
+        let pack = self.loaded_packs.get(&entry.pack_name)?;
+        let speed = (if entry.speed > 0.05 { entry.speed } else { 1.0 }) * speed_mult.max(0.1);
+        let local_f = if span <= 1 {
+            0.0
         } else if paused {
-            entry.start_frame as f32 + manual_norm_t.clamp(0.0, 1.0) * (span - 1) as f32
+            manual_norm_t.clamp(0.0, 1.0) * (span - 1) as f32
         } else {
-            let speed = (if entry.speed > 0.05 { entry.speed } else { 1.0 }) * speed_mult.max(0.1);
-            let raw_f = (anim_elapsed_sec.max(0.0) * fps * speed).max(0.0);
-            let local_f = if loop_anim {
-                raw_f.rem_euclid(span as f32)
-            } else {
-                raw_f.min((span - 1) as f32)
-            };
-            entry.start_frame as f32 + local_f
+            seam.wrap(anim_elapsed_sec.max(0.0) * fps * speed)
         };
-
-        let f_lo = (frame_f.floor() as u32).clamp(entry.start_frame, entry.end_frame);
-        let f_hi = (f_lo + 1).min(entry.end_frame);
-        let alpha = (frame_f - f_lo as f32).clamp(0.0, 1.0);
-
-        let locals_a = pack.sample_frame(entry.start_frame, entry.end_frame, f_lo)?;
-        let locals = if f_hi != f_lo && alpha > 0.001 {
-            if let Some(locals_b) = pack.sample_frame(entry.start_frame, entry.end_frame, f_hi) {
-                locals_a
-                    .iter()
-                    .zip(locals_b.iter())
-                    .map(|(a, b)| LocalTransform {
-                        scale: a.scale.lerp(b.scale, alpha),
-                        rot: a.rot.slerp(b.rot, alpha),
-                        pos: a.pos.lerp(b.pos, alpha),
-                    })
-                    .collect::<Vec<_>>()
-            } else {
-                locals_a
-            }
-        } else {
-            locals_a
-        };
+        // Below film rate straight lines between keys read as ticks, so those clips get a curve.
+        let curved = fps * speed < 20.0;
+        let locals = seam.sample(local_f, curved, |k| {
+            pack.sample_frame(entry.start_frame, entry.end_frame, entry.start_frame + k)
+        })?;
 
         let (skin, posed_world) = build_pose_matrices_from_locals(bones, &pack.bone_names, &pack.bone_parents, &locals);
-        let clip_local_frame = (frame_f - entry.start_frame as f32).max(0.0);
-        Some((skin, posed_world, clip_local_frame))
+        // Through a blended repeat the clip itself rests on its last frame.
+        Some((skin, posed_world, local_f.min((span - 1) as f32)))
+    }
+
+    /// How `entry` repeats (measured once per clip).
+    pub fn loop_seam(&mut self, entry: &AnimEntryMeta) -> LoopSeam {
+        let key = (entry.pack_name.clone(), entry.start_frame, entry.end_frame);
+        if let Some(s) = self.seams.get(&key) {
+            return *s;
+        }
+        let n = entry.frame_count().max(1);
+        let seam = match self.ensure_pack(&entry.pack_name) {
+            Some(pack) => {
+                let fps = pack.fps.max(1) as f32 * if entry.speed > 0.05 { entry.speed } else { 1.0 };
+                LoopSeam::measure(n, fps, |k| {
+                    pack.sample_frame(entry.start_frame, entry.end_frame, entry.start_frame + k)
+                })
+            }
+            None => LoopSeam::once(n),
+        };
+        self.seams.insert(key, seam);
+        seam
     }
 
     /// Every key of a clip as raw local rotations, by bone name: `(bone, one rotation per key)`.
@@ -1558,4 +1745,98 @@ mod diag_tests {
 
 fn comp_slice_len_limit(file_len: usize) -> usize {
     file_len.saturating_mul(255).max(1 << 20)
+}
+
+#[cfg(test)]
+mod loop_tests {
+    use super::*;
+
+    fn bone(x: f32) -> Vec<LocalTransform> {
+        vec![
+            LocalTransform::default(),
+            LocalTransform { rot: Quat::from_rotation_x(x), ..LocalTransform::default() },
+        ]
+    }
+
+    /// The test bone's angle `at` frames into playing a clip with these key angles.
+    fn play(seam: &LoopSeam, keys: &[f32], at: f32) -> f32 {
+        let l = seam.sample(seam.wrap(at), false, |k| keys.get(k as usize).map(|x| bone(*x))).unwrap();
+        2.0 * l[1].rot.x.atan2(l[1].rot.w)
+    }
+
+    fn seam_of(keys: &[f32]) -> LoopSeam {
+        LoopSeam::measure(keys.len() as u32, 30.0, |k| keys.get(k as usize).map(|x| bone(*x)))
+    }
+
+    #[test]
+    fn repeats_neither_hold_nor_jump() {
+        let wave = |n: usize, of: f32| -> Vec<f32> { (0..n).map(|k| 0.5 * (std::f32::consts::TAU * k as f32 / of).sin()).collect() };
+        // 13 keys with the first repeated, 12 without it: both are the same 12-frame wave.
+        for keys in [wave(13, 12.0), wave(12, 12.0)] {
+            let seam = seam_of(&keys);
+            assert_eq!(seam.period(), 12.0, "{seam:?}");
+            for k in 0..240 {
+                let t = k as f32 * 0.1;
+                let want = 0.5 * (std::f32::consts::TAU * t / 12.0).sin();
+                assert!((play(&seam, &keys, t) - want).abs() < 0.02, "{seam:?} at {t}");
+            }
+        }
+        // A one-shot that ends elsewhere eases back instead of snapping.
+        let keys: Vec<f32> = (0..30).map(|k| (k as f32 / 29.0).powi(2)).collect();
+        let seam = seam_of(&keys);
+        assert!(matches!(seam.kind, SeamKind::Eased(_)), "{seam:?}");
+        let h = 0.1;
+        let worst = (0..800).map(|k| (play(&seam, &keys, (k + 1) as f32 * h) - play(&seam, &keys, k as f32 * h)).abs()).fold(0.0, f32::max);
+        assert!(worst < 0.04, "largest step {worst}");
+    }
+
+    /// Every looping game clip moves through its repeat at about the pace it has elsewhere.
+    #[test]
+    fn game_clips_repeat_smoothly() {
+        let Some(root) = crate::testing::sky_root("game_clips_repeat_smoothly") else {
+            return;
+        };
+        let mut lib = AnimLibrary::load(&root.join("data")).unwrap();
+        let clips: Vec<_> = lib.all_entries.iter().filter(|e| e.is_animated() && e.frame_count() > 3).cloned().collect();
+        let mut kinds = [0usize; 3];
+        let mut bad = Vec::new();
+        for e in clips {
+            if lib.ensure_pack(&e.pack_name).is_none() {
+                continue;
+            }
+            let seam = lib.loop_seam(&e);
+            kinds[match seam.kind {
+                SeamKind::Closed => 0,
+                SeamKind::Open => 1,
+                _ => 2,
+            }] += 1;
+            let pack = &lib.loaded_packs[&e.pack_name];
+            let at = |t: f32| {
+                seam.sample(seam.wrap(t), true, |k| pack.sample_frame(e.start_frame, e.end_frame, e.start_frame + k)).unwrap()
+            };
+            let dist = |a: &[LocalTransform], b: &[LocalTransform]| {
+                a.iter().zip(b).skip(1).map(|(x, y)| x.rot.angle_between(y.rot).powi(2) + (x.pos - y.pos).length_squared()).sum::<f32>().sqrt()
+            };
+            let (n, h) = (e.frame_count() as f32, 0.25);
+            let walk = |from: f32, to: f32| {
+                let steps = ((to - from) / h).ceil() as usize;
+                let mut prev = at(from);
+                let mut worst = 0f32;
+                for k in 1..=steps {
+                    let now = at(from + k as f32 * h);
+                    assert!(now.iter().all(|l| l.rot.is_finite() && l.pos.is_finite()), "{}", e.name);
+                    worst = worst.max(dist(&prev, &now));
+                    prev = now;
+                }
+                worst
+            };
+            let inside = walk(0.0, n - 1.0);
+            let across = walk(n - 2.0, seam.period() + 1.0);
+            if across > 2.5 * inside.max(0.03) {
+                bad.push(format!("{} {} {seam:?}: {across:.3} vs {inside:.3}", e.pack_name, e.name));
+            }
+        }
+        eprintln!("closed {} open {} eased {}; {} rough", kinds[0], kinds[1], kinds[2], bad.len());
+        assert!(bad.len() < 20, "{}", bad.join("\n"));
+    }
 }
