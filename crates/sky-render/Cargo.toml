@@ -1,0 +1,21 @@
+[package]
+name = "sky-render"
+description = "The stage and level renderers"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+authors.workspace = true
+
+[dependencies]
+anyhow.workspace = true
+bytemuck.workspace = true
+egui.workspace = true
+egui-wgpu.workspace = true
+glam.workspace = true
+half.workspace = true
+png.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+wgpu.workspace = true
+sky-data.workspace = true
+sky-exchange.workspace = true

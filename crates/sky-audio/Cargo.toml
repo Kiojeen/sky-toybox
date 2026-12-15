@@ -1,0 +1,18 @@
+[package]
+name = "sky-audio"
+description = "FMOD banks, decoding, playback and effects"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+authors.workspace = true
+
+[dependencies]
+anyhow.workspace = true
+cpal.workspace = true
+lewton.workspace = true
+serde.workspace = true
+sky-data.workspace = true
+
+[features]
+default = ["vorbis"]
+vorbis = []

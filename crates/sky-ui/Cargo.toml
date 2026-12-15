@@ -1,0 +1,15 @@
+[package]
+name = "sky-ui"
+description = "The Toybox look: theme, icons, widgets, docks"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+authors.workspace = true
+
+[dependencies]
+anyhow.workspace = true
+egui.workspace = true
+rfd.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+sky-data.workspace = true

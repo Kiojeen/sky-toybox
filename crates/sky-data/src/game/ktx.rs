@@ -1,0 +1,543 @@
+//! KTX 1.1 textures as shipped by Sky (BC1/2/3/4/5/7, RGBA8, R8), with their mip chains.
+//!
+//! Two ways in, one parser underneath ([`parse`] -> [`KtxImage`]):
+//! * GPU upload (Sky Map Loader): [`prepare_upload`] picks the best
+//!   representation: the compressed mip chain when the device supports BC and
+//!   the file carries full mips, otherwise a CPU-decoded RGBA8 image with a
+//!   generated, gamma-correct mip chain. Missing mips were the main cause of
+//!   shimmering, noisy textures at distance.
+//! * CPU decode (Sky Kid Studio): [`decode_ktx_bytes`] / [`load_ktx_file`] give a
+//!   [`DecodedImage`] (mip 0 as RGBA8, channels exactly as the BC decoder wrote
+//!   them, plus `is_single_channel` for BC4/R8 masks) with sampling and
+//!   icon-cropping helpers.
+//!
+//! Sizes in the header are checked against the payload before anything is
+//! allocated; corrupt files give an error, never a panic.
+
+use anyhow::{Context, Result, bail};
+use bcn_decode::Format;
+use std::path::Path;
+
+const MAGIC: [u8; 12] = [0xAB, b'K', b'T', b'X', b' ', b'1', b'1', 0xBB, b'\r', b'\n', 0x1A, b'\n'];
+const MAX_DIMENSION: u32 = 16384;
+const MAX_MIPS: u32 = 16;
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Codec {
+    Bc1 { alpha: bool },
+    Bc2,
+    Bc3,
+    Bc4,
+    Bc4Snorm,
+    Bc5,
+    Bc5Snorm,
+    Bc7,
+    Rgba8,
+    /// Uncompressed single channel (`GL_R8`).
+    R8,
+}
+
+impl Codec {
+    /// The GL internal format this codec is read from (sRGB variants map to the same codec).
+    pub fn from_gl(gl_format: u32) -> Option<(Codec, bool)> {
+        Some(match gl_format {
+            0x8E8D => (Codec::Bc7, true),
+            0x8E8C => (Codec::Bc7, false),
+            0x8DBB => (Codec::Bc4, false),
+            0x8DBC => (Codec::Bc4Snorm, false),
+            0x8DBD => (Codec::Bc5, false),
+            0x8DBE => (Codec::Bc5Snorm, false),
+            0x83F0 => (Codec::Bc1 { alpha: false }, false),
+            0x83F1 => (Codec::Bc1 { alpha: true }, false),
+            0x8C4C => (Codec::Bc1 { alpha: false }, true),
+            0x8C4D => (Codec::Bc1 { alpha: true }, true),
+            0x83F2 => (Codec::Bc2, false),
+            0x8C4E => (Codec::Bc2, true),
+            0x83F3 => (Codec::Bc3, false),
+            0x8C4F => (Codec::Bc3, true),
+            0x8058 => (Codec::Rgba8, false),
+            0x8C43 => (Codec::Rgba8, true),
+            0x8229 => (Codec::R8, false),
+            _ => return None,
+        })
+    }
+
+    /// One-channel data (masks, sheens): BC4 and R8.
+    pub fn is_single_channel(self) -> bool {
+        matches!(self, Codec::Bc4 | Codec::Bc4Snorm | Codec::R8)
+    }
+
+    fn block_bytes(self) -> Option<u64> {
+        match self {
+            Codec::Bc1 { .. } | Codec::Bc4 | Codec::Bc4Snorm => Some(8),
+            Codec::Rgba8 | Codec::R8 => None,
+            _ => Some(16),
+        }
+    }
+
+    fn bcn(self) -> Option<Format> {
+        Some(match self {
+            Codec::Bc1 { alpha: false } => Format::Bc1,
+            Codec::Bc1 { alpha: true } => Format::Bc1Alpha,
+            Codec::Bc2 => Format::Bc2,
+            Codec::Bc3 => Format::Bc3,
+            Codec::Bc4 => Format::Bc4,
+            Codec::Bc4Snorm => Format::Bc4Snorm,
+            Codec::Bc5 => Format::Bc5,
+            Codec::Bc5Snorm => Format::Bc5Snorm,
+            Codec::Bc7 => Format::Bc7,
+            Codec::Rgba8 | Codec::R8 => return None,
+        })
+    }
+}
+
+/// Bytes one mip level of `codec` needs at `w` x `h`.
+pub fn level_size(codec: Codec, w: u32, h: u32) -> u64 {
+    let (w, h) = (w as u64, h as u64);
+    match codec {
+        Codec::Rgba8 => w * h * 4,
+        Codec::R8 => w * h,
+        _ => w.div_ceil(4) * h.div_ceil(4) * codec.block_bytes().unwrap_or(16),
+    }
+}
+
+pub struct KtxImage {
+    pub width: u32,
+    pub height: u32,
+    pub codec: Codec,
+    pub srgb: bool,
+    /// Raw bytes for each stored mip level, largest first. Always at least one.
+    pub levels: Vec<Vec<u8>>,
+}
+
+impl KtxImage {
+    pub fn is_single_channel(&self) -> bool {
+        self.codec.is_single_channel()
+    }
+}
+
+/// Image data ready for `queue.write_texture`, one entry per mip.
+pub struct Upload {
+    pub width: u32,
+    pub height: u32,
+    pub format: wgpu::TextureFormat,
+    pub levels: Vec<Vec<u8>>,
+}
+
+fn u32_at(b: &[u8], off: usize) -> Result<u32> {
+    let s = off.checked_add(4).and_then(|end| b.get(off..end)).context("KTX truncated")?;
+    Ok(u32::from_le_bytes(s.try_into()?))
+}
+
+pub fn load(path: &Path) -> Result<KtxImage> {
+    let bytes = std::fs::read(path).with_context(|| format!("reading {}", path.display()))?;
+    parse(&bytes).with_context(|| format!("decoding {}", path.display()))
+}
+
+pub fn parse(bytes: &[u8]) -> Result<KtxImage> {
+    if bytes.len() < 64 || bytes[..12] != MAGIC {
+        bail!("not a KTX 1.1 file");
+    }
+    let endianness = u32_at(bytes, 12)?;
+    if endianness != 0x0403_0201 {
+        bail!("unsupported KTX endianness 0x{endianness:08x}");
+    }
+    let gl_format = u32_at(bytes, 28)?;
+    let width = u32_at(bytes, 36)?.max(1);
+    let height = u32_at(bytes, 40)?.max(1);
+    let faces = u32_at(bytes, 52)?.max(1);
+    let mips = u32_at(bytes, 56)?.max(1);
+    let kv = u32_at(bytes, 60)? as usize;
+    if width > MAX_DIMENSION || height > MAX_DIMENSION {
+        bail!("unsupported KTX size {width}x{height}");
+    }
+    let Some((codec, srgb)) = Codec::from_gl(gl_format) else {
+        bail!("unsupported KTX format 0x{gl_format:04x}");
+    };
+
+    let mut levels = Vec::with_capacity(mips.min(MAX_MIPS) as usize);
+    let mut off = 64usize.checked_add(kv).context("KTX key/value size overflows")?;
+    // Cube maps and arrays: only the first face of mip 0 is kept.
+    let mip_count = if faces == 1 { mips.min(MAX_MIPS) } else { 1 };
+    for level in 0..mip_count {
+        let (w, h) = ((width >> level).max(1), (height >> level).max(1));
+        let need = level_size(codec, w, h);
+        let size = match u32_at(bytes, off) {
+            Ok(s) => s as usize,
+            Err(e) if level == 0 => return Err(e.context("KTX mip 0 missing")),
+            Err(_) => break,
+        };
+        off += 4;
+        let Some(data) = off.checked_add(size).and_then(|end| bytes.get(off..end)) else {
+            if level == 0 {
+                bail!("KTX mip 0 data truncated");
+            }
+            break;
+        };
+        if (size as u64) < need {
+            if level == 0 {
+                bail!("KTX mip 0 data too short for {width}x{height}: got {size}, expected {need}");
+            }
+            break;
+        }
+        levels.push(data[..need as usize].to_vec());
+        off += size.div_ceil(4) * 4;
+    }
+    Ok(KtxImage { width, height, codec, srgb, levels })
+}
+
+fn wgpu_format(codec: Codec, srgb: bool) -> Option<wgpu::TextureFormat> {
+    use wgpu::TextureFormat as F;
+    Some(match (codec, srgb) {
+        (Codec::Bc1 { .. }, false) => F::Bc1RgbaUnorm,
+        (Codec::Bc1 { .. }, true) => F::Bc1RgbaUnormSrgb,
+        (Codec::Bc2, false) => F::Bc2RgbaUnorm,
+        (Codec::Bc2, true) => F::Bc2RgbaUnormSrgb,
+        (Codec::Bc3, false) => F::Bc3RgbaUnorm,
+        (Codec::Bc3, true) => F::Bc3RgbaUnormSrgb,
+        (Codec::Bc7, false) => F::Bc7RgbaUnorm,
+        (Codec::Bc7, true) => F::Bc7RgbaUnormSrgb,
+        (Codec::Bc5, _) => F::Bc5RgUnorm,
+        (Codec::Bc5Snorm, _) => F::Bc5RgSnorm,
+        // Single-channel data is expanded to grey RGBA so every shader can sample `.rgb`/`.a` alike.
+        (Codec::Bc4 | Codec::Bc4Snorm | Codec::R8 | Codec::Rgba8, _) => return None,
+    })
+}
+
+fn full_mip_count(w: u32, h: u32) -> usize {
+    32 - w.max(h).leading_zeros() as usize
+}
+
+/// The texture to upload for `img`: its own BC mip chain when `bc_supported` and
+/// the chain is complete and block aligned, otherwise RGBA8 with generated mips.
+pub fn prepare_upload(img: &KtxImage, bc_supported: bool) -> Result<Upload> {
+    let full_chain = img.levels.len() >= full_mip_count(img.width, img.height);
+    let block_aligned = img.width.is_multiple_of(4) && img.height.is_multiple_of(4);
+    if let Some(format) = wgpu_format(img.codec, img.srgb)
+        && bc_supported
+        && full_chain
+        && block_aligned
+    {
+        return Ok(Upload { width: img.width, height: img.height, format, levels: img.levels.clone() });
+    }
+
+    let rgba = decode_rgba(img)?;
+    let format = if img.srgb { wgpu::TextureFormat::Rgba8UnormSrgb } else { wgpu::TextureFormat::Rgba8Unorm };
+    Ok(Upload { width: img.width, height: img.height, format, levels: build_mips(rgba, img.width, img.height, img.srgb) })
+}
+
+/// Decodes mip 0 to RGBA8 exactly as stored: BC4 gives `(r, 0, 0, 255)`, BC5
+/// `(r, g, 0, 255)`, R8 `(r, 0, 0, 255)`.
+pub fn decode_rgba_raw(img: &KtxImage) -> Result<Vec<u8>> {
+    let (w, h) = (img.width as usize, img.height as usize);
+    let src = img.levels.first().context("KTX has no image data")?;
+    if (src.len() as u64) < level_size(img.codec, img.width, img.height) {
+        bail!("KTX mip 0 data too short");
+    }
+    let mut out = vec![0u8; w * h * 4];
+    match img.codec.bcn() {
+        Some(fmt) => {
+            bcn_decode::decode_rgba8(fmt, src, w, h, &mut out).map_err(|e| anyhow::anyhow!("BC decode failed: {e:?}"))?
+        }
+        None if img.codec == Codec::R8 => {
+            for (px, &r) in out.as_chunks_mut::<4>().0.iter_mut().zip(src) {
+                *px = [r, 0, 0, 255];
+            }
+        }
+        None => {
+            let n = out.len();
+            out.copy_from_slice(&src[..n]);
+        }
+    }
+    Ok(out)
+}
+
+/// Decodes mip 0 to RGBA8 for display: single-channel data is spread to grey
+/// with matching alpha, everything else as [`decode_rgba_raw`].
+pub fn decode_rgba(img: &KtxImage) -> Result<Vec<u8>> {
+    let mut out = decode_rgba_raw(img)?;
+    if matches!(img.codec, Codec::Bc4 | Codec::R8) {
+        for px in out.as_chunks_mut::<4>().0 {
+            *px = [px[0]; 4];
+        }
+    }
+    Ok(out)
+}
+
+fn srgb_to_linear_table() -> [f32; 256] {
+    std::array::from_fn(|i| {
+        let c = i as f32 / 255.0;
+        if c <= 0.04045 { c / 12.92 } else { ((c + 0.055) / 1.055).powf(2.4) }
+    })
+}
+
+fn linear_to_srgb(v: f32) -> u8 {
+    let c = if v <= 0.003_130_8 { v * 12.92 } else { 1.055 * v.powf(1.0 / 2.4) - 0.055 };
+    (c.clamp(0.0, 1.0) * 255.0 + 0.5) as u8
+}
+
+/// 2x2 box-filtered mip chain; colour channels are averaged in linear space for sRGB data.
+pub fn build_mips(level0: Vec<u8>, width: u32, height: u32, srgb: bool) -> Vec<Vec<u8>> {
+    let lut = srgb_to_linear_table();
+    let mut levels = vec![level0];
+    let (mut w, mut h) = (width as usize, height as usize);
+    while w > 1 || h > 1 {
+        let (nw, nh) = ((w / 2).max(1), (h / 2).max(1));
+        let prev = levels.last().expect("at least one level");
+        if prev.len() < w * h * 4 {
+            break;
+        }
+        let mut next = vec![0u8; nw * nh * 4];
+        for y in 0..nh {
+            for x in 0..nw {
+                let mut acc = [0f32; 4];
+                for (dx, dy) in [(0, 0), (1, 0), (0, 1), (1, 1)] {
+                    let sx = (x * 2 + dx).min(w - 1);
+                    let sy = (y * 2 + dy).min(h - 1);
+                    let p = &prev[(sy * w + sx) * 4..][..4];
+                    for c in 0..3 {
+                        acc[c] += if srgb { lut[p[c] as usize] } else { p[c] as f32 / 255.0 };
+                    }
+                    acc[3] += p[3] as f32 / 255.0;
+                }
+                let o = &mut next[(y * nw + x) * 4..][..4];
+                for c in 0..3 {
+                    let v = acc[c] * 0.25;
+                    o[c] = if srgb { linear_to_srgb(v) } else { (v * 255.0 + 0.5) as u8 };
+                }
+                o[3] = (acc[3] * 0.25 * 255.0 + 0.5) as u8;
+            }
+        }
+        levels.push(next);
+        (w, h) = (nw, nh);
+    }
+    levels
+}
+
+// --- CPU-side images (Sky Kid Studio) ------------------------------------------
+
+/// Mip 0 of a KTX decoded to RGBA8, as Sky Kid Studio's `data::ktx::DecodedImage`.
+#[derive(Clone, Debug)]
+pub struct DecodedImage {
+    pub width: u32,
+    pub height: u32,
+    pub srgb: bool,
+    /// BC4 / R8 data: only the red channel is meaningful.
+    pub is_single_channel: bool,
+    pub rgba: Vec<u8>,
+}
+
+pub fn load_ktx_file(path: &Path) -> Result<DecodedImage> {
+    let bytes = std::fs::read(path).with_context(|| format!("failed to read KTX file {}", path.display()))?;
+    decode_ktx_bytes(&bytes).with_context(|| format!("failed to decode KTX file {}", path.display()))
+}
+
+pub fn decode_ktx_bytes(bytes: &[u8]) -> Result<DecodedImage> {
+    let img = parse(bytes)?;
+    Ok(DecodedImage {
+        width: img.width,
+        height: img.height,
+        srgb: img.srgb,
+        is_single_channel: img.is_single_channel(),
+        rgba: decode_rgba_raw(&img)?,
+    })
+}
+
+impl DecodedImage {
+    /// Sample bilinearly at normalized (u, v), wrapping, returning 0..1 RGBA as stored.
+    pub fn sample_rgba(&self, u: f32, v: f32) -> [f32; 4] {
+        if self.width == 0 || self.height == 0 {
+            return [1.0; 4];
+        }
+        let u = u.rem_euclid(1.0);
+        let v = v.rem_euclid(1.0);
+        let fx = u * self.width.saturating_sub(1) as f32;
+        let fy = v * self.height.saturating_sub(1) as f32;
+        let x0 = (fx.floor() as u32).min(self.width - 1);
+        let y0 = (fy.floor() as u32).min(self.height - 1);
+        let x1 = (x0 + 1).min(self.width - 1);
+        let y1 = (y0 + 1).min(self.height - 1);
+        let tx = fx - x0 as f32;
+        let ty = fy - y0 as f32;
+        let (p00, p10, p01, p11) = (self.pixel(x0, y0), self.pixel(x1, y0), self.pixel(x0, y1), self.pixel(x1, y1));
+        std::array::from_fn(|c| {
+            let top = p00[c] * (1.0 - tx) + p10[c] * tx;
+            let bot = p01[c] * (1.0 - tx) + p11[c] * tx;
+            top * (1.0 - ty) + bot * ty
+        })
+    }
+
+    fn pixel(&self, x: u32, y: u32) -> [f32; 4] {
+        let idx = (y as usize * self.width as usize + x as usize) * 4;
+        match self.rgba.get(idx..idx + 4) {
+            Some(p) => [p[0], p[1], p[2], p[3]].map(|c| c as f32 / 255.0),
+            None => [1.0; 4],
+        }
+    }
+
+    /// Crop a UV rectangle `[u0, v0, u1, v1]` into an `egui::ColorImage` for icon thumbnails,
+    /// tinting single-channel BC4/R8 atlas masks with `tint` instead of showing the raw red channel.
+    pub fn crop_uv_to_tinted_color_image(&self, uv: [f32; 4], tint: [u8; 3]) -> egui::ColorImage {
+        let px = |t: f32, size: u32| ((t * size as f32).round() as i64).clamp(0, size as i64) as u32;
+        let (x0, y0) = (px(uv[0], self.width), px(uv[1], self.height));
+        let (x1, y1) = (px(uv[2], self.width), px(uv[3], self.height));
+        let cw = x1.saturating_sub(x0).max(1);
+        let ch = y1.saturating_sub(y0).max(1);
+        let mut pixels = Vec::with_capacity(cw as usize * ch as usize * 4);
+        for y in y0..y0 + ch {
+            for x in x0..x0 + cw {
+                let sy = y.min(self.height.saturating_sub(1)) as usize;
+                let sx = x.min(self.width.saturating_sub(1)) as usize;
+                let idx = (sy * self.width as usize + sx) * 4;
+                let Some(src) = self.rgba.get(idx..idx + 4) else {
+                    pixels.extend_from_slice(&[0, 0, 0, 0]);
+                    continue;
+                };
+                if self.is_single_channel {
+                    // Match Sky's TguiBox UI shader: interior darker line/crease cuts
+                    // mix toward a deep outline shade while preserving solid opacity.
+                    let m = src[0] as f32 / 255.0;
+                    let alpha = (m.powf(0.55).clamp(0.0, 1.0) * 255.0).round() as u8;
+                    let shade = 0.28 + 0.72 * m.powf(2.4);
+                    pixels.extend_from_slice(&[
+                        (tint[0] as f32 * shade).round() as u8,
+                        (tint[1] as f32 * shade).round() as u8,
+                        (tint[2] as f32 * shade).round() as u8,
+                        alpha,
+                    ]);
+                } else {
+                    pixels.extend_from_slice(src);
+                }
+            }
+        }
+        egui::ColorImage::from_rgba_unmultiplied([cw as usize, ch as usize], &pixels)
+    }
+
+    /// Crop a UV rectangle into an `egui::ColorImage` using a neutral warm ivory tint.
+    pub fn crop_uv_to_color_image(&self, uv: [f32; 4]) -> egui::ColorImage {
+        self.crop_uv_to_tinted_color_image(uv, [242, 238, 232])
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn ktx(gl: u32, w: u32, h: u32, mips: &[Vec<u8>]) -> Vec<u8> {
+        let mut b = vec![0u8; 64];
+        b[..12].copy_from_slice(&MAGIC);
+        b[12..16].copy_from_slice(&0x0403_0201u32.to_le_bytes());
+        b[28..32].copy_from_slice(&gl.to_le_bytes());
+        b[36..40].copy_from_slice(&w.to_le_bytes());
+        b[40..44].copy_from_slice(&h.to_le_bytes());
+        b[52..56].copy_from_slice(&1u32.to_le_bytes());
+        b[56..60].copy_from_slice(&(mips.len() as u32).to_le_bytes());
+        for m in mips {
+            b.extend_from_slice(&(m.len() as u32).to_le_bytes());
+            b.extend_from_slice(m);
+            b.resize(b.len().div_ceil(4) * 4, 0);
+        }
+        b
+    }
+
+    #[test]
+    fn mip_chain_reaches_one_pixel() {
+        let levels = build_mips(vec![255; 8 * 4 * 4], 8, 4, true);
+        assert_eq!(levels.len(), 4);
+        assert_eq!(levels.last().unwrap().len(), 4);
+        assert_eq!(levels[1][0], 255);
+    }
+
+    #[test]
+    fn rejects_garbage() {
+        assert!(parse(&[0u8; 10]).is_err());
+        let mut fake = MAGIC.to_vec();
+        fake.resize(80, 0xff);
+        assert!(parse(&fake).is_err());
+    }
+
+    #[test]
+    fn oversized_dimensions_with_tiny_payload_return_err() {
+        let mut b = vec![0u8; 80];
+        b[..12].copy_from_slice(&MAGIC);
+        b[12..16].copy_from_slice(&0x04030201u32.to_le_bytes());
+        b[28..32].copy_from_slice(&0x8058u32.to_le_bytes());
+        b[36..40].copy_from_slice(&u32::MAX.to_le_bytes());
+        b[40..44].copy_from_slice(&u32::MAX.to_le_bytes());
+        b[64..68].copy_from_slice(&8u32.to_le_bytes());
+        assert!(decode_ktx_bytes(&b).is_err());
+        b[28..32].copy_from_slice(&0x8E8Cu32.to_le_bytes());
+        assert!(decode_ktx_bytes(&b).is_err());
+        // Plausible size, payload too short.
+        b[36..40].copy_from_slice(&64u32.to_le_bytes());
+        b[40..44].copy_from_slice(&64u32.to_le_bytes());
+        assert!(decode_ktx_bytes(&b).is_err());
+        assert!(decode_ktx_bytes(&[0u8; 10]).is_err());
+    }
+
+    #[test]
+    fn rgba_with_partial_mip_chain_keeps_what_is_there() {
+        let mip0 = vec![10u8; 4 * 4 * 4];
+        let mip1 = vec![20u8; 2 * 2 * 4];
+        let mut bytes = ktx(0x8C43, 4, 4, &[mip0, mip1]);
+        // Claim three mips but cut the file after two.
+        bytes[56..60].copy_from_slice(&3u32.to_le_bytes());
+        let img = parse(&bytes).expect("parse");
+        assert_eq!(img.levels.len(), 2);
+        assert!(img.srgb);
+        let up = prepare_upload(&img, true).expect("upload");
+        assert_eq!(up.format, wgpu::TextureFormat::Rgba8UnormSrgb);
+        assert_eq!(up.levels.len(), 3);
+    }
+
+    #[test]
+    fn single_channel_raw_vs_display() {
+        let bytes = ktx(0x8229, 2, 1, &[vec![200, 50]]);
+        let raw = decode_ktx_bytes(&bytes).expect("decode");
+        assert!(raw.is_single_channel);
+        assert_eq!(raw.rgba, vec![200, 0, 0, 255, 50, 0, 0, 255]);
+        let img = parse(&bytes).unwrap();
+        assert_eq!(decode_rgba(&img).unwrap(), vec![200, 200, 200, 200, 50, 50, 50, 50]);
+        let icon = raw.crop_uv_to_tinted_color_image([0.0, 0.0, 1.0, 1.0], [255, 255, 255]);
+        assert_eq!(icon.size, [2, 1]);
+    }
+
+    #[test]
+    fn bc_upload_uses_compressed_chain_only_when_complete() {
+        // 4x4 BC1: 8 bytes for mip 0; 1x1 mips each still take one block.
+        let mips = vec![vec![0u8; 8], vec![0u8; 8], vec![0u8; 8]];
+        let img = parse(&ktx(0x83F0, 4, 4, &mips)).unwrap();
+        assert_eq!(prepare_upload(&img, true).unwrap().format, wgpu::TextureFormat::Bc1RgbaUnorm);
+        assert_eq!(prepare_upload(&img, false).unwrap().format, wgpu::TextureFormat::Rgba8Unorm);
+        let one = parse(&ktx(0x83F0, 4, 4, &mips[..1])).unwrap();
+        assert_eq!(prepare_upload(&one, true).unwrap().format, wgpu::TextureFormat::Rgba8Unorm);
+    }
+
+    #[test]
+    fn truncations_and_bit_flips_never_panic() {
+        let full = ktx(0x8E8C, 8, 8, &[vec![7u8; 64], vec![7u8; 16], vec![7u8; 16], vec![7u8; 16]]);
+        for len in 0..full.len() {
+            if let Ok(img) = parse(&full[..len]) {
+                let _ = prepare_upload(&img, true);
+                let _ = decode_rgba_raw(&img);
+            }
+        }
+        for i in 0..full.len() {
+            let mut bad = full.clone();
+            bad[i] ^= 0xff;
+            if let Ok(img) = parse(&bad) {
+                let _ = prepare_upload(&img, false);
+            }
+        }
+    }
+
+    #[test]
+    fn sampling_wraps_and_handles_empty() {
+        let img = DecodedImage { width: 2, height: 1, srgb: false, is_single_channel: false, rgba: vec![0, 0, 0, 255, 255, 255, 255, 255] };
+        assert_eq!(img.sample_rgba(0.0, 0.0), [0.0, 0.0, 0.0, 1.0]);
+        let mid = img.sample_rgba(0.5, 0.0);
+        assert!((mid[0] - 0.5).abs() < 1e-6);
+        let empty = DecodedImage { width: 0, height: 0, srgb: false, is_single_channel: false, rgba: vec![] };
+        assert_eq!(empty.sample_rgba(0.3, 0.3), [1.0; 4]);
+    }
+}

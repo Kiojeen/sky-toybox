@@ -1,0 +1,29 @@
+[package]
+name = "sky-toybox"
+description = "A toybox for Sky: Children of the Light: dress kids, explore levels, make films, print figures"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+authors.workspace = true
+
+[dependencies]
+anyhow.workspace = true
+arboard.workspace = true
+bytemuck.workspace = true
+eframe.workspace = true
+egui.workspace = true
+egui-wgpu.workspace = true
+glam.workspace = true
+png.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+weezl.workspace = true
+wgpu.workspace = true
+sky-data.workspace = true
+sky-audio.workspace = true
+sky-ui.workspace = true
+sky-render.workspace = true
+sky-exchange.workspace = true
+sky-suggest.workspace = true
+sky-film.workspace = true
+sky-print.workspace = true

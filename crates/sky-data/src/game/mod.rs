@@ -1,0 +1,29 @@
+//! Reading Sky's game data from a local install.
+//!
+//! * [`install`]: finding the install, indexing meshes/images, the level list.
+//! * [`tgcl`]: the generic `TGCL` reflection container (`Objects.level.bin`).
+//! * [`level`]: placed objects, terrain materials, water, spawns, environments.
+//! * [`env`]: environment (sun, sky, fog) records and the derived lighting.
+//! * [`baked`]: `BstBaked.meshes`: terrain, clouds and per-object baked light.
+//! * [`meshopt`]: the meshoptimizer vertex codec used by `baked`.
+//! * [`terrain`]: the engine's built-in terrain material table.
+//! * [`mesh`]: `.mesh` geometry, skinning, skeletons and markers.
+//! * [`ktx`]: `.ktx` textures: GPU upload prep and CPU decoding.
+//! * [`texture`]: every mip/layer of a `.ktx`, formats, channels, `ImageDefs`,
+//!   UI atlas sprites, a texture catalog with usage, PNG export.
+//! * [`progress`]: progress/cancel shared with a background loader.
+
+pub mod baked;
+pub mod env;
+pub mod install;
+pub mod ktx;
+pub mod level;
+pub mod mesh;
+pub mod meshopt;
+pub mod progress;
+pub mod terrain;
+pub mod texture;
+pub mod tgcl;
+
+pub use install::{GameInstall, LevelInfo};
+pub use progress::Progress;

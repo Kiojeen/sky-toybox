@@ -1,0 +1,19 @@
+/target/
+*.log
+*.bak
+.DS_Store
+Thumbs.db
+.idea/
+.vscode/
+.claude/
+__pycache__/
+
+# Nothing read or decoded from the game belongs in this repository.
+*.ktx
+*.mesh
+*.bank
+*.animpack
+*.spv
+*.bin
+/exports/
+/shots/

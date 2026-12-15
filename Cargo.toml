@@ -1,0 +1,63 @@
+[workspace]
+resolver = "3"
+members = ["crates/*"]
+default-members = ["crates/sky-toybox"]
+
+[workspace.package]
+version = "0.1.0"
+edition = "2024"
+license = "PolyForm-Noncommercial-1.0.0"
+authors = ["Kiojeen"]
+repository = "https://github.com/Kiojeen/sky-toybox"
+
+[workspace.dependencies]
+sky-data = { path = "crates/sky-data" }
+sky-audio = { path = "crates/sky-audio" }
+sky-ui = { path = "crates/sky-ui" }
+sky-render = { path = "crates/sky-render" }
+sky-exchange = { path = "crates/sky-exchange" }
+sky-suggest = { path = "crates/sky-suggest" }
+sky-film = { path = "crates/sky-film" }
+sky-print = { path = "crates/sky-print" }
+
+anyhow = "1"
+arboard = { version = "3.7", default-features = false, features = ["image-data"] }
+bcn-decode = "0.1"
+bytemuck = { version = "1.25", features = ["derive"] }
+cpal = "0.18"
+eframe = { version = "0.37", default-features = false, features = ["wgpu", "wayland", "x11", "default_fonts", "clipboard"] }
+egui = "0.37"
+egui-wgpu = "0.37"
+glam = "0.30"
+half = "2.7"
+lewton = { version = "0.10", default-features = false }
+lz4_flex = "0.14"
+png = "0.18"
+rfd = "0.18"
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+weezl = "0.1"
+wgpu = "30.0"
+zune-jpeg = "0.5"
+
+# Dependencies stay optimised in debug builds, so the app is usable from `cargo run`.
+[profile.dev.package."*"]
+opt-level = 2
+
+[profile.dev]
+debug = "line-tables-only"
+
+[profile.release]
+# Small, fast shipping binary: whole-program optimisation, one codegen unit, no symbols.
+# Panics stay "unwind" so a failing worker thread cannot take the app down.
+lto = "fat"
+codegen-units = 1
+strip = true
+
+# Optimised but quick to link; for measuring and for everyday use while developing.
+[profile.quick]
+inherits = "release"
+lto = false
+codegen-units = 16
+incremental = true
+strip = false
