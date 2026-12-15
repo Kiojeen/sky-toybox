@@ -18,12 +18,13 @@ pub enum Section {
     Film,
     Textures,
     Audio,
+    Music,
     Print,
 }
 
 impl Section {
-    pub const ALL: [Section; 8] =
-        [Self::Home, Self::Avatar, Self::World, Self::Live, Self::Film, Self::Textures, Self::Audio, Self::Print];
+    pub const ALL: [Section; 9] =
+        [Self::Home, Self::Avatar, Self::World, Self::Live, Self::Film, Self::Textures, Self::Audio, Self::Music, Self::Print];
 
     pub fn title(self) -> &'static str {
         match self {
@@ -34,6 +35,7 @@ impl Section {
             Self::Film => "Film",
             Self::Textures => "Textures",
             Self::Audio => "Audio",
+            Self::Music => "Music",
             Self::Print => "Print",
         }
     }
@@ -48,6 +50,7 @@ impl Section {
             Self::Film => "Cut shots, move the camera, lay music and titles, export a video",
             Self::Textures => "View, edit and export textures, cut up and pack icon atlases",
             Self::Audio => "Listen to the game's sounds and music, change them, save them",
+            Self::Music => "Play the game's instruments, record and edit sheets, practise them",
             Self::Print => "Put a kid on a stand and make a solid model for a 3D printer",
         }
     }
@@ -61,6 +64,7 @@ impl Section {
             Self::Film => Icon::Film,
             Self::Textures => Icon::Image,
             Self::Audio => Icon::Sound,
+            Self::Music => Icon::Music,
             Self::Print => Icon::Print,
         }
     }
@@ -119,6 +123,13 @@ pub enum Action {
     ShowTexture(String),
     /// Open a sound in Audio.
     ShowSound { bank: String, name: String },
+    /// Play the instrument that a sound belongs to, on the pad in Music.
+    PlayOnPad { bank: String, name: String },
+    /// Take up an instrument in Music, by its id.
+    Instrument(String),
+    /// Open a sheet of the user's, or one kept in the project, in Music.
+    OpenSheet(PathBuf),
+    OpenProjectSheet(u64),
     /// Put a sound on the film's timeline at the playhead.
     SoundToFilm(SoundPick),
     /// A new shot from what the stage shows now.

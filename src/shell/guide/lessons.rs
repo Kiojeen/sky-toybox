@@ -70,7 +70,7 @@ pub const GUIDES: &[Guide] = &[
         steps: &[
             Step {
                 title: "Each section does one job",
-                text: "Dress kids in Avatar, explore levels in World, watch your game in Live, make films in Film, look into pictures and sounds in Textures and Audio, and prepare a figure in Print. They share one project: the kid you dress here is the one you film and print.",
+                text: "Dress kids in Avatar, explore levels in World, watch your game in Live, make films in Film, look into pictures and sounds in Textures and Audio, play the game's instruments in Music, and prepare a figure in Print. They share one project: the kid you dress here is the one you film and print.",
                 at: &[At::Rail(Section::Avatar)],
                 done: Done::Read,
             },
@@ -386,6 +386,62 @@ pub const GUIDES: &[Guide] = &[
                 title: "Keep a moment",
                 text: "Keep this moment turns what you see into a scene of your project, to take pictures of in World or to film. The button works once a level is open.",
                 at: &[At::Named("Keep this moment")],
+                done: Done::Read,
+            },
+        ],
+    },
+    Guide {
+        id: "music",
+        title: "Play and write music",
+        about: "The game's instruments under your fingers, and sheets to record, learn and share.",
+        section: Section::Music,
+        steps: &[
+            Step {
+                title: "Play a key",
+                text: "Click the keys, or use your computer's keyboard: each key says which letter plays it. They lie as in the game. Hold one to see whether the instrument sustains.",
+                at: &[At::Named("Instrument pad"), At::Named("Pad")],
+                done: Done::When(|app| app.sections.music.has_played()),
+            },
+            Step {
+                title: "Take another instrument",
+                text: "These are the ones in your copy of the game, with its own recordings. Drums and bells have smaller pads. The search knows the season an instrument came with, too.",
+                at: &[At::Panel("Instruments"), At::Tab("Instruments")],
+                done: Done::Changed(|app| mark(&app.sections.music.instrument())),
+            },
+            Step {
+                title: "Open a sheet",
+                text: "A sheet is a song for the pad. Open one of the tunes to begin with and press Space to hear it. Import reads sheets of Sky Studio and Sky Music, note text and MIDI files.",
+                at: &[At::Panel("Sheets"), At::Tab("Sheets")],
+                done: Done::When(|app| app.sections.music.notes() > 0),
+            },
+            Step {
+                title: "Record what you play",
+                text: "Press R, wait for the count and play. Your notes appear on the timeline. R again keeps them, Esc throws them away. Begin with a new sheet, or add a layer to play along with the others.",
+                at: &[At::Named("Record")],
+                done: Done::Read,
+            },
+            Step {
+                title: "Tidy it up",
+                text: "Drag notes to move them, drag the end of a sustained one to make it longer, and draw new ones with the pencil. Quantise pulls them to the beat. Every layer has its own instrument and volume.",
+                at: &[At::Panel("Timeline"), At::Tab("Timeline")],
+                done: Done::Read,
+            },
+            Step {
+                title: "Learn to play it",
+                text: "Choose You, and it waits. The pad then shows which keys come next and goes on when you press them. Play it slower at first, or go round in the part that is hard.",
+                at: &[At::Tab("Practice")],
+                done: Done::Read,
+            },
+            Step {
+                title: "Plug in a keyboard",
+                text: "A MIDI keyboard connects by itself. Its white keys play the pad, and you can teach it any other key. The light shows that notes arrive.",
+                at: &[At::Tab("MIDI")],
+                done: Done::Read,
+            },
+            Step {
+                title: "Use it",
+                text: "Add to film puts the music under your shots. Export writes a sheet that other players can open, a picture to print, a MIDI file or a WAV.",
+                at: &[At::Named("Add to film"), At::Tab("Export")],
                 done: Done::Read,
             },
         ],

@@ -44,6 +44,7 @@ fn starts(s: Section, cx: &Cx) -> Vec<(&'static str, Vec<Action>)> {
         Section::Film => vec![("Open the timeline", vec![]), ("Film this scene", vec![Action::ShotFromView])],
         Section::Textures => vec![("Browse textures", vec![])],
         Section::Audio => vec![("Browse sounds", vec![])],
+        Section::Music => vec![("Play an instrument", vec![])],
         Section::Print => vec![("Prepare a figure", vec![])],
     }
 }

@@ -273,7 +273,7 @@ fn keys(s: &mut PrefsUi, keys: &mut Keys, ui: &mut egui::Ui) {
 fn shortcuts(app: &mut App, ui: &mut egui::Ui) {
     let everywhere = [
         ("Ctrl+K", "Search everything"),
-        ("Ctrl+1 to 7", "Go to a section"),
+        ("Ctrl+1 to 9", "Go to a section"),
         ("Ctrl+E", "Export what the section makes"),
         ("Ctrl+N", "New project"),
         ("Ctrl+O", "Open"),
@@ -294,7 +294,7 @@ fn shortcuts(app: &mut App, ui: &mut egui::Ui) {
         });
     };
     // The film and the world share the stage's keys with Avatar.
-    let tabs = [Section::Avatar, Section::Live, Section::Film, Section::Textures, Section::Audio, Section::Print];
+    let tabs = [Section::Avatar, Section::Live, Section::Film, Section::Textures, Section::Audio, Section::Music, Section::Print];
     let now = match app.section {
         Section::Home | Section::World => Section::Avatar,
         s => s,

@@ -267,6 +267,13 @@ fn describe(a: &Project, b: &Project) -> &'static str {
     if a.repaints != b.repaints {
         return "texture";
     }
+    if a.sheets != b.sheets {
+        return match b.sheets.len().cmp(&a.sheets.len()) {
+            std::cmp::Ordering::Greater => "add sheet",
+            std::cmp::Ordering::Less => "delete sheet",
+            std::cmp::Ordering::Equal => "sheet edit",
+        };
+    }
     if a.scenes.len() != b.scenes.len() {
         return if b.scenes.len() > a.scenes.len() { "add scene" } else { "delete scene" };
     }

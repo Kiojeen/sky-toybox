@@ -1,8 +1,8 @@
 # Sky Toybox
 
 One desktop app for playing with the world of *Sky: Children of the Light*: dress kids, walk
-through levels, make short films, look into textures and sounds, and print figures. It reads
-everything from your own copy of the game and ships none of it.
+through levels, make short films, look into textures and sounds, play the instruments, and print
+figures. It reads everything from your own copy of the game and ships none of it.
 
 > Unofficial and made by a fan. Not affiliated with, endorsed or supported by thatgamecompany.
 > *Sky: Children of the Light* and everything in it belong to their owners. What you export is
@@ -19,11 +19,13 @@ everything from your own copy of the game and ships none of it.
 | **Film** | Shots on a timeline with moving cameras, emotes, walks, titles and sound, saved as video |
 | **Textures** | View, adjust, paint over and export any texture. The game's packed atlases open ready cut, with names, crops and colours from their Lua files, and loose pictures can be packed into a new atlas with its own Lua |
 | **Audio** | Listen to every sound and piece of music, cut out parts, add effects, save as WAV |
+| **Music** | The game's instruments on its own pad, played with the mouse, the computer's keys or a MIDI keyboard. Record and write sheets with several instruments, practise them, and exchange them with Sky Studio, Sky Music and MIDI files |
 | **Print** | A kid on a stand with a name on it, made solid, checked, and saved as 3MF or STL |
 
 They share one project. The kid you dress is the one you film and print, a texture you paint over
-is worn at once, a view of a level becomes a shot, and a sound goes to the film with one button.
-Ctrl+K searches all of it: outfits, emotes, levels, props, textures, sounds and commands.
+is worn at once, a view of a level becomes a shot, and a sound or a sheet goes to the film with one
+button. Ctrl+K searches all of it: outfits, emotes, levels, props, textures, sounds, instruments,
+sheets and commands.
 
 New here? The **?** at the top right explains the section you are in, step by step, with the real
 controls.
@@ -62,8 +64,8 @@ Projects are saved as `.skytoy` files. Scenes from the older Sky Kid Studio open
 
 `src/` is the app: the frame around the sections, the sections themselves and the 3D scene they
 share. The crates beside it know nothing about the app's window: `data` reads the game's formats,
-`render` draws kids and levels, `film`, `audio`, `print`, `exchange`, `suggest` and `ui` do what
-they are called. [CLAUDE.md](CLAUDE.md) has the rules they follow, and [docs](docs) what was learnt
+`render` draws kids and levels, `film`, `audio`, `music`, `print`, `exchange`, `suggest` and `ui` do
+what they are called. [CLAUDE.md](CLAUDE.md) has the rules they follow, and [docs](docs) what was learnt
 about the game's files.
 
 ```

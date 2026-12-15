@@ -68,7 +68,7 @@ pub fn keys(ctx: &egui::Context, actions: &mut Vec<Action>, walking: bool) {
             }
         }
         for (n, s) in Section::ALL.into_iter().enumerate() {
-            let key = [Key::Num1, Key::Num2, Key::Num3, Key::Num4, Key::Num5, Key::Num6, Key::Num7, Key::Num8][n];
+            let key = [Key::Num1, Key::Num2, Key::Num3, Key::Num4, Key::Num5, Key::Num6, Key::Num7, Key::Num8, Key::Num9][n];
             if i.consume_key(Modifiers::COMMAND, key) {
                 actions.push(Action::Go(s));
             }

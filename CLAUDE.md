@@ -23,6 +23,7 @@ history, preferences). What does not need the app's window is in `crates/`:
 | :-- | :-- | :-- |
 | `data` | File formats, install index, outfits, animation, scene file types, paths | nothing here |
 | `audio` | FMOD banks, decoding, effects, playback | data |
+| `music` | The game's instruments, sheets and their file formats, MIDI keyboards | data, audio |
 | `ui` | Theme, icons, widgets, docks | data |
 | `exchange` | Model files in and out (FBX, glTF, OBJ, COLLADA, Blender) | data |
 | `suggest` | Outfit suggestions | data |

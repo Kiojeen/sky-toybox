@@ -2,11 +2,11 @@
 
 use super::deck::{Deck, Item};
 use ui::widgets::count;
-use super::names::{Names, category_name, leaf, readable};
+use super::names::{Named, Names, category_name, leaf, readable};
 use super::{size, time};
 use crate::core::{Action, Cx, Section};
 use audio::bank::AudioIndex;
-use ui::icon::Icon;
+use ui::icon::{Icon, icon_text_button};
 use ui::theme::{Type, space};
 use ui::widgets::{StatusKind, empty_state, hint, property, scroll_body, section_label, status_box, text_row};
 
@@ -55,6 +55,12 @@ fn of_game(ui: &mut egui::Ui, cx: &mut Cx, deck: &Deck, index: &AudioIndex, name
         hint(ui, "Others in this bank share its name.");
     }
 
+    if on_pad(n) {
+        ui.add_space(space::XS);
+        if icon_text_button(ui, Icon::Music, "Play on the pad").on_hover_text("This is a note of an instrument. Takes the instrument up in Music").clicked() {
+            cx.act(Action::PlayOnPad { bank: index.groups[s.group].name.clone(), name: n.key.clone() });
+        }
+    }
     if !n.emotes.is_empty() {
         section_label(ui, if n.emotes.len() == 1 { "Heard in this emote" } else { "Heard in these emotes" });
         for &e in n.emotes.iter().take(MOST) {
@@ -114,6 +120,11 @@ fn of_game(ui: &mut egui::Ui, cx: &mut Cx, deck: &Deck, index: &AudioIndex, name
         ui.label(Type::Caption.weak(format!("From {}", part.path.file_name().unwrap_or_default().to_string_lossy())));
     }
     search
+}
+
+/// Whether the sound is one of an instrument's, which Music can play.
+pub fn on_pad(n: &Named) -> bool {
+    n.events.iter().any(|e| music::instrument::of_event(e).is_some())
 }
 
 /// Lists longer than this are cut; a footstep is in hundreds of clips.

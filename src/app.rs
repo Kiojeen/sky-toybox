@@ -472,14 +472,17 @@ impl App {
             }
             a @ Action::ShowTexture(_) => self.hand_to(ctx, Section::Textures, a),
             a @ Action::ShowSound { .. } => self.hand_to(ctx, Section::Audio, a),
+            a @ (Action::PlayOnPad { .. } | Action::Instrument(_) | Action::OpenSheet(_) | Action::OpenProjectSheet(_)) => self.hand_to(ctx, Section::Music, a),
             a @ (Action::SoundToFilm { .. } | Action::ShotFromView) => self.hand_to(ctx, Section::Film, a),
             a @ Action::PrintKid(_) => self.hand_to(ctx, Section::Print, a),
         }
     }
 
     /// Files dropped on the window: projects and scenes open, anything else goes to the section.
+    /// In Music a JSON file is a sheet.
     pub fn dropped_projects(&mut self, ctx: &egui::Context) {
-        let is_project = |p: &PathBuf| p.extension().is_some_and(|e| e == EXTENSION || e == "json");
+        let music = self.section == Section::Music;
+        let is_project = |p: &PathBuf| p.extension().is_some_and(|e| e == EXTENSION || e == "json" && !music);
         let file = ctx.input(|i| i.raw.dropped_files.iter().map(|f| f.path().to_path_buf()).find(is_project));
         if let Some(p) = file {
             self.actions.push(Action::Open(p));

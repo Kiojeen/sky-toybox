@@ -8,6 +8,7 @@
 | `rusty_aac` | AAC sound in videos | Apache 2.0 |
 | `lewton` | Reading Ogg Vorbis | MIT or Apache 2.0 |
 | `nanomp3` | Reading MP3 | MIT or Apache 2.0 |
+| `midir` | MIDI keyboards | MIT |
 | egui, wgpu and the other Rust crates | Interface, graphics and the rest | MIT, Apache 2.0, BSD, Zlib, ISC or similar |
 
 Every crate with its version is in `Cargo.lock`; `cargo metadata` prints the licence of each.

@@ -114,6 +114,14 @@ const TABLE: [Known; 39] = [
     known("drums4", 1, "Cymbals", Tuning::Fixed, 60, 49),
 ];
 
+/// The instrument that an event of the bank belongs to, with or without `event:/` before its name.
+pub fn of_event(event: &str) -> Option<&'static str> {
+    let folder = FOLDER.trim_start_matches("event:/");
+    let name = event.trim_start_matches("event:/").strip_prefix(folder)?;
+    let name = ["Local", "Remote"].iter().find_map(|s| name.strip_suffix(s)).unwrap_or(name);
+    TABLE.iter().find(|k| k.id == name).map(|k| k.id)
+}
+
 /// MIDI notes of the keys of the bells and handpans in C, measured.
 const BELLS: [i32; 8] = [72, 74, 79, 81, 84, 86, 91, 93];
 const HANDPANS: [i32; 8] = [50, 57, 60, 62, 65, 67, 69, 72];
@@ -544,6 +552,13 @@ pub(crate) mod tests {
         assert_eq!((Tuning::Voice.pitch(0, 2), Tuning::Voice.pitch(0, 3)), (14.0, 3.0));
         assert_eq!((Tuning::Sets.pitch(3, 1), Tuning::Sets.pitch(3, 2), Tuning::Sets.pitch(3, 7)), (3.0, 13.0, 23.0));
         assert_eq!(Tuning::Fixed.pitch(5, 9), 5.0);
+    }
+
+    #[test]
+    fn events_lead_to_instruments() {
+        assert_eq!(of_event("event:/sound/UI/Persistent/HarpLocal"), Some("Harp"));
+        assert_eq!(of_event("sound/UI/Persistent/HarpRemote"), Some("Harp"));
+        assert_eq!((of_event("sound/UI/Persistent/Wind"), of_event("sound/UI/HarpLocal")), (None, None));
     }
 
     #[test]

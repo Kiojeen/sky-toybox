@@ -323,6 +323,19 @@ impl Canvas {
         }
     }
 
+    /// Fills a shape given by how far a point lies outside its edge, in pixels, with a smooth edge.
+    pub fn fill_shape(&mut self, around: egui::Rect, color: egui::Color32, outside: impl Fn(egui::Pos2) -> f32) {
+        let c = color.to_srgba_unmultiplied();
+        for y in (around.top() - 1.0).floor() as i64..=(around.bottom() + 1.0).ceil() as i64 {
+            for x in (around.left() - 1.0).floor() as i64..=(around.right() + 1.0).ceil() as i64 {
+                let cov = 0.5 - outside(egui::pos2(x as f32 + 0.5, y as f32 + 0.5));
+                if cov > 0.0 {
+                    self.blend(x, y, c, cov);
+                }
+            }
+        }
+    }
+
     /// Draws straight-alpha RGBA pixels scaled into `rect` (bilinear-free box sampling).
     pub fn draw_image(&mut self, rect: egui::Rect, sw: u32, sh: u32, src: &[u8]) {
         let dw = rect.width().round().max(1.0) as u32;

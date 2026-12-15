@@ -33,8 +33,18 @@ pub struct Project {
     pub print: PrintPlan,
     /// Game textures this project repaints: texture name to a PNG of the user's.
     pub repaints: BTreeMap<String, PathBuf>,
-    /// The next scene or kid id.
+    /// Sheets of music that belong to this project.
+    pub sheets: Vec<ProjectSheet>,
+    /// The next scene, kid or sheet id.
     pub next_id: u64,
+}
+
+/// A sheet that is kept in the project's own file.
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct ProjectSheet {
+    pub id: u64,
+    pub sheet: music::Sheet,
 }
 
 impl Default for Project {
@@ -47,6 +57,7 @@ impl Default for Project {
             film: Film::default(),
             print: PrintPlan::default(),
             repaints: BTreeMap::new(),
+            sheets: Vec::new(),
             next_id: 2,
         }
     }
@@ -108,7 +119,7 @@ impl Project {
         if self.scenes.is_empty() {
             self.scenes.push(Scene { id: 0, name: "Studio".into(), ..Scene::default() });
         }
-        let top = self.scenes.iter().map(|s| s.id).chain(self.scenes.iter().flat_map(|s| s.kids.iter().map(|k| k.id))).max();
+        let top = self.scenes.iter().map(|s| s.id).chain(self.scenes.iter().flat_map(|s| s.kids.iter().map(|k| k.id))).chain(self.sheets.iter().map(|s| s.id)).max();
         self.next_id = self.next_id.max(top.unwrap_or(0) + 1).max(1);
         let mut seen = BTreeSet::new();
         for i in 0..self.scenes.len() {
@@ -126,6 +137,13 @@ impl Project {
             if !s.kids.iter().any(|k| k.id == s.active) {
                 s.active = s.kids.first().map_or(0, |k| k.id);
             }
+        }
+        for i in 0..self.sheets.len() {
+            if self.sheets[i].id == 0 || !seen.insert(self.sheets[i].id) {
+                self.sheets[i].id = self.new_id();
+                seen.insert(self.sheets[i].id);
+            }
+            self.sheets[i].sheet.settle();
         }
         if !self.scenes.iter().any(|s| s.id == self.open) {
             self.open = self.scenes[0].id;
