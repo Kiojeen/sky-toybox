@@ -8,6 +8,7 @@
 | `rusty_aac` | AAC sound in videos | Apache 2.0 |
 | `lewton` | Reading Ogg Vorbis | MIT or Apache 2.0 |
 | `nanomp3` | Reading MP3 | MIT or Apache 2.0 |
+| `jpeg-encoder` | Pictures sent to AI agents | MIT or Apache 2.0, and IJG |
 | `midir` | MIDI keyboards | MIT |
 | `ureq`, `rustls`, `ring` | Encrypted requests to the game's servers, for Spaces | MIT, Apache 2.0, ISC |
 | `webpki-roots`, the certificate authorities Mozilla trusts | Checking the servers' certificates | CDLA-Permissive 2.0 |

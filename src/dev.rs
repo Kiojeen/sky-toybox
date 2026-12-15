@@ -299,6 +299,8 @@ fn the_shell_at_every_size() {
             w.shot("preferences");
             w.hit("Look");
             w.shot("preferences-look");
+            w.hit("Agents");
+            w.shot("preferences-agents");
             w.press(Key::Escape, Modifiers::NONE);
             w.app.actions.push(crate::core::Action::Shortcuts);
             w.frames(3);

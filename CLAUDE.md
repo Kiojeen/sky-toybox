@@ -17,8 +17,8 @@ run time.
 ## Layout
 
 One package: `src/main.rs` starts the app, and `src/` is the app itself: `shell/` (the frame around
-the sections), `sections/` (one module each), `stage/` (the shared 3D scene) and `core/` (project,
-history, preferences). What does not need the app's window is in `crates/`:
+the sections), `sections/` (one module each), `stage/` (the shared 3D scene), `agent/` (the MCP
+server for AI agents, `docs/agents.md`) and `core/` (project, history, preferences). What does not need the app's window is in `crates/`:
 
 | Crate | What lives there | May depend on |
 | :-- | :-- | :-- |

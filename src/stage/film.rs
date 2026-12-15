@@ -276,7 +276,7 @@ impl Stage {
     }
 
     /// Puts a scene on the stage and gets its level ready. False while that still loads.
-    fn scene_ready(&mut self, gpu: &RenderState, lib: &mut Library, project: &mut Project, id: u64, ctx: &egui::Context, jobs: &mut Jobs) -> bool {
+    pub fn scene_ready(&mut self, gpu: &RenderState, lib: &mut Library, project: &mut Project, id: u64, ctx: &egui::Context, jobs: &mut Jobs) -> bool {
         let Some(scene) = project.scene_by_id(id) else { return true };
         if scene.level.is_none() {
             return true;

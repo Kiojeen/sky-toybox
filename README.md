@@ -28,6 +28,10 @@ is worn at once, a view of a level becomes a shot, and a sound or a sheet goes t
 button. Ctrl+K searches all of it: outfits, emotes, levels, props, textures, sounds, instruments,
 sheets and commands.
 
+AI agents can make films too: `sky-toybox mcp` is a server for the Model Context Protocol that lets an
+agent choose levels, direct kids and cameras, look at the result and save the video. Preferences,
+**Agents**, has what to copy; see [docs/agents.md](docs/agents.md).
+
 New here? The **?** at the top right explains the section you are in, step by step, with the real
 controls.
 

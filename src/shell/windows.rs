@@ -16,6 +16,7 @@ enum Tab {
     General,
     Look,
     Keys,
+    Agents,
 }
 
 #[derive(Default)]
@@ -97,7 +98,7 @@ fn unsaved(app: &mut App, ctx: &egui::Context) {
 
 fn preferences(app: &mut App, ui: &mut egui::Ui) {
     let s = &mut app.shell.prefs_ui;
-    let tab = tab_strip(ui, s.tab, &[(Tab::General, "General"), (Tab::Look, "Look"), (Tab::Keys, "Keys")]);
+    let tab = tab_strip(ui, s.tab, &[(Tab::General, "General"), (Tab::Look, "Look"), (Tab::Keys, "Keys"), (Tab::Agents, "Agents")]);
     if tab != s.tab {
         (s.tab, s.asking, s.refused) = (tab, None, None);
     }
@@ -167,7 +168,40 @@ fn preferences(app: &mut App, ui: &mut egui::Ui) {
         Tab::Keys => {
             keys(&mut app.shell.prefs_ui, &mut app.prefs.keys, ui);
         }
+        Tab::Agents => agents(app, ui),
     });
+}
+
+/// How an AI agent is told about this program, so that it can make films with it.
+fn agents(app: &mut App, ui: &mut egui::Ui) {
+    let exe = std::env::current_exe().map_or_else(|_| "sky-toybox".into(), |p| p.display().to_string());
+    section_label(ui, "Films by an agent");
+    ui.label("An AI agent that speaks MCP, such as Claude Code, can make films here for you: it chooses levels, dresses and directs kids, moves the camera, adds music, looks at the result and saves the video.");
+    hint(ui, "It works beside this window, on films of its own, and reads your install like the app does. What it sees of your game goes to the agent's maker.");
+    for (title, about, text) in [
+        ("Claude Code", "Run this once in a terminal, then ask for a film.", format!("claude mcp add --scope user sky-toybox -- {} mcp", quoted(&exe))),
+        ("Other agents", "Add this to the agent's list of MCP servers.", serde_json::json!({"mcpServers": {"sky-toybox": {"command": exe, "args": ["mcp"]}}}).to_string()),
+    ] {
+        section_label(ui, title);
+        ui.label(about);
+        ui.add(egui::Label::new(egui::RichText::new(&text).monospace()).wrap());
+        if ui.button("Copy").clicked() {
+            ui.ctx().copy_text(text);
+            app.notes.info("Copied");
+        }
+    }
+    section_label(ui, "Then");
+    ui.label("Say what the film is about, how long it should be and how it should feel. Saved films open here like any project, so you can go on by hand.");
+}
+
+/// A path as one word of a command line.
+fn quoted(path: &str) -> String {
+    let plain = |c: char| c.is_alphanumeric() || "/._-+".contains(c);
+    match () {
+        () if path.chars().all(plain) => path.to_owned(),
+        () if cfg!(windows) => format!("\"{path}\""),
+        () => format!("'{}'", path.replace('\'', r"'\''")),
+    }
 }
 
 /// A theme's own colours as a small picture of the app. Three to a row.

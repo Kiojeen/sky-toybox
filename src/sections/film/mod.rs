@@ -13,7 +13,7 @@ mod look;
 mod tests;
 mod thumbs;
 mod timeline;
-mod titles;
+pub mod titles;
 mod view;
 
 pub use export::FilmOutput;
