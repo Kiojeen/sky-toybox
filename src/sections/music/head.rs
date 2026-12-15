@@ -63,7 +63,7 @@ impl Room {
         let (transport, hands) = (band(TRANSPORT), band(HANDS));
         // What has to be known while it goes on is said all the same.
         let says_now = words || self.stand.is_recording() || self.stand.lesson().is_some() || self.stand.failed.contains_key(&self.desk.now().instrument);
-        let says = band(if says_now || self.show == Show::Pages { SAYS } else { 0.0 });
+        let says = band(if says_now || self.show != Show::Pad { SAYS } else { 0.0 });
         if words {
             self.heading(&mut part(ui, "heading", heading), cx, heading);
         }
@@ -72,6 +72,8 @@ impl Room {
         ui.painter().hline(rect.x_range(), hands.bottom() - 0.5, Stroke::new(1.0, palette().hairline));
         if self.show == Show::Pages {
             self.pages_bar(&mut row(ui, "pages-bar", says), cx);
+        } else if self.show == Show::Score {
+            self.score_bar(&mut row(ui, "score-bar", says), cx);
         } else if says_now {
             self.says(&mut part(ui, "says", says), cx, says);
         }
@@ -82,7 +84,8 @@ impl Room {
         let p = palette();
         let mut right = ui.new_child(UiBuilder::new().id_salt("show").max_rect(rect.shrink2(vec2(space::M, 0.0))).layout(Layout::right_to_left(Align::Center)));
         let before = self.show;
-        segmented(&mut right, &mut self.show, &[(Show::Pad, "Pad"), (Show::Pages, "Pages")]);
+        let notation = if rect.width() < 430.0 { "Score" } else { "Sheet music" };
+        segmented(&mut right, &mut self.show, &[(Show::Pad, "Pad"), (Show::Pages, "Pages"), (Show::Score, notation)]);
         if before != self.show {
             self.lift_all(cx);
         }
