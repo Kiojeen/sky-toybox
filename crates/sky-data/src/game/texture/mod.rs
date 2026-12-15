@@ -18,6 +18,9 @@
 //! * [`catalog`]: every texture of an install with category, names, sprites
 //!   and where outfits and levels use it.
 //! * [`export`]: PNG writing, 8 and 16 bits per channel.
+//! * [`items`]: textures and sprites as one list to search, filter, sort and group.
+//! * [`uses`]: which levels use a texture.
+//! * [`decode`], [`edits`], [`save`]: one item as pixels, adjusted, and as files.
 //!
 //! Like the rest of the crate nothing here panics on bad input: header sizes are
 //! checked against the payload before anything is allocated.
@@ -25,8 +28,13 @@
 pub mod atlas;
 pub mod catalog;
 pub mod channels;
+pub mod decode;
 pub mod defs;
+pub mod edits;
 pub mod export;
+pub mod items;
+pub mod save;
+pub mod uses;
 
 use anyhow::{Context, Result, bail};
 use std::ops::Range;

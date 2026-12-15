@@ -2,10 +2,21 @@
 //! lines from `UIPackedAtlas.lua`, `UIMapAtlas.lua`, `UiColorAtlas.lua` and the
 //! particle regions in `Persistent.lua`. Each region names its atlas image by
 //! logical name (see [`super::defs`]) and its rectangle in UV space.
+//!
+//! * [`lua`]: the full reader (line numbers, problems, expressions) and writer.
+//! * [`pixels`]: straight alpha, tint, trim, sprite detection, unused space.
+//! * [`pack`]: building new sheets and filling free space.
+//! * [`sheet`]: loading a sheet and cutting finished sprite images from it.
 
-use std::path::Path;
+pub mod doc;
+pub mod lua;
+pub mod pack;
+pub mod pixels;
+pub mod project;
+pub mod sheet;
 
-use super::defs::{brace_body, eval_number, parse_props, quoted_strings, strip_comment};
+use anyhow::{Result, bail};
+use std::path::{Path, PathBuf};
 
 #[derive(Clone, Debug, PartialEq)]
 pub struct AtlasRegion {
@@ -33,12 +44,7 @@ pub struct PixelRect {
 impl AtlasRegion {
     /// The region in pixels of a `width` x `height` atlas, clamped to it and at least 1x1.
     pub fn pixel_rect(&self, width: u32, height: u32) -> PixelRect {
-        let px = |t: f32, size: u32| ((t * size as f32).round() as i64).clamp(0, size as i64) as u32;
-        let (x0, x1) = (px(self.uv[0].min(self.uv[2]), width), px(self.uv[0].max(self.uv[2]), width));
-        let (y0, y1) = (px(self.uv[1].min(self.uv[3]), height), px(self.uv[1].max(self.uv[3]), height));
-        let x = x0.min(width.saturating_sub(1));
-        let y = y0.min(height.saturating_sub(1));
-        PixelRect { x, y, w: x1.saturating_sub(x).max(1), h: y1.saturating_sub(y).max(1) }
+        rect_from_uv(self.uv.map(f64::from), width, height)
     }
 
     /// Cuts this sprite out of the atlas's RGBA8 pixels.
@@ -48,45 +54,66 @@ impl AtlasRegion {
     }
 }
 
-/// Parses every `ImageRegion` line of one lua file.
+/// Whole pixels of a UV rectangle, clamped to the image and at least 1x1.
+pub fn rect_from_uv(uv: [f64; 4], width: u32, height: u32) -> PixelRect {
+    let px = |t: f64, size: u32| ((t * size as f64).round() as i64).clamp(0, size as i64) as u32;
+    let (x0, x1) = (px(uv[0].min(uv[2]), width), px(uv[0].max(uv[2]), width));
+    let (y0, y1) = (px(uv[1].min(uv[3]), height), px(uv[1].max(uv[3]), height));
+    let x = x0.min(width.saturating_sub(1));
+    let y = y0.min(height.saturating_sub(1));
+    PixelRect { x, y, w: x1.saturating_sub(x).max(1), h: y1.saturating_sub(y).max(1) }
+}
+
+/// Parses every `ImageRegion` of one lua file, skipping what cannot be read.
+/// [`lua::parse_lua`] also reports line numbers and problems.
 pub fn parse_regions(text: &str, group: &str) -> Vec<AtlasRegion> {
-    let mut out = Vec::new();
-    for line in text.lines() {
-        let code = strip_comment(line.trim());
-        let Some(rest) = code.strip_prefix("resource") else { continue };
-        let q = quoted_strings(rest);
-        if q.first().map(String::as_str) != Some("ImageRegion") {
-            continue;
+    lua::parse_lua(text).regions.iter().map(|r| r.to_atlas_region(group)).collect()
+}
+
+/// Fails when `path` is inside a Sky install, so a tool never changes the game's
+/// files. Symlinks and folders that do not exist yet are followed.
+pub fn ensure_outside_install(path: &Path) -> Result<()> {
+    let full = std::path::absolute(path).unwrap_or_else(|_| path.to_path_buf());
+    // Resolve the part that exists, then put the rest back.
+    let mut existing = full.as_path();
+    let mut rest = PathBuf::new();
+    let resolved = loop {
+        if let Ok(p) = existing.canonicalize() {
+            break p.join(&rest);
         }
-        let (Some(name), Some(body)) = (q.get(1), brace_body(rest)) else { continue };
-        let props = parse_props(body);
-        let get = |k: &str| props.iter().find(|(key, _)| key == k).map(|(_, v)| v.as_str());
-        let (Some(image), Some(uv)) = (get("image"), get("uv")) else { continue };
-        let nums: Vec<f32> = uv.split(',').filter_map(eval_number).collect();
-        let Ok(uv) = <[f32; 4]>::try_from(nums.as_slice()) else { continue };
-        let color = get("color").and_then(parse_color);
-        out.push(AtlasRegion { name: name.clone(), image: image.to_string(), uv, color, group: group.to_string() });
+        match (existing.parent(), existing.file_name()) {
+            (Some(p), Some(n)) => {
+                rest = if rest.as_os_str().is_empty() { PathBuf::from(n) } else { Path::new(n).join(&rest) };
+                existing = p;
+            }
+            _ => break full.clone(),
+        }
+    };
+    for p in [&full, &resolved] {
+        if let Some(game) = p.ancestors().skip(1).chain([p.as_path()]).find(|a| crate::game::install::looks_like_sky_assets(a)) {
+            bail!("{} is inside the game's folder ({}). Choose a folder of your own.", path.display(), game.display());
+        }
     }
-    out
+    Ok(())
 }
 
-/// `r, g, b` or `r = .., g = .., b = ..`; components above 1 are 0..255.
-fn parse_color(s: &str) -> Option<[f32; 3]> {
-    let v: Vec<f32> = s
-        .split(',')
-        .filter_map(|p| eval_number(p.split_once('=').map(|(_, v)| v).unwrap_or(p)))
-        .take(3)
-        .collect();
-    let mut c: [f32; 3] = v.try_into().ok()?;
-    if c.iter().any(|&x| x > 1.0) {
-        c = c.map(|x| x / 255.0);
-    }
-    Some(c)
+/// One of the game's Lua files that cuts atlases into sprites.
+#[derive(Clone, Debug)]
+pub struct LuaFile {
+    pub path: PathBuf,
+    pub atlas: lua::LuaAtlas,
 }
 
-/// Every `ImageRegion` from the `.lua` files in a `Data/Resources` folder, in file
-/// order (`UIPackedAtlas`, `UIMapAtlas`, `UiColorAtlas`, then the rest by name).
-pub fn load_regions(resources: &Path) -> Vec<AtlasRegion> {
+impl LuaFile {
+    /// File name without extension, e.g. `UIPackedAtlas`.
+    pub fn stem(&self) -> String {
+        self.path.file_stem().and_then(|s| s.to_str()).unwrap_or("").to_string()
+    }
+}
+
+/// Every `.lua` file of a `Data/Resources` folder that defines regions, in the
+/// order `UIPackedAtlas`, `UIMapAtlas`, `UiColorAtlas`, then the rest by name.
+pub fn load_lua_files(resources: &Path) -> Vec<LuaFile> {
     let Ok(entries) = std::fs::read_dir(resources) else {
         return Vec::new();
     };
@@ -101,16 +128,26 @@ pub fn load_regions(resources: &Path) -> Vec<AtlasRegion> {
         (r, n)
     };
     files.sort_by_key(|p| rank(p));
-    let mut out = Vec::new();
-    for f in files {
-        let Ok(text) = std::fs::read_to_string(&f) else { continue };
-        if !text.contains("ImageRegion") {
-            continue;
-        }
-        let group = f.file_stem().and_then(|s| s.to_str()).unwrap_or("").to_string();
-        out.extend(parse_regions(&text, &group));
-    }
-    out
+    files
+        .into_iter()
+        .filter_map(|path| {
+            let text = std::fs::read_to_string(&path).ok().filter(|t| t.contains("ImageRegion"))?;
+            Some(LuaFile { atlas: lua::parse_lua(&text), path })
+        })
+        .filter(|f| !f.atlas.regions.is_empty())
+        .collect()
+}
+
+/// Every `ImageRegion` from the `.lua` files in a `Data/Resources` folder, in the
+/// order of [`load_lua_files`].
+pub fn load_regions(resources: &Path) -> Vec<AtlasRegion> {
+    load_lua_files(resources)
+        .iter()
+        .flat_map(|f| {
+            let group = f.stem();
+            f.atlas.regions.iter().map(move |r| r.to_atlas_region(&group))
+        })
+        .collect()
 }
 
 /// Lays sprites out in a grid sheet: `cols` columns, `pad` pixels between cells,
@@ -190,5 +227,73 @@ resource "ImageRegion" "NoImage" { uv = { 0, 0, 1, 1 } }
         assert_eq!(sheet.len(), 7 * 4 * 4);
         let (ew, eh, _) = contact_sheet(&[], 4, 2, [0; 4]);
         assert!(ew >= 1 && eh >= 1);
+    }
+
+    #[test]
+    fn refuses_the_game_folder() {
+        let dir = std::env::temp_dir().join(format!("sky-core-atlas-guard-{}", std::process::id()));
+        let game = dir.join("Sky/data/assets");
+        for p in ["initial/Data/Resources", "images", "meshes", "dawn", "dusk"] {
+            std::fs::create_dir_all(game.join(p)).unwrap();
+        }
+        std::fs::create_dir_all(dir.join("mine")).unwrap();
+        for bad in ["Sky/data/assets/initial/Data/Resources/UIPackedAtlas.lua", "Sky/data/assets/new/folder/a.png", "mine/../Sky/a.lua", "Sky"] {
+            assert!(ensure_outside_install(&dir.join(bad)).is_err(), "{bad}");
+        }
+        assert!(ensure_outside_install(&dir.join("mine/a.lua")).is_ok());
+        assert!(ensure_outside_install(&dir.join("mine/not/there/yet.lua")).is_ok());
+        #[cfg(unix)]
+        {
+            std::os::unix::fs::symlink(&game, dir.join("mine/link")).unwrap();
+            assert!(ensure_outside_install(&dir.join("mine/link/a.png")).is_err());
+        }
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// The game's own files: every entry is read, written back in the same layout
+    /// and cut to the same pixels. Skipped without an install.
+    #[test]
+    fn game_atlas_files_round_trip() {
+        let Some(root) = crate::testing::sky_root("atlas") else { return };
+        let dir = crate::game::install::assets_dir(&root).join("initial/Data/Resources");
+        for (file, at_least) in [("UIPackedAtlas", 2000), ("UIMapAtlas", 50), ("UiColorAtlas", 4), ("Persistent", 300)] {
+            let Ok(text) = std::fs::read_to_string(dir.join(format!("{file}.lua"))) else { continue };
+            let a = lua::parse_lua(&text);
+            assert!(a.issues.is_empty(), "{file}: {:?}", a.issues);
+            // Nothing that looks like an entry is dropped.
+            let entries = text.lines().filter(|l| l.trim_start().starts_with("resource \"ImageRegion\"")).count();
+            assert_eq!(a.regions.len(), entries, "{file}");
+            assert!(entries >= at_least, "{file}: {entries}");
+            let lines: Vec<&str> = text.lines().collect();
+            for r in &a.regions {
+                assert!(lines[r.line.unwrap() - 1].contains(&format!("\"{}\"", r.name)));
+            }
+            let out = lua::write_lua(&a.regions, "Autogenerated by uiatlas.  Do not edit manually.");
+            let back = lua::parse_lua(&out);
+            let sorted = |mut v: Vec<String>| {
+                v.sort();
+                v
+            };
+            assert_eq!(sorted(back.images), sorted(a.images));
+            assert_eq!(back.regions.len(), a.regions.len());
+            for size in [512, 1024, 2048, 4096] {
+                for r in &a.regions {
+                    let b = back.regions.iter().find(|b| b.name == r.name).unwrap();
+                    assert_eq!(b.pixel_rect(size, size), r.pixel_rect(size, size), "{}", r.name);
+                }
+            }
+            // The tool-made files come out byte for byte, except entries written as fractions.
+            if file != "Persistent" {
+                let plain = |t: &str| t.split("\r\n").filter(|l| !l.contains('/')).map(str::to_string).collect::<Vec<_>>();
+                assert_eq!(plain(&out).join("\n").replace("0.000488281", ""), {
+                    let mut want = plain(&text).join("\n");
+                    if text.contains("1/2048") {
+                        let heart = out.split("\r\n").find(|l| l.contains("UiMiscEmpty")).unwrap().replace("0.000488281", "");
+                        want = want.replacen("resource \"ImageRegion\"", &format!("{heart}\nresource \"ImageRegion\""), 1);
+                    }
+                    want
+                }, "{file}");
+            }
+        }
     }
 }

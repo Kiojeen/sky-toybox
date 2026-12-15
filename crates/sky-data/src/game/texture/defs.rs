@@ -246,16 +246,6 @@ pub(crate) fn parse_props(body: &str) -> Vec<(String, String)> {
     out
 }
 
-/// A number written as `0.25`, `1/2048` or `3 / 8`.
-pub(crate) fn eval_number(expr: &str) -> Option<f32> {
-    let e = expr.trim();
-    if let Some((a, b)) = e.split_once('/') {
-        let (a, b): (f32, f32) = (a.trim().parse().ok()?, b.trim().parse().ok()?);
-        return (b != 0.0).then(|| a / b).filter(|v| v.is_finite());
-    }
-    e.parse::<f32>().ok().filter(|v| v.is_finite())
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -304,9 +294,6 @@ resourcedef "Image" "Unclosed" { source = "u.png"
         let p = parse_props(r#" image = "Atlas1", uv = { 0, 1/2, 0.5, 1 }, color = {1,1,1} "#);
         assert_eq!(p[0], ("image".into(), "Atlas1".into()));
         assert_eq!(p[1], ("uv".into(), "0, 1/2, 0.5, 1".into()));
-        assert_eq!(eval_number("1/2048"), Some(1.0 / 2048.0));
-        assert_eq!(eval_number("1/0"), None);
-        assert_eq!(eval_number("nope"), None);
         assert_eq!(file_stem("a/b/C.d.png"), "C.d");
         assert_eq!(file_stem("plain"), "plain");
     }
