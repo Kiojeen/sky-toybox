@@ -31,6 +31,7 @@ render.workspace = true
 exchange.workspace = true
 suggest.workspace = true
 film.workspace = true
+music.workspace = true
 print.workspace = true
 capture.workspace = true
 live.workspace = true
@@ -54,6 +55,7 @@ render = { path = "crates/render" }
 exchange = { path = "crates/exchange" }
 suggest = { path = "crates/suggest" }
 film = { path = "crates/film" }
+music = { path = "crates/music" }
 print = { path = "crates/print" }
 capture = { path = "crates/capture" }
 live = { path = "crates/live" }
@@ -71,6 +73,7 @@ glam = "0.30"
 half = "2.7"
 lewton = { version = "0.10", default-features = false }
 lz4_flex = "0.14"
+midir = "0.11"
 png = "0.18"
 rfd = "0.18"
 serde = { version = "1", features = ["derive"] }
@@ -89,6 +92,9 @@ opt-level = 2
 
 # The audio callback has a deadline, which unoptimised effects do not meet.
 [profile.dev.package.audio]
+opt-level = 2
+
+[profile.dev.package.music]
 opt-level = 2
 
 [profile.dev]
