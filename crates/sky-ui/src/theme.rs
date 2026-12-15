@@ -190,6 +190,18 @@ impl Palette {
         }
     }
 
+    /// The accent under the pointer.
+    pub fn accent_hover(self) -> egui::Color32 {
+        self.accent.lerp_to_gamma(self.text, 0.16)
+    }
+
+    /// Text and icons on the accent colour.
+    pub fn on_accent(self) -> egui::Color32 {
+        let [r, g, b, _] = self.accent.to_array();
+        let luma = (u32::from(r) * 299 + u32::from(g) * 587 + u32::from(b) * 114) / 1000;
+        if luma > 120 { egui::Color32::from_rgb(12, 18, 26) } else { egui::Color32::WHITE }
+    }
+
     /// Text colour for warnings, readable on this palette.
     pub fn warn(self) -> egui::Color32 {
         if self.is_light() { egui::Color32::from_rgb(160, 104, 20) } else { egui::Color32::from_rgb(214, 168, 92) }
@@ -208,18 +220,18 @@ impl Palette {
     pub fn for_id(id: UiThemeId) -> Self {
         match id {
             UiThemeId::StudioDark => Self {
-                window: egui::Color32::from_rgb(12, 12, 12),
-                region: egui::Color32::from_rgb(24, 24, 24),
-                header: egui::Color32::from_rgb(34, 34, 34),
-                inset: egui::Color32::from_rgb(14, 14, 14),
-                widget: egui::Color32::from_rgb(42, 42, 42),
-                widget_hover: egui::Color32::from_rgb(52, 52, 52),
-                widget_active: egui::Color32::from_rgb(58, 58, 58),
-                hairline: egui::Color32::from_rgb(44, 48, 58),
-                outline: egui::Color32::from_rgb(12, 14, 18),
-                text: egui::Color32::from_rgb(232, 234, 240),
-                text_weak: egui::Color32::from_rgb(154, 160, 172),
-                select_bg: egui::Color32::from_rgb(38, 66, 98),
+                window: egui::Color32::from_rgb(14, 15, 17),
+                region: egui::Color32::from_rgb(23, 24, 27),
+                header: egui::Color32::from_rgb(30, 32, 36),
+                inset: egui::Color32::from_rgb(14, 15, 17),
+                widget: egui::Color32::from_rgb(40, 42, 47),
+                widget_hover: egui::Color32::from_rgb(51, 54, 60),
+                widget_active: egui::Color32::from_rgb(60, 64, 71),
+                hairline: egui::Color32::from_rgb(42, 45, 51),
+                outline: egui::Color32::from_rgb(34, 36, 41),
+                text: egui::Color32::from_rgb(230, 232, 237),
+                text_weak: egui::Color32::from_rgb(152, 157, 168),
+                select_bg: egui::Color32::from_rgb(37, 63, 94),
                 accent: egui::Color32::from_rgb(92, 148, 208),
                 focus: egui::Color32::from_rgb(162, 202, 242),
             },
@@ -430,40 +442,122 @@ pub fn focus() -> egui::Color32 {
     palette().focus
 }
 
-const RADIUS: u8 = 5;
+/// Corner radius of controls and floating cards. Panels and docks have square corners.
+pub const RADIUS: u8 = 4;
+
+/// Spacing steps, in points. Gaps and paddings use only these.
+pub mod space {
+    pub const XS: f32 = 4.0;
+    pub const S: f32 = 8.0;
+    pub const M: f32 = 12.0;
+    pub const L: f32 = 16.0;
+    pub const XL: f32 = 24.0;
+}
+
+/// Heights shared by every control and row, in points.
+pub mod height {
+    /// Buttons, fields, sliders, property rows.
+    pub const CONTROL: f32 = 24.0;
+    /// Rows of a selectable list.
+    pub const ROW: f32 = 28.0;
+    /// Dock tabs and section headers.
+    pub const HEADER: f32 = 28.0;
+}
+
+/// The heavier weight, for titles and the odd value that must stand out.
+pub fn semibold() -> egui::FontFamily {
+    egui::FontFamily::Name("semibold".into())
+}
+
+/// The type scale. Sizes are relative to the body size from Preferences.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Type {
+    /// Units, counters, meta lines: body - 2.
+    Caption,
+    /// Everything else.
+    Body,
+    /// Section headers, names of things: body, semibold.
+    Strong,
+    /// Dialog and page headings: body + 4, semibold.
+    Title,
+    /// The Home page only: body + 15, semibold.
+    Display,
+}
+
+static BODY_SIZE: AtomicU8 = AtomicU8::new(13);
+
+impl Type {
+    pub fn font(self) -> egui::FontId {
+        let body = f32::from(BODY_SIZE.load(Ordering::Relaxed));
+        match self {
+            Self::Caption => egui::FontId::proportional((body - 2.0).max(10.0)),
+            Self::Body => egui::FontId::proportional(body),
+            Self::Strong => egui::FontId::new(body, semibold()),
+            Self::Title => egui::FontId::new(body + 4.0, semibold()),
+            Self::Display => egui::FontId::new(body + 15.0, semibold()),
+        }
+    }
+
+    pub fn text(self, s: impl Into<String>) -> egui::RichText {
+        egui::RichText::new(s).font(self.font())
+    }
+
+    /// The same in the weak text colour.
+    pub fn weak(self, s: impl Into<String>) -> egui::RichText {
+        self.text(s).color(palette().text_weak)
+    }
+}
+
+/// Installs the app's fonts. Once per context, before the first frame.
+pub fn install_fonts(ctx: &egui::Context) {
+    use egui::{FontData, FontDefinitions, FontFamily};
+    let mut fonts = FontDefinitions::empty();
+    let mut add = |name: &str, bytes: &'static [u8]| {
+        fonts.font_data.insert(name.to_owned(), std::sync::Arc::new(FontData::from_static(bytes)));
+    };
+    add("plex", include_bytes!("../assets/fonts/IBMPlexSans-Regular.ttf"));
+    add("plex-semibold", include_bytes!("../assets/fonts/IBMPlexSans-SemiBold.ttf"));
+    add("mono", include_bytes!("../assets/fonts/JetBrainsMono.ttf"));
+    fonts.families.insert(FontFamily::Proportional, vec!["plex".into(), "mono".into()]);
+    fonts.families.insert(semibold(), vec!["plex-semibold".into(), "plex".into()]);
+    fonts.families.insert(FontFamily::Monospace, vec!["mono".into(), "plex".into()]);
+    ctx.set_fonts(fonts);
+}
 
 pub fn apply_scaled(ctx: &egui::Context, font_size: f32, ui_scale: f32, theme: UiThemeId) {
     set_active_theme(theme);
-    let body = font_size.clamp(11.0, 20.0);
-    let small = (body - 2.0).max(10.0);
-    let mono = (body - 1.0).max(11.0);
-    ctx.set_zoom_factor(ui_scale.clamp(0.75, 1.75));
+    BODY_SIZE.store(font_size.clamp(11.0, 18.0).round() as u8, Ordering::Relaxed);
+    ctx.set_zoom_factor(ui_scale.clamp(0.75, 2.0));
     let p = Palette::for_id(theme);
     ctx.all_styles_mut(|style| {
+        // Nothing eases open: panels, menus and switches are at their final size at once.
         style.animation_time = 0.0;
         style.visuals = visuals_for(p);
-        style.spacing.item_spacing = egui::vec2(6.0, 4.0);
-        style.spacing.button_padding = egui::vec2(8.0, 2.0);
-        style.spacing.interact_size.y = 22.0;
-        style.spacing.scroll.bar_width = 8.0;
-        style.spacing.scroll.floating = false;
-        style.spacing.scroll.handle_min_length = 24.0;
-        style.text_styles.insert(
-            egui::TextStyle::Heading,
-            egui::FontId::proportional(body),
-        );
-        style
-            .text_styles
-            .insert(egui::TextStyle::Body, egui::FontId::proportional(body));
-        style
-            .text_styles
-            .insert(egui::TextStyle::Button, egui::FontId::proportional(body));
-        style
-            .text_styles
-            .insert(egui::TextStyle::Small, egui::FontId::proportional(small));
-        style
-            .text_styles
-            .insert(egui::TextStyle::Monospace, egui::FontId::monospace(mono));
+        let s = &mut style.spacing;
+        s.item_spacing = egui::vec2(space::S, space::XS);
+        s.button_padding = egui::vec2(10.0, 3.0);
+        s.interact_size.y = height::CONTROL;
+        s.icon_width = 16.0;
+        s.icon_width_inner = 10.0;
+        s.icon_spacing = 6.0;
+        s.combo_width = 96.0;
+        s.menu_margin = egui::Margin::same(6);
+        s.window_margin = egui::Margin::same(16);
+        s.tooltip_width = 320.0;
+        s.scroll.bar_width = 8.0;
+        s.scroll.floating = false;
+        s.scroll.bar_inner_margin = 4.0;
+        s.scroll.bar_outer_margin = 0.0;
+        s.scroll.handle_min_length = 24.0;
+        for (name, font) in [
+            (egui::TextStyle::Heading, Type::Title.font()),
+            (egui::TextStyle::Body, Type::Body.font()),
+            (egui::TextStyle::Button, Type::Body.font()),
+            (egui::TextStyle::Small, Type::Caption.font()),
+            (egui::TextStyle::Monospace, egui::FontId::monospace((font_size - 1.0).clamp(11.0, 17.0))),
+        ] {
+            style.text_styles.insert(name, font);
+        }
     });
 }
 
@@ -509,8 +603,8 @@ pub fn visuals_for(p: Palette) -> egui::Visuals {
     visuals.override_text_color = Some(p.text);
     visuals.weak_text_color = Some(p.text_weak);
     visuals.widgets.noninteractive = widget(p.region, p.hairline, p.text, 0);
-    visuals.widgets.inactive = widget(p.widget, p.outline, p.text, RADIUS);
-    visuals.widgets.hovered = widget(p.widget_hover, p.hairline, p.text, RADIUS);
+    visuals.widgets.inactive = widget(p.widget, egui::Color32::TRANSPARENT, p.text, RADIUS);
+    visuals.widgets.hovered = widget(p.widget_hover, egui::Color32::TRANSPARENT, p.text, RADIUS);
     visuals.widgets.active = widget(p.widget_active, p.focus, p.text, RADIUS);
     visuals.widgets.open = widget(p.widget_hover, p.accent, p.text, RADIUS);
     visuals.selection.bg_fill = p.select_bg;

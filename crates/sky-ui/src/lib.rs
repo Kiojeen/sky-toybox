@@ -1,18 +1,18 @@
-//! The Studio UI kit shared by Sky Map Loader and Sky Kid Studio.
+//! The Toybox look, shared by every section.
 //!
-//! * [`theme`]: the ten Studio palettes, live colour tokens, egui visuals,
-//!   font/scale application ([`theme::apply_scaled`]).
-//! * [`widgets`]: tab strip, section header, property rows, list rows,
-//!   segmented control, toggles, floating cards, status messages.
+//! * [`theme`]: palettes, the type scale, spacing and heights, fonts.
+//! * [`widgets`]: the rows, fields, lists and messages panels are made of.
+//! * [`dock`]: docked and floating panels with sizes that never depend on content.
 //! * [`icon`]: vector icons and icon buttons.
-//! * [`brand`]: window icon and title-row emblem from the app's PNG.
-//! * [`dialog`]: native folder/file pickers.
+//! * [`brand`]: window icon and emblem from the app's PNG.
+//! * [`dialog`]: native folder and file pickers.
 
 pub mod brand;
 pub mod dialog;
+pub mod dock;
 pub mod icon;
 pub mod theme;
 pub mod widgets;
 
 pub use icon::Icon;
-pub use theme::{Palette, UiThemeId, apply_scaled, palette};
+pub use theme::{Palette, Type, UiThemeId, apply_scaled, palette};

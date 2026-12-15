@@ -1,508 +1,410 @@
-//! Vector icons painted with egui shapes (no textures, any size, any colour)
-//! and the Studio icon buttons built on them.
+//! Vector icons and icon buttons.
 //!
-//! The first group (orbit ... realm) are Sky Map Loader's; move/rotate/scale,
-//! the chevrons, the filled folder and the kid glyph are Sky Kid Studio's
-//! viewport and dock glyphs, scaled to the rect instead of fixed pixels.
+//! Icons are drawn on a 16-unit grid in a small path language, so they share one stroke weight
+//! and stay crisp at any scale:
+//!
+//! * `M x y`, `L x y`, `H x`, `V y`, `Z`: as in SVG, absolute.
+//! * `C x1 y1 x2 y2 x y`: cubic curve. `O cx cy r`: circle. `R x y w h r`: rounded rectangle.
+//! * `A cx cy r a0 a1`: arc, degrees, clockwise from the right.
+//! * `f` before a shape fills it instead of stroking it.
 
-use egui::{Color32, Pos2, Rect, Stroke, Vec2};
+use super::theme::palette;
+use egui::{Color32, CornerRadius, Pos2, Rect, Shape, Stroke, StrokeKind, Vec2, pos2, vec2};
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
-pub enum Icon {
-    Orbit,
-    Fly,
-    Select,
-    Eye,
-    EyeClosed,
-    Focus,
-    Camera,
-    Trash,
-    Folder,
-    Bookmark,
-    Realm,
-    Move,
-    Rotate,
-    Scale,
-    ChevronLeft,
-    ChevronRight,
-    ChevronUp,
-    ChevronDown,
-    FolderFilled,
-    Kid,
-    Plus,
-    Close,
-    Search,
-    Settings,
-    Play,
-    Stop,
-    Sun,
-    Undo,
-    Redo,
-    Lock,
-    Unlock,
-}
+macro_rules! icons {
+    ($($name:ident = $path:literal),* $(,)?) => {
+        #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+        pub enum Icon { $($name),* }
 
-impl Icon {
-    pub const ALL: [Icon; 31] = [
-        Icon::Orbit,
-        Icon::Fly,
-        Icon::Select,
-        Icon::Eye,
-        Icon::EyeClosed,
-        Icon::Focus,
-        Icon::Camera,
-        Icon::Trash,
-        Icon::Folder,
-        Icon::Bookmark,
-        Icon::Realm,
-        Icon::Move,
-        Icon::Rotate,
-        Icon::Scale,
-        Icon::ChevronLeft,
-        Icon::ChevronRight,
-        Icon::ChevronUp,
-        Icon::ChevronDown,
-        Icon::FolderFilled,
-        Icon::Kid,
-        Icon::Plus,
-        Icon::Close,
-        Icon::Search,
-        Icon::Settings,
-        Icon::Play,
-        Icon::Stop,
-        Icon::Sun,
-        Icon::Undo,
-        Icon::Redo,
-        Icon::Lock,
-        Icon::Unlock,
-    ];
-}
+        impl Icon {
+            pub const ALL: &'static [Icon] = &[$(Icon::$name),*];
 
-/// Paints `icon` centred in `rect` (about 72% of its smaller side).
-pub fn paint_icon(painter: &egui::Painter, rect: Rect, icon: Icon, color: Color32) {
-    let center = rect.center();
-    let size = rect.width().min(rect.height()) * 0.72;
-    let stroke = Stroke::new(1.4, color);
-    let fill = color;
-
-    match icon {
-        Icon::Orbit => {
-            // Draw orbit ring and center core
-            let r = size * 0.44;
-            painter.circle_stroke(center, r, stroke);
-            painter.circle_filled(center, r * 0.32, fill);
-            let p1 = center + Vec2::new(r * 0.8, -r * 0.5);
-            let p2 = center + Vec2::new(-r * 0.8, r * 0.5);
-            painter.line_segment([p1, p2], Stroke::new(1.0, color.gamma_multiply(0.6)));
-        }
-        Icon::Fly => {
-            // Sleek paper airplane / glider silhouette
-            let tip = center + Vec2::new(0.0, -size * 0.5);
-            let left = center + Vec2::new(-size * 0.45, size * 0.45);
-            let right = center + Vec2::new(size * 0.45, size * 0.45);
-            let notch = center + Vec2::new(0.0, size * 0.2);
-            painter.line_segment([tip, left], stroke);
-            painter.line_segment([left, notch], stroke);
-            painter.line_segment([notch, right], stroke);
-            painter.line_segment([right, tip], stroke);
-            painter.line_segment([tip, notch], Stroke::new(1.0, color));
-        }
-        Icon::Select => {
-            // Pointer arrow
-            let tip = center + Vec2::new(-size * 0.35, -size * 0.45);
-            let b1 = center + Vec2::new(-size * 0.35, size * 0.4);
-            let b2 = center + Vec2::new(-size * 0.05, size * 0.15);
-            let b3 = center + Vec2::new(size * 0.25, size * 0.45);
-            let b4 = center + Vec2::new(size * 0.4, size * 0.3);
-            let b5 = center + Vec2::new(size * 0.1, 0.0);
-            let b6 = center + Vec2::new(size * 0.45, -size * 0.05);
-            painter.line_segment([tip, b1], stroke);
-            painter.line_segment([b1, b2], stroke);
-            painter.line_segment([b2, b3], stroke);
-            painter.line_segment([b3, b4], stroke);
-            painter.line_segment([b4, b5], stroke);
-            painter.line_segment([b5, b6], stroke);
-            painter.line_segment([b6, tip], stroke);
-        }
-        Icon::Eye => {
-            // Stylized eye with pupil
-            let hw = size * 0.48;
-            let hh = size * 0.28;
-            let left = center - Vec2::new(hw, 0.0);
-            let right = center + Vec2::new(hw, 0.0);
-            let top = center - Vec2::new(0.0, hh);
-            let bottom = center + Vec2::new(0.0, hh);
-            painter.line_segment([left, top], stroke);
-            painter.line_segment([top, right], stroke);
-            painter.line_segment([right, bottom], stroke);
-            painter.line_segment([bottom, left], stroke);
-            painter.circle_filled(center, hh * 0.55, fill);
-        }
-        Icon::EyeClosed => {
-            let hw = size * 0.48;
-            let hh = size * 0.28;
-            let left = center - Vec2::new(hw, 0.0);
-            let right = center + Vec2::new(hw, 0.0);
-            let top = center - Vec2::new(0.0, hh);
-            let bottom = center + Vec2::new(0.0, hh);
-            let dim_stroke = Stroke::new(1.0, color.gamma_multiply(0.45));
-            painter.line_segment([left, top], dim_stroke);
-            painter.line_segment([top, right], dim_stroke);
-            painter.line_segment([right, bottom], dim_stroke);
-            painter.line_segment([bottom, left], dim_stroke);
-            // Slash line
-            painter.line_segment(
-                [center - Vec2::new(hw, hh), center + Vec2::new(hw, hh)],
-                Stroke::new(1.5, color),
-            );
-        }
-        Icon::Focus => {
-            // Target reticle
-            let r = size * 0.44;
-            painter.circle_stroke(center, r, stroke);
-            painter.circle_filled(center, r * 0.22, fill);
-            let d = r * 1.35;
-            painter.line_segment([center - Vec2::new(d, 0.0), center - Vec2::new(r * 0.6, 0.0)], stroke);
-            painter.line_segment([center + Vec2::new(r * 0.6, 0.0), center + Vec2::new(d, 0.0)], stroke);
-            painter.line_segment([center - Vec2::new(0.0, d), center - Vec2::new(0.0, r * 0.6)], stroke);
-            painter.line_segment([center + Vec2::new(0.0, r * 0.6), center + Vec2::new(0.0, d)], stroke);
-        }
-        Icon::Camera => {
-            let w = size * 0.48;
-            let h = size * 0.34;
-            let body = Rect::from_center_size(center + Vec2::new(0.0, size * 0.08), Vec2::new(w * 2.0, h * 2.0));
-            painter.rect_stroke(body, 2.0, stroke, egui::StrokeKind::Inside);
-            // Lens circle
-            painter.circle_stroke(body.center(), h * 0.58, stroke);
-            // Shutter top bump
-            let top_bump = Rect::from_min_size(body.min + Vec2::new(w * 0.35, -h * 0.35), Vec2::new(w * 0.6, h * 0.35));
-            painter.rect_filled(top_bump, 1.0, fill);
-        }
-        Icon::Trash => {
-            let w = size * 0.34;
-            let h = size * 0.42;
-            let body = Rect::from_center_size(center + Vec2::new(0.0, size * 0.08), Vec2::new(w * 2.0, h * 2.0));
-            painter.rect_stroke(body, 2.0, stroke, egui::StrokeKind::Inside);
-            let lid_y = body.min.y - 2.0;
-            painter.line_segment([Pos2::new(body.min.x - 3.0, lid_y), Pos2::new(body.max.x + 3.0, lid_y)], stroke);
-            painter.line_segment([Pos2::new(center.x - 3.0, body.min.y + 4.0), Pos2::new(center.x - 3.0, body.max.y - 4.0)], stroke);
-            painter.line_segment([Pos2::new(center.x + 3.0, body.min.y + 4.0), Pos2::new(center.x + 3.0, body.max.y - 4.0)], stroke);
-        }
-        Icon::Folder => {
-            let w = size * 0.46;
-            let h = size * 0.32;
-            let r = Rect::from_center_size(center + Vec2::new(0.0, size * 0.08), Vec2::new(w * 2.0, h * 2.0));
-            painter.rect_stroke(r, 2.0, stroke, egui::StrokeKind::Inside);
-            let tab = Rect::from_min_size(r.min - Vec2::new(0.0, 4.0), Vec2::new(w * 0.85, 4.0));
-            painter.rect_filled(tab, 1.0, fill);
-        }
-        Icon::Bookmark => {
-            let w = size * 0.35;
-            let h = size * 0.5;
-            let top = center.y - h;
-            let bot = center.y + h;
-            let p1 = Pos2::new(center.x - w, top);
-            let p2 = Pos2::new(center.x + w, top);
-            let p3 = Pos2::new(center.x + w, bot);
-            let p4 = Pos2::new(center.x, bot - size * 0.25);
-            let p5 = Pos2::new(center.x - w, bot);
-            painter.line_segment([p1, p2], stroke);
-            painter.line_segment([p2, p3], stroke);
-            painter.line_segment([p3, p4], stroke);
-            painter.line_segment([p4, p5], stroke);
-            painter.line_segment([p5, p1], stroke);
-        }
-        Icon::Realm => {
-            // Planet / compass circle
-            let r = size * 0.44;
-            painter.circle_stroke(center, r, stroke);
-            painter.line_segment([center - Vec2::new(r, 0.0), center + Vec2::new(r, 0.0)], stroke);
-            painter.line_segment([center - Vec2::new(0.0, r), center + Vec2::new(0.0, r)], stroke);
-        }
-        Icon::Move => {
-            let arm = size * 0.5;
-            let head = size * 0.2;
-            painter.line_segment([center - Vec2::new(arm, 0.0), center + Vec2::new(arm, 0.0)], stroke);
-            painter.line_segment([center - Vec2::new(0.0, arm), center + Vec2::new(0.0, arm)], stroke);
-            for dir in [Vec2::X, -Vec2::X, Vec2::Y, -Vec2::Y] {
-                let tip = center + dir * arm;
-                let side = Vec2::new(-dir.y, dir.x);
-                painter.line_segment([tip, tip - dir * head + side * head * 0.7], stroke);
-                painter.line_segment([tip, tip - dir * head - side * head * 0.7], stroke);
+            fn path(self) -> &'static str {
+                match self { $(Icon::$name => $path),* }
             }
         }
-        Icon::Rotate => {
-            let radius = size * 0.42;
-            let pts: Vec<Pos2> = (0..=16)
-                .map(|i| {
-                    let t = -0.6 + (i as f32 / 16.0) * 4.8;
-                    center + Vec2::new(t.cos(), t.sin()) * radius
-                })
-                .collect();
-            let end = *pts.last().unwrap_or(&center);
-            painter.add(egui::Shape::line(pts, stroke));
-            let tangent = Vec2::new(4.2_f32.cos(), 4.2_f32.sin());
-            let normal = Vec2::new(-tangent.y, tangent.x);
-            let head = size * 0.22;
-            painter.line_segment([end, end - tangent * head + normal * head * 0.65], stroke);
-            painter.line_segment([end, end - tangent * head - normal * head * 0.65], stroke);
-        }
-        Icon::Scale => {
-            let b = size * 0.42;
-            let a = size * 0.22;
-            for (sx, sy) in [(-1.0, -1.0), (1.0, -1.0), (1.0, 1.0), (-1.0, 1.0)] {
-                let corner = center + Vec2::new(sx * b, sy * b);
-                painter.line_segment([corner, corner + Vec2::new(-sx * a, 0.0)], stroke);
-                painter.line_segment([corner, corner + Vec2::new(0.0, -sy * a)], stroke);
-            }
-            painter.rect_stroke(Rect::from_center_size(center, Vec2::splat(b * 0.8)), 1.0, Stroke::new(1.0, color.gamma_multiply(0.6)), egui::StrokeKind::Inside);
-        }
-        Icon::ChevronLeft => paint_chevron(painter, rect, -Vec2::X, color),
-        Icon::ChevronRight => paint_chevron(painter, rect, Vec2::X, color),
-        Icon::ChevronUp => paint_chevron(painter, rect, -Vec2::Y, color),
-        Icon::ChevronDown => paint_chevron(painter, rect, Vec2::Y, color),
-        Icon::FolderFilled => paint_folder_filled(painter, Rect::from_center_size(center, Vec2::splat(size * 1.1)), color),
-        Icon::Kid => paint_kid_glyph(painter, Rect::from_center_size(center, Vec2::splat(size * 1.2)), 0.95, color),
-        Icon::Plus => {
-            let r = size * 0.42;
-            painter.line_segment([center - Vec2::new(r, 0.0), center + Vec2::new(r, 0.0)], stroke);
-            painter.line_segment([center - Vec2::new(0.0, r), center + Vec2::new(0.0, r)], stroke);
-        }
-        Icon::Close => {
-            let r = size * 0.34;
-            painter.line_segment([center - Vec2::splat(r), center + Vec2::splat(r)], stroke);
-            painter.line_segment([center + Vec2::new(-r, r), center + Vec2::new(r, -r)], stroke);
-        }
-        Icon::Search => {
-            let r = size * 0.28;
-            let c = center - Vec2::splat(size * 0.1);
-            painter.circle_stroke(c, r, stroke);
-            let d = Vec2::splat(std::f32::consts::FRAC_1_SQRT_2);
-            painter.line_segment([c + d * r, center + Vec2::splat(size * 0.42)], Stroke::new(1.8, color));
-        }
-        Icon::Settings => {
-            let r = size * 0.3;
-            painter.circle_stroke(center, r, stroke);
-            painter.circle_filled(center, r * 0.35, fill);
-            for i in 0..8 {
-                let a = i as f32 * std::f32::consts::FRAC_PI_4;
-                let d = Vec2::new(a.cos(), a.sin());
-                painter.line_segment([center + d * r, center + d * size * 0.48], Stroke::new(2.0, color));
-            }
-        }
-        Icon::Play => {
-            let h = size * 0.42;
-            painter.add(egui::Shape::convex_polygon(
-                vec![
-                    center + Vec2::new(-h * 0.7, -h),
-                    center + Vec2::new(h, 0.0),
-                    center + Vec2::new(-h * 0.7, h),
-                ],
-                fill,
-                Stroke::NONE,
-            ));
-        }
-        Icon::Stop => {
-            painter.rect_filled(Rect::from_center_size(center, Vec2::splat(size * 0.68)), 1.5, fill);
-        }
-        Icon::Sun => {
-            let r = size * 0.22;
-            painter.circle_filled(center, r, fill);
-            for i in 0..8 {
-                let a = i as f32 * std::f32::consts::FRAC_PI_4;
-                let d = Vec2::new(a.cos(), a.sin());
-                painter.line_segment([center + d * r * 1.6, center + d * size * 0.48], stroke);
-            }
-        }
-        Icon::Undo | Icon::Redo => {
-            let flip = if icon == Icon::Redo { -1.0 } else { 1.0 };
-            let r = size * 0.32;
-            let c = center + Vec2::new(0.0, size * 0.08);
-            let pts: Vec<Pos2> = (0..=12)
-                .map(|i| {
-                    let t = std::f32::consts::PI * (1.0 + i as f32 / 12.0);
-                    c + Vec2::new(-t.cos() * flip, t.sin()) * r
-                })
-                .collect();
-            let start = pts[0];
-            painter.add(egui::Shape::line(pts, stroke));
-            let head = size * 0.18;
-            painter.line_segment([start, start + Vec2::new(head * flip, -head * 0.2)], stroke);
-            painter.line_segment([start, start + Vec2::new(head * 0.2 * flip, head)], stroke);
-        }
-        Icon::Lock | Icon::Unlock => {
-            let body = Rect::from_center_size(center + Vec2::new(0.0, size * 0.14), Vec2::new(size * 0.7, size * 0.5));
-            painter.rect_filled(body, 2.0, fill);
-            let r = size * 0.22;
-            let shackle_c = Pos2::new(center.x, body.top());
-            let lift = if icon == Icon::Unlock { size * 0.14 } else { 0.0 };
-            let pts: Vec<Pos2> = (0..=12)
-                .map(|i| {
-                    let t = std::f32::consts::PI * (i as f32 / 12.0);
-                    shackle_c + Vec2::new(t.cos() * r, -t.sin() * r - lift)
-                })
-                .collect();
-            painter.add(egui::Shape::line(pts, stroke));
-            if icon == Icon::Unlock {
-                painter.line_segment([shackle_c + Vec2::new(-r, -lift), shackle_c + Vec2::new(-r, 0.0)], stroke);
-            }
-        }
-    }
-}
-
-/// A two-stroke chevron pointing along `dir` (a unit vector), centred in `rect`.
-pub fn paint_chevron(painter: &egui::Painter, rect: Rect, dir: Vec2, color: Color32) {
-    let center = rect.center();
-    let s = rect.width().min(rect.height()) / 16.0;
-    let side = Vec2::new(-dir.y, dir.x);
-    let tip = center + dir * 2.5 * s;
-    let stroke = Stroke::new(1.5, color);
-    painter.line_segment([center - dir * 2.5 * s + side * 4.5 * s, tip], stroke);
-    painter.line_segment([center - dir * 2.5 * s - side * 4.5 * s, tip], stroke);
-}
-
-/// A solid folder filling `rect` (outliner groups).
-pub fn paint_folder_filled(painter: &egui::Painter, rect: Rect, color: Color32) {
-    let r = rect.shrink2(Vec2::new(1.0, 1.5));
-    let tab = Rect::from_min_size(r.left_top(), Vec2::new(r.width() * 0.42, r.height() * 0.28));
-    let body = Rect::from_min_max(Pos2::new(r.left(), r.top() + r.height() * 0.22), r.right_bottom());
-    painter.rect_filled(tab, 1.5, color.gamma_multiply(0.85));
-    painter.rect_filled(body, 2.0, color);
-}
-
-/// A caped kid standing on the bottom edge of `rect`, `scale` of its height tall.
-pub fn paint_kid_glyph(painter: &egui::Painter, rect: Rect, scale: f32, color: Color32) {
-    let height = rect.height() * scale;
-    let base = rect.bottom() - 1.0;
-    let cx = rect.center().x;
-    let head = height * 0.19;
-    painter.circle_filled(Pos2::new(cx, base - height + head), head, color);
-    painter.add(egui::Shape::convex_polygon(
-        vec![
-            Pos2::new(cx, base - height + head * 1.7),
-            Pos2::new(cx + height * 0.32, base),
-            Pos2::new(cx - height * 0.32, base),
-        ],
-        color,
-        Stroke::NONE,
-    ));
-}
-
-fn widget_colors(ui: &egui::Ui, resp: &egui::Response) -> (Color32, Color32, Color32) {
-    let w = &ui.visuals().widgets;
-    let v = if resp.is_pointer_button_down_on() {
-        &w.active
-    } else if resp.hovered() {
-        &w.hovered
-    } else {
-        &w.inactive
     };
-    (v.bg_fill, v.bg_stroke.color, v.fg_stroke.color)
 }
 
-/// A bare 22 px icon that lights up on hover.
+icons! {
+    // Sections.
+    Home = "M2 7.5 L8 2.5 L14 7.5 M3.5 6.5 V13.5 H12.5 V6.5 M6.5 13.5 V9.5 H9.5 V13.5",
+    Kid = "O 8 4.2 2.2 M8 6.4 L3.6 12.2 C5 12.9 11 12.9 12.4 12.2 Z M6.6 12.7 V14.6 M9.4 12.7 V14.6",
+    World = "M1.5 13 L6 5.5 L8.6 9.8 L10.4 7.2 L14.5 13 Z O 11.6 3.8 1.4",
+    Film = "R 1.8 3 12.4 10 1.4 M5 3 V13 M11 3 V13 M1.8 6.3 H5 M1.8 9.7 H5 M11 6.3 H14.2 M11 9.7 H14.2",
+    Image = "R 2 2.5 12 11 1.4 O 5.6 6 1.2 M2.4 12 L6.6 8.6 L9 10.6 L11.2 8.4 L13.8 10.8",
+    Sound = "M2 6.6 V9.4 M4.4 4.6 V11.4 M6.8 2.6 V13.4 M9.2 5.2 V10.8 M11.6 3.8 V12.2 M14 6.8 V9.2",
+    Print = "M8 1.8 L13 4.4 V9 L8 11.6 L3 9 V4.4 Z M3 4.4 L8 7 L13 4.4 M8 7 V11.6 M2 14.2 H14",
+    // Navigation and tools.
+    Select = "M3.6 2.4 L12.6 8 L8.6 9 L6.6 12.8 Z",
+    Move = "M8 1.8 V14.2 M1.8 8 H14.2 M6.4 3.4 L8 1.8 L9.6 3.4 M6.4 12.6 L8 14.2 L9.6 12.6 M3.4 6.4 L1.8 8 L3.4 9.6 M12.6 6.4 L14.2 8 L12.6 9.6",
+    Rotate = "A 8 8.4 5.2 -50 220 M11.4 1.8 L11.4 4.5 L8.6 4.5",
+    Scale = "M9 7 L13.6 2.4 M10.2 2.4 H13.6 V5.8 M7 9 L2.4 13.6 M2.4 10.2 V13.6 H5.8",
+    Orbit = "O 8 8 2 M2.2 8 C2.2 5.6 13.8 5.6 13.8 8 C13.8 10.4 2.2 10.4 2.2 8 Z",
+    Fly = "M1.8 8.2 L14.2 2.6 L9.6 13.6 L7.4 9.4 Z M7.4 9.4 L14.2 2.6",
+    Walk = "O 8.8 2.8 1.4 M8.4 5.4 L7.6 9.2 L10 11 L10.6 14.2 M7.6 9.2 L6.2 11.6 L4 13.8 M8.4 5.4 L5.4 6.8 L4.8 9 M8.4 5.4 L10.4 7.6 L12.4 7.8",
+    Focus = "M2.4 5.4 V2.4 H5.4 M10.6 2.4 H13.6 V5.4 M13.6 10.6 V13.6 H10.6 M5.4 13.6 H2.4 V10.6 O 8 8 2",
+    Camera = "M1.8 4.8 H4.8 L6 3 H10 L11.2 4.8 H14.2 V12.8 H1.8 Z O 8 8.6 2.4",
+    Video = "R 1.6 4 8.8 8 1.2 M10.4 7 L14.4 4.6 V11.4 L10.4 9 Z",
+    Search = "O 7 7 4.4 M10.3 10.3 L14 14",
+    Settings = "O 8 8 2.2 M8 1.6 V3.6 M8 12.4 V14.4 M1.6 8 H3.6 M12.4 8 H14.4 M3.5 3.5 L4.9 4.9 M11.1 11.1 L12.5 12.5 M12.5 3.5 L11.1 4.9 M4.9 11.1 L3.5 12.5",
+    ChevronLeft = "M9.8 4 L5.8 8 L9.8 12",
+    ChevronRight = "M6.2 4 L10.2 8 L6.2 12",
+    ChevronUp = "M4 9.8 L8 5.8 L12 9.8",
+    ChevronDown = "M4 6.2 L8 10.2 L12 6.2",
+    Plus = "M8 3 V13 M3 8 H13",
+    Minus = "M3 8 H13",
+    Close = "M4 4 L12 12 M12 4 L4 12",
+    Check = "M3 8.4 L6.6 12 L13 4.6",
+    More = "f O 3.6 8 1.1 f O 8 8 1.1 f O 12.4 8 1.1",
+    Menu = "M2.4 4.4 H13.6 M2.4 8 H13.6 M2.4 11.6 H13.6",
+    Grid = "R 2.4 2.4 4.6 4.6 0.8 R 9 2.4 4.6 4.6 0.8 R 2.4 9 4.6 4.6 0.8 R 9 9 4.6 4.6 0.8",
+    List = "M6 4 H13.6 M6 8 H13.6 M6 12 H13.6 f O 3 4 0.9 f O 3 8 0.9 f O 3 12 0.9",
+    Filter = "M2 3.4 H14 L9.6 8.6 V12.6 L6.4 13.8 V8.6 Z",
+    Sort = "M4.6 2.8 V13.2 M2.2 10.8 L4.6 13.2 L7 10.8 M9 4 H14 M9 8 H12.6 M9 12 H11.2",
+    // Files and editing.
+    New = "M3.4 1.8 H9.6 L12.6 4.8 V14.2 H3.4 Z M9.6 1.8 V4.8 H12.6",
+    Open = "M1.8 12.8 V3.4 H6 L7.4 5 H13 V7 M1.8 12.8 L4 7 H14.8 L12.8 12.8 Z",
+    Folder = "M1.8 12.8 V3.4 H6 L7.4 5 H14.2 V12.8 Z",
+    FolderFilled = "f M1.8 12.8 V3.4 H6 L7.4 5 H14.2 V12.8 Z",
+    Save = "M2.4 2.4 H11 L13.6 5 V13.6 H2.4 Z M5 2.4 V6 H10.4 V2.4 M4.8 13.6 V9 H11.2 V13.6",
+    Export = "M8 10 V2 M4.8 5 L8 1.8 L11.2 5 M2.6 9 V13.8 H13.4 V9",
+    Import = "M8 2 V10 M4.8 7 L8 10.2 L11.2 7 M2.6 9 V13.8 H13.4 V9",
+    Copy = "R 5.4 5.4 8.4 8.4 1.2 M3.4 10.6 H2.2 V2.2 H10.6 V3.4",
+    Trash = "M2.6 4.2 H13.4 M6 4.2 V2.4 H10 V4.2 M4 4.2 L4.6 13.8 H11.4 L12 4.2 M6.6 6.8 V11.2 M9.4 6.8 V11.2",
+    Undo = "M5.6 2.8 L2.4 6 L5.6 9.2 M2.6 6 H9.6 C12 6 13.4 7.6 13.4 9.6 C13.4 11.8 12 13.2 9.6 13.2 H6",
+    Redo = "M10.4 2.8 L13.6 6 L10.4 9.2 M13.4 6 H6.4 C4 6 2.6 7.6 2.6 9.6 C2.6 11.8 4 13.2 6.4 13.2 H10",
+    Pencil = "M3 13 L3.6 10.2 L11 2.8 L13.2 5 L5.8 12.4 Z M9.4 4.4 L11.6 6.6",
+    Crop = "M4.4 1.6 V11.6 H14.4 M1.6 4.4 H11.6 V14.4",
+    Pipette = "M2.6 13.4 L3.2 11 L8.4 5.8 L10.2 7.6 L5 12.8 Z M7.6 5 L11 8.4 M9.6 5.6 L11.8 3.4 C13 2.2 14.2 3.6 12.8 4.6 L10.4 6.6",
+    Eye = "M1.4 8 C3.6 3.8 12.4 3.8 14.6 8 C12.4 12.2 3.6 12.2 1.4 8 Z O 8 8 2",
+    EyeClosed = "M1.8 6.4 C4 10.6 12 10.6 14.2 6.4 M4 9 L2.8 10.8 M8 9.8 V12 M12 9 L13.2 10.8",
+    Lock = "R 3.2 7 9.6 6.8 1.2 M5.2 7 V4.8 C5.2 1.6 10.8 1.6 10.8 4.8 V7",
+    Unlock = "R 3.2 7 9.6 6.8 1.2 M5.2 7 V4.8 C5.2 1.6 10.8 1.6 10.8 4.2",
+    Link = "M6.6 9.4 L9.4 6.6 M7.4 4.6 L9 3 C11.2 1 15 4.8 13 7 L11.4 8.6 M8.6 11.4 L7 13 C4.8 15 1 11.2 3 9 L4.6 7.4",
+    Dock = "R 1.8 2.6 12.4 10.8 1.2 M6 2.6 V13.4",
+    // Marks.
+    Star = "M8 1.9 L9.8 5.8 L14.1 6.3 L10.9 9.2 L11.8 13.5 L8 11.3 L4.2 13.5 L5.1 9.2 L1.9 6.3 L6.2 5.8 Z",
+    StarFilled = "f O 8 8 3.2 f M8 1.9 L9.8 5.8 L6.2 5.8 Z f M14.1 6.3 L10.9 9.2 L9.8 5.8 Z f M11.8 13.5 L8 11.3 L10.9 9.2 Z f M4.2 13.5 L5.1 9.2 L8 11.3 Z f M1.9 6.3 L6.2 5.8 L5.1 9.2 Z",
+    Bookmark = "M4 2.2 H12 V13.8 L8 10.8 L4 13.8 Z",
+    Realm = "O 8 8 6 M2 8 H14 M8 2 C4.6 5 4.6 11 8 14 M8 2 C11.4 5 11.4 11 8 14",
+    Info = "O 8 8 6 M8 7.4 V11.2 f O 8 5 0.9",
+    Warning = "M8 2.2 L14.4 13.4 H1.6 Z M8 6.4 V9.8 f O 8 11.6 0.8",
+    Clock = "O 8 8 6 M8 4.4 V8 L10.6 9.6",
+    // Playback.
+    Play = "f M4.6 2.8 L13 8 L4.6 13.2 Z",
+    Pause = "f R 4 3 2.8 10 0.6 f R 9.2 3 2.8 10 0.6",
+    Stop = "f R 3.6 3.6 8.8 8.8 1",
+    ToStart = "M3.4 3 V13 f M12.6 3 L5.2 8 L12.6 13 Z",
+    ToEnd = "M12.6 3 V13 f M3.4 3 L10.8 8 L3.4 13 Z",
+    StepBack = "M10.6 3.4 L5.4 8 L10.6 12.6",
+    StepForward = "M5.4 3.4 L10.6 8 L5.4 12.6",
+    Loop = "M3 9.4 C2.2 5.6 5 4 8 4 H12.8 M10.8 1.8 L13 4 L10.8 6.2 M13 6.6 C13.8 10.4 11 12 8 12 H3.2 M5.2 9.8 L3 12 L5.2 14.2",
+    Speaker = "M2 6 H4.6 L8 3 V13 L4.6 10 H2 Z M10.4 5.8 C11.6 7 11.6 9 10.4 10.2 M12.2 4 C14.4 6.2 14.4 9.8 12.2 12",
+    Mute = "M2 6 H4.6 L8 3 V13 L4.6 10 H2 Z M10.6 6 L14.4 10 M14.4 6 L10.6 10",
+    // Film.
+    Cut = "O 4 11.8 1.8 O 12 11.8 1.8 M5.2 10.4 L11.4 2.4 M10.8 10.4 L4.6 2.4",
+    Key = "M8 3.2 L12.8 8 L8 12.8 L3.2 8 Z",
+    KeyFilled = "f M8 3.2 L12.8 8 L8 12.8 L3.2 8 Z",
+    Text = "M3 4.6 V2.8 H13 V4.6 M8 2.8 V13.2 M6 13.2 H10",
+    Magnet = "M3 2.6 H6 V8 C6 10.8 10 10.8 10 8 V2.6 H13 V8.2 C13 15.2 3 15.2 3 8.2 Z M3 5.2 H6 M10 5.2 H13",
+    Marker = "M4 2.4 H12 V9.4 L8 13.6 L4 9.4 Z",
+    Aperture = "O 8 8 6 M8 2 L10.8 8.2 M13.6 6 L8.4 10.4 M12.4 12 L5.8 9.6 M5 13.2 L5.4 6.4 M2 8.6 L7.4 4.8",
+    Transition = "M2 3 V13 L8 8 Z M14 3 V13 L8 8 Z",
+    // World and light.
+    Sun = "O 8 8 2.8 M8 1.6 V3.2 M8 12.8 V14.4 M1.6 8 H3.2 M12.8 8 H14.4 M3.4 3.4 L4.6 4.6 M11.4 11.4 L12.6 12.6 M12.6 3.4 L11.4 4.6 M4.6 11.4 L3.4 12.6",
+    Moon = "M12.8 10 C9 11.6 4.8 8.2 6.6 3 C1.4 4.6 1.8 12.4 7 13.4 C9.6 13.8 11.8 12.4 12.8 10 Z",
+    Wind = "M1.8 6 H9 C11.4 6 11.4 2.6 9.2 2.6 C8 2.6 7.6 3.4 7.6 4 M1.8 8.6 H12 C14.8 8.6 14.8 12.2 12.4 12.2 C11.2 12.2 10.8 11.4 10.8 10.8 M1.8 11.2 H7.4",
+    Cloud = "M4.4 12.4 C1 12.4 1 8 4 7.8 C4 3.8 9.8 3.2 10.6 6.8 C14.6 6.4 15 12.4 11.4 12.4 Z",
+    Water = "M1.6 6 C3.4 4.4 4.8 4.4 6.4 6 C8 7.6 9.6 7.6 11.2 6 C12.4 4.8 13.4 4.6 14.4 5.2 M1.6 10.4 C3.4 8.8 4.8 8.8 6.4 10.4 C8 12 9.6 12 11.2 10.4 C12.4 9.2 13.4 9 14.4 9.6",
+    Droplet = "M8 1.8 C5 5.8 3.6 7.8 3.6 9.8 C3.6 15.2 12.4 15.2 12.4 9.8 C12.4 7.8 11 5.8 8 1.8 Z",
+    Dice = "R 2.4 2.4 11.2 11.2 2 f O 5.4 5.4 1 f O 10.6 5.4 1 f O 8 8 1 f O 5.4 10.6 1 f O 10.6 10.6 1",
+    Layers = "M8 2 L14 5.4 L8 8.8 L2 5.4 Z M2 8.4 L8 11.8 L14 8.4 M2 11 L8 14.4 L14 11",
+    Brush = "M13.6 2.2 L7.4 8.4 L8.8 9.8 L13.8 3.4 Z M7 9 C4.8 8.6 4.2 10.4 4 11.6 C3.8 12.6 3 13 2.2 13.2 C4.8 14.6 8.6 13.8 8.2 10.4",
+    Ruler = "M1.8 10.8 L10.8 1.8 L14.2 5.2 L5.2 14.2 Z M4.6 8 L6 9.4 M6.8 5.8 L8.8 7.8 M9 3.6 L10.4 5",
+    Cube = "M8 1.8 L13.6 5 V11 L8 14.2 L2.4 11 V5 Z M2.4 5 L8 8.2 L13.6 5 M8 8.2 V14.2",
+    Sparkle = "M8 2 C8.4 6 10 7.6 14 8 C10 8.4 8.4 10 8 14 C7.6 10 6 8.4 2 8 C6 7.6 7.6 6 8 2 Z",
+}
+
+struct Tokens<'a>(std::iter::Peekable<std::str::SplitAsciiWhitespace<'a>>);
+
+impl Tokens<'_> {
+    fn num(&mut self) -> f32 {
+        self.0.next().and_then(|t| t.parse().ok()).unwrap_or(0.0)
+    }
+    fn point(&mut self) -> Pos2 {
+        let x = self.num();
+        pos2(x, self.num())
+    }
+}
+
+/// Splits `M3.4` style tokens so commands stand alone.
+fn spaced(path: &str) -> String {
+    let mut out = String::with_capacity(path.len() * 2);
+    for c in path.chars() {
+        if c.is_ascii_alphabetic() {
+            out.push(' ');
+            out.push(c);
+            out.push(' ');
+        } else {
+            out.push(c);
+        }
+    }
+    out
+}
+
+fn cubic(from: Pos2, a: Pos2, b: Pos2, to: Pos2, out: &mut Vec<Pos2>) {
+    const STEPS: usize = 12;
+    for i in 1..=STEPS {
+        let t = i as f32 / STEPS as f32;
+        let u = 1.0 - t;
+        out.push(pos2(
+            u * u * u * from.x + 3.0 * u * u * t * a.x + 3.0 * u * t * t * b.x + t * t * t * to.x,
+            u * u * u * from.y + 3.0 * u * u * t * a.y + 3.0 * u * t * t * b.y + t * t * t * to.y,
+        ));
+    }
+}
+
+/// Paints `icon` in the middle of `rect`, as large as fits.
+pub fn paint_icon(painter: &egui::Painter, rect: Rect, icon: Icon, color: Color32) {
+    let side = rect.width().min(rect.height());
+    let origin = rect.center() - Vec2::splat(side * 0.5);
+    let scale = side / 16.0;
+    let map = |p: Pos2| origin + p.to_vec2() * scale;
+    // 1.3 units on the 16 grid, never thinner than a crisp 1.1 points.
+    let stroke = Stroke::new((1.3 * scale).max(1.1), color);
+
+    let path = spaced(icon.path());
+    let mut t = Tokens(path.split_ascii_whitespace().peekable());
+    let mut points: Vec<Pos2> = Vec::new();
+    let mut fill = false;
+    let flush = |points: &mut Vec<Pos2>, closed: bool, fill: bool| {
+        if points.len() > 1 {
+            let mapped: Vec<Pos2> = points.iter().map(|p| map(*p)).collect();
+            painter.add(match (fill, closed) {
+                (true, _) => Shape::convex_polygon(mapped, color, Stroke::NONE),
+                (false, true) => Shape::closed_line(mapped, stroke),
+                (false, false) => Shape::line(mapped, stroke),
+            });
+        }
+        points.clear();
+    };
+    let mut filled_path = false;
+    while let Some(cmd) = t.0.next() {
+        match cmd {
+            "f" => fill = true,
+            "M" => {
+                flush(&mut points, false, filled_path);
+                filled_path = std::mem::take(&mut fill);
+                points.push(t.point());
+            }
+            "L" => points.push(t.point()),
+            "H" => {
+                let y = points.last().map_or(0.0, |p| p.y);
+                points.push(pos2(t.num(), y));
+            }
+            "V" => {
+                let x = points.last().map_or(0.0, |p| p.x);
+                points.push(pos2(x, t.num()));
+            }
+            "C" => {
+                let (a, b, to) = (t.point(), t.point(), t.point());
+                let from = points.last().copied().unwrap_or(a);
+                cubic(from, a, b, to, &mut points);
+            }
+            "Z" => flush(&mut points, true, filled_path),
+            "O" => {
+                flush(&mut points, false, filled_path);
+                let (c, r) = (map(t.point()), t.num() * scale);
+                if std::mem::take(&mut fill) {
+                    painter.circle_filled(c, r, color);
+                } else {
+                    painter.circle_stroke(c, r, stroke);
+                }
+            }
+            "R" => {
+                flush(&mut points, false, filled_path);
+                let (min, size) = (map(t.point()), t.point().to_vec2() * scale);
+                let r = Rect::from_min_size(min, size);
+                let radius = CornerRadius::same((t.num() * scale).round() as u8);
+                if std::mem::take(&mut fill) {
+                    painter.rect_filled(r, radius, color);
+                } else {
+                    painter.rect_stroke(r, radius, stroke, StrokeKind::Middle);
+                }
+            }
+            "A" => {
+                flush(&mut points, false, filled_path);
+                let (c, r) = (t.point(), t.num());
+                let (a0, a1) = (t.num().to_radians(), t.num().to_radians());
+                for i in 0..=24 {
+                    let a = a0 + (a1 - a0) * i as f32 / 24.0;
+                    points.push(c + vec2(a.cos(), a.sin()) * r);
+                }
+                filled_path = false;
+            }
+            _ => {}
+        }
+    }
+    flush(&mut points, false, filled_path);
+}
+
+/// A chevron pointing along `dir`, scaled with `rect`.
+pub fn paint_chevron(painter: &egui::Painter, rect: Rect, dir: Vec2, color: Color32) {
+    let icon = match (dir.x > 0.0, dir.x < 0.0, dir.y < 0.0) {
+        (true, ..) => Icon::ChevronRight,
+        (_, true, _) => Icon::ChevronLeft,
+        (.., true) => Icon::ChevronUp,
+        _ => Icon::ChevronDown,
+    };
+    let side = rect.width().min(rect.height()).min(16.0);
+    paint_icon(painter, Rect::from_center_size(rect.center(), Vec2::splat(side)), icon, color);
+}
+
+/// How an icon button sits in its surroundings.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Face {
+    /// No fill until hovered (toolbars, list rows).
+    Quiet,
+    /// The normal button fill.
+    Raised,
+}
+
+fn icon_face(ui: &mut egui::Ui, icon: Icon, size: Vec2, selected: bool, face: Face, tip: &str) -> egui::Response {
+    let (rect, r) = ui.allocate_exact_size(size, egui::Sense::click());
+    r.widget_info(|| egui::WidgetInfo::selected(egui::Role::Button, ui.is_enabled(), selected, tip));
+    if ui.is_rect_visible(rect) {
+        let p = palette();
+        let enabled = ui.is_enabled();
+        let fill = if selected {
+            p.select_bg
+        } else if r.is_pointer_button_down_on() {
+            p.widget_active
+        } else if r.hovered() && enabled {
+            p.widget_hover
+        } else if face == Face::Raised {
+            p.widget
+        } else {
+            Color32::TRANSPARENT
+        };
+        ui.painter().rect_filled(rect, 4.0, fill);
+        if r.has_focus() {
+            ui.painter().rect_stroke(rect, 4.0, Stroke::new(1.5, p.focus), StrokeKind::Inside);
+        }
+        let [cr, cg, cb] = if selected { p.chrome_icon_selected_rgb() } else { p.chrome_icon_rgb() };
+        let mut color = Color32::from_rgb(cr, cg, cb);
+        if !enabled {
+            color = color.gamma_multiply(0.35);
+        } else if !selected && !r.hovered() {
+            color = color.gamma_multiply(0.82);
+        }
+        paint_icon(ui.painter(), Rect::from_center_size(rect.center(), Vec2::splat(16.0)), icon, color);
+    }
+    if tip.is_empty() { r } else { r.on_hover_text(tip).on_disabled_hover_text(tip) }
+}
+
+/// A quiet 24-point icon button.
 pub fn icon_button(ui: &mut egui::Ui, icon: Icon, tooltip: &str) -> egui::Response {
-    let (rect, resp) = ui.allocate_exact_size(Vec2::splat(22.0), egui::Sense::click());
-    if ui.is_rect_visible(rect) {
-        let w = &ui.visuals().widgets;
-        let col = if resp.is_pointer_button_down_on() {
-            w.active.fg_stroke.color
-        } else if resp.hovered() {
-            w.hovered.fg_stroke.color
-        } else {
-            w.noninteractive.fg_stroke.color
-        };
-        paint_icon(ui.painter(), rect, icon, col);
-    }
-    if tooltip.is_empty() { resp } else { resp.on_hover_text(tooltip) }
+    icon_face(ui, icon, Vec2::splat(24.0), false, Face::Quiet, tooltip)
 }
 
-/// An icon-only tool button (viewport tools, dock toggles): selected shows the
-/// selection fill, an accent outline and the palette's selected-icon tint.
+/// An icon button with the normal button fill, for icon-only actions beside text buttons.
+pub fn icon_button_raised(ui: &mut egui::Ui, icon: Icon, tooltip: &str) -> egui::Response {
+    icon_face(ui, icon, Vec2::splat(24.0), false, Face::Raised, tooltip)
+}
+
+/// An icon button that stays lit while `selected`.
 pub fn icon_toggle(ui: &mut egui::Ui, selected: bool, icon: Icon, tooltip: &str) -> egui::Response {
-    let (rect, resp) = ui.allocate_exact_size(Vec2::splat(24.0), egui::Sense::click());
+    icon_face(ui, icon, Vec2::splat(24.0), selected, Face::Quiet, tooltip)
+}
+
+/// A text button with an icon in front. `primary` gives it the accent fill; use at most one per
+/// view, for the thing the view is for.
+fn text_face(ui: &mut egui::Ui, icon: Icon, text: &str, selected: bool, primary: bool) -> egui::Response {
+    let p = palette();
+    let font = egui::TextStyle::Button.resolve(ui.style());
+    let galley = ui.painter().layout_no_wrap(text.to_owned(), font, Color32::PLACEHOLDER);
+    let size = vec2(galley.size().x + 8.0 + 16.0 + 6.0 + 10.0, 24.0);
+    let (rect, r) = ui.allocate_exact_size(size, egui::Sense::click());
+    r.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, ui.is_enabled(), text));
     if ui.is_rect_visible(rect) {
-        let p = super::theme::palette();
-        let (bg, stroke, fg) = if selected {
-            let [r, g, b] = p.chrome_icon_selected_rgb();
-            (p.select_bg, p.accent, Color32::from_rgb(r, g, b))
-        } else if resp.hovered() {
-            (p.widget_hover, p.hairline, p.text)
+        let enabled = ui.is_enabled();
+        let hot = r.hovered() && enabled;
+        let (fill, ink) = if primary {
+            (if hot { p.accent_hover() } else { p.accent }, p.on_accent())
+        } else if selected {
+            (p.select_bg, p.text)
+        } else if r.is_pointer_button_down_on() {
+            (p.widget_active, p.text)
+        } else if hot {
+            (p.widget_hover, p.text)
         } else {
-            (Color32::TRANSPARENT, Color32::TRANSPARENT, p.text)
+            (p.widget, p.text)
         };
-        ui.painter().rect(rect, 4.0, bg, Stroke::new(1.0, stroke), egui::StrokeKind::Inside);
-        paint_icon(ui.painter(), rect.shrink(3.0), icon, fg);
+        let ink = if enabled { ink } else { ink.gamma_multiply(0.4) };
+        ui.painter().rect_filled(rect, 4.0, if enabled { fill } else { fill.gamma_multiply(0.6) });
+        if r.has_focus() {
+            ui.painter().rect_stroke(rect, 4.0, Stroke::new(1.5, p.focus), StrokeKind::Inside);
+        }
+        let icon_rect = Rect::from_center_size(pos2(rect.left() + 16.0, rect.center().y), Vec2::splat(15.0));
+        paint_icon(ui.painter(), icon_rect, icon, ink);
+        let pos = pos2(rect.left() + 30.0, rect.center().y - galley.size().y * 0.5);
+        ui.painter().galley(pos, galley, ink);
     }
-    if tooltip.is_empty() { resp } else { resp.on_hover_text(tooltip) }
+    r
 }
 
-fn icon_text_frame(ui: &mut egui::Ui, text: &str, extra_w: f32) -> (Rect, egui::Response, std::sync::Arc<egui::Galley>) {
-    let font_id = egui::TextStyle::Button.resolve(ui.style());
-    let galley = ui.painter().layout_no_wrap(text.into(), font_id, ui.visuals().widgets.inactive.fg_stroke.color);
-    let total_w = ICON_PX + PAD + galley.size().x + extra_w;
-    let total_h = 24.0f32.max(galley.size().y + 8.0);
-    let (rect, resp) = ui.allocate_exact_size(Vec2::new(total_w, total_h), egui::Sense::click());
-    (rect, resp, galley)
-}
-
-const ICON_PX: f32 = 16.0;
-const PAD: f32 = 6.0;
-
-fn paint_icon_text(ui: &egui::Ui, rect: Rect, icon: Icon, galley: std::sync::Arc<egui::Galley>, colors: (Color32, Color32, Color32)) {
-    let (bg, stroke_col, fg) = colors;
-    ui.painter().rect(rect, 4.0, bg, Stroke::new(1.0, stroke_col), egui::StrokeKind::Inside);
-    let icon_rect = Rect::from_min_size(rect.min + Vec2::new(6.0, (rect.height() - ICON_PX) * 0.5), Vec2::splat(ICON_PX));
-    paint_icon(ui.painter(), icon_rect, icon, fg);
-    let text_pos = Pos2::new(icon_rect.max.x + PAD, rect.min.y + (rect.height() - galley.size().y) * 0.5);
-    ui.painter().galley(text_pos, galley, fg);
-}
-
-/// Button with an icon and a label.
 pub fn icon_text_button(ui: &mut egui::Ui, icon: Icon, text: &str) -> egui::Response {
-    let (rect, resp, galley) = icon_text_frame(ui, text, 12.0);
-    if ui.is_rect_visible(rect) {
-        let colors = widget_colors(ui, &resp);
-        paint_icon_text(ui, rect, icon, galley, colors);
-    }
-    resp
+    text_face(ui, icon, text, false, false)
 }
 
-/// Selectable button with an icon and a label (mode switches).
 pub fn icon_text_toggle(ui: &mut egui::Ui, selected: bool, icon: Icon, text: &str) -> egui::Response {
-    let (rect, resp, galley) = icon_text_frame(ui, text, 14.0);
-    if ui.is_rect_visible(rect) {
-        let colors = if selected {
-            let sel = ui.visuals().selection;
-            (sel.bg_fill.gamma_multiply(0.45), sel.stroke.color, sel.stroke.color)
-        } else {
-            widget_colors(ui, &resp)
-        };
-        paint_icon_text(ui, rect, icon, galley, colors);
-    }
-    resp
+    text_face(ui, icon, text, selected, false)
+}
+
+/// The one accented action of a view.
+pub fn primary_button(ui: &mut egui::Ui, icon: Icon, text: &str) -> egui::Response {
+    text_face(ui, icon, text, false, true)
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
 
+    /// Every path only uses known commands, with the right number of arguments, on the grid.
     #[test]
-    fn every_icon_paints_at_any_size() {
-        let ctx = egui::Context::default();
-        let mut out = ctx.run_ui(egui::RawInput::default(), |ui| {
-            for size in [0.0, 8.0, 16.0, 48.0] {
-                for icon in Icon::ALL {
-                    paint_icon(ui.painter(), Rect::from_min_size(Pos2::ZERO, Vec2::splat(size)), icon, Color32::WHITE);
+    fn icon_paths_are_well_formed() {
+        for &icon in Icon::ALL {
+            let path = spaced(icon.path());
+            let mut t = path.split_ascii_whitespace().peekable();
+            while let Some(cmd) = t.next() {
+                let args = match cmd {
+                    "M" | "L" => 2,
+                    "H" | "V" => 1,
+                    "C" => 6,
+                    "O" => 3,
+                    "R" | "A" => 5,
+                    "Z" | "f" => 0,
+                    other => panic!("{icon:?}: unknown command {other}"),
+                };
+                for _ in 0..args {
+                    let v: f32 = t.next().unwrap_or_else(|| panic!("{icon:?}: {cmd} is short")).parse().unwrap();
+                    assert!(cmd == "A" || (0.0..=16.0).contains(&v), "{icon:?}: {v} is off the grid");
                 }
             }
-            for icon in Icon::ALL {
-                let _ = icon_button(ui, icon, "tip");
-                let _ = icon_toggle(ui, true, icon, "");
-                let _ = icon_text_button(ui, icon, "Label");
-                let _ = icon_text_toggle(ui, false, icon, "Label");
+        }
+    }
+
+    #[test]
+    fn every_icon_paints() {
+        let ctx = egui::Context::default();
+        let mut out = ctx.run_ui(egui::RawInput::default(), |ui| {
+            for &icon in Icon::ALL {
+                icon_button(ui, icon, "icon");
             }
+            primary_button(ui, Icon::Export, "Export");
         });
         out.textures_delta.clear();
+        assert!(out.shapes.len() > Icon::ALL.len());
     }
 }
