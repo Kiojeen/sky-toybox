@@ -21,7 +21,7 @@ use super::strings::Guid;
 use super::le;
 
 /// List forms that make up the event → waveform graph.
-pub const OBJECT_LISTS: [&[u8; 4]; 6] = [b"EVNT", b"TMLN", b"WAIT", b"MUIT", b"SPIT", b"EVIT"];
+pub const OBJECT_LISTS: [&[u8; 4]; 7] = [b"EVNT", b"TMLN", b"PMLO", b"WAIT", b"MUIT", b"SPIT", b"EVIT"];
 /// Bank metadata larger than this is not read for names.
 const MAX_META_BYTES: u64 = 64 << 20;
 /// Padding allowed before the FSB5 inside a `SND ` chunk.
@@ -45,8 +45,8 @@ impl FsbInFile {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct WaveformRef {
     pub guid: Guid,
-    /// Index of the FSB5 in this file (almost always 0).
-    pub fsb: u16,
+    /// Index of the FSB5 in this file. Many stream banks hold two: one FADPCM, one Vorbis.
+    pub fsb: u32,
     pub subsound: u32,
 }
 
@@ -120,7 +120,7 @@ fn collect_meta(c: &Chunk, base: u64, bytes: &[u8], out: &mut FevFile) {
     }
     if &c.id == b"WAV " && !c.is_list() {
         let p = slice(bytes, base, c);
-        if let (Some(guid), Some(fsb), Some(subsound)) = (Guid::from_slice(p), le::u16(p, 20), le::u32(p, 22)) {
+        if let (Some(guid), Some(fsb), Some(subsound)) = (Guid::from_slice(p), le::u32(p, 18), le::u32(p, 22)) {
             out.waveforms.push(WaveformRef { guid, fsb, subsound });
         }
         return;
@@ -186,10 +186,10 @@ pub(crate) mod tests {
     /// object and a padded SND chunk holding `fsb`.
     pub fn bank(fsb: &[u8], wav_guid: Guid, event: Option<(Guid, Vec<u8>)>) -> Vec<u8> {
         let mut wav = wav_guid.0.to_vec();
-        wav.extend_from_slice(&12u32.to_le_bytes());
-        wav.extend_from_slice(&0u16.to_le_bytes());
+        wav.extend_from_slice(&12u16.to_le_bytes()); // size of what follows
+        wav.extend_from_slice(&0u32.to_le_bytes()); // the first FSB5
         wav.extend_from_slice(&1u32.to_le_bytes()); // subsound 1
-        wav.extend_from_slice(&2u32.to_le_bytes());
+        wav.extend_from_slice(&2u32.to_le_bytes()); // streamed
         let mut proj = vec![
             chunk(b"BNKI", b"FSB5 decoy inside metadata!!"),
             list(b"LIST", b"WAVS", &[chunk(b"LCNT", &1u32.to_le_bytes()), chunk(b"WAV ", &wav)]),
@@ -227,6 +227,17 @@ pub(crate) mod tests {
         assert_eq!(f.waveforms, vec![WaveformRef { guid: wav, fsb: 0, subsound: 1 }]);
         assert_eq!(f.objects.len(), 1);
         assert_eq!((f.objects[0].kind, f.objects[0].guid, f.objects[0].body.as_slice()), (*b"EVNT", ev, &[1u8, 2, 3][..]));
+    }
+
+    #[test]
+    fn a_waveform_says_which_fsb_it_is_in() {
+        let fsb = build_test_fsb(2, &[("a", 8000, 1, 4, None, vec![1; 8])]);
+        let wav = Guid([7; 16]);
+        let mut file = bank(&fsb, wav, None);
+        let at = file.windows(16).position(|w| w == wav.0).unwrap();
+        file[at + 18] = 1;
+        let f = FevFile::read(&mut Cursor::new(&file)).unwrap();
+        assert_eq!(f.waveforms, vec![WaveformRef { guid: wav, fsb: 1, subsound: 1 }]);
     }
 
     #[test]

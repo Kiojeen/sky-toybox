@@ -5,11 +5,15 @@
 //! frames, for the Audio section. [`Player::mix`] is a film's [`Mix`], in seconds. Starting one
 //! pauses the other, and each keeps its own place.
 //!
+//! [`Player::set_live`] puts an instrument on top of both. While [`Player::hold`] is on, the output
+//! stays open with a short buffer, so that a key is heard as soon as the device allows.
+//!
 //! The output opens when something first plays and closes after a few quiet seconds. Calls never
 //! wait for it: they only leave a note for the thread that owns the stream. Positions are where
 //! the ear is, with the device's delay taken off, and run smoothly between two callbacks.
 
 mod desk;
+mod live;
 mod output;
 mod shared;
 #[cfg(test)]
@@ -25,8 +29,10 @@ use crate::dsp::FxSettings;
 use crate::mix::{Mix, RATE};
 
 use desk::Cmd;
+pub use live::Live;
+use output::Order;
 use shared::{Shared, Wish};
-pub use shared::{SCOPE_LEN, Scope};
+pub use shared::{Clock, Mark, SCOPE_LEN, Scope};
 
 /// What is known about the output.
 #[derive(Clone, Debug, Default, PartialEq)]
@@ -49,7 +55,7 @@ struct Line {
     shared: Arc<Shared>,
     status: Arc<Mutex<Status>>,
     /// `None` only while the last handle is being dropped.
-    orders: Option<Sender<Cmd>>,
+    orders: Option<Sender<Order>>,
     thread: Option<JoinHandle<()>>,
 }
 
@@ -64,8 +70,12 @@ impl Drop for Line {
 
 impl Line {
     fn send(&self, cmd: Cmd) {
+        self.order(Order::Pass(cmd));
+    }
+
+    fn order(&self, order: Order) {
         if let Some(tx) = &self.orders {
-            let _ = tx.send(cmd);
+            let _ = tx.send(order);
         }
     }
 }
@@ -133,7 +143,37 @@ impl Player {
         &self.line.shared.scope
     }
 
-    /// Either source is playing.
+    /// Puts an instrument in, in place of the one before. It gets its notes by a way of its own;
+    /// call [`Player::wake`] after sending it some.
+    pub fn set_live(&self, live: Box<dyn Live>) {
+        self.line.send(Cmd::Live(live));
+    }
+
+    /// Looks whether the instrument has something to play, and opens the output if it does.
+    pub fn wake(&self) {
+        self.line.order(Order::Wake);
+    }
+
+    /// Keeps the output open and its buffer short, for playing by hand.
+    pub fn hold(&self, on: bool) {
+        if self.line.shared.hold.swap(on, Ordering::Relaxed) != on {
+            self.wake();
+        }
+    }
+
+    /// The clock that [`Live::add`] and [`Mark::heard`] speak of, in nanoseconds.
+    pub fn now(&self) -> u64 {
+        self.line.shared.now()
+    }
+
+    /// Seconds between the output asking for sound and the sound being heard, as the device tells
+    /// it. `None` while it is closed.
+    pub fn delay(&self) -> Option<f32> {
+        let us = self.line.shared.ahead.load(Ordering::Relaxed);
+        (us > 0).then_some(us as f32 * 1e-6)
+    }
+
+    /// One of the decks is playing.
     pub fn is_playing(&self) -> bool {
         self.sound.is_playing() || self.mix.is_playing()
     }
