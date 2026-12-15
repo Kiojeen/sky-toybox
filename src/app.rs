@@ -286,6 +286,7 @@ impl App {
         let Some((asking, _)) = self.pick.take() else { return };
         let Some(path) = chosen else { return };
         match asking {
+            Asking::Open if is_design(&path) => self.hand_to(ctx, Section::Spaces, Action::OpenDesign(path)),
             Asking::Open => self.open(ctx, &path),
             Asking::SaveAs(then) => self.write(ctx, &path, then),
             Asking::GameFolder => self.use_game(ctx, path),
@@ -365,6 +366,8 @@ impl App {
             Action::Go(s) => self.go(ctx, s),
             Action::NewProject => self.leave_project(ctx, Then::New),
             Action::OpenDialog => self.leave_project(ctx, Then::AskOpen),
+            // A design joins the open project instead of taking its place.
+            Action::Open(p) if is_design(&p) => self.hand_to(ctx, Section::Spaces, Action::OpenDesign(p)),
             Action::Open(p) => self.leave_project(ctx, Then::Open(p)),
             Action::Save { as_new } => self.save(ctx, as_new, None),
             Action::Undo => {
@@ -454,6 +457,7 @@ impl App {
             a @ Action::ShowTexture(_) => self.hand_to(ctx, Section::Textures, a),
             a @ Action::ShowSound { .. } => self.hand_to(ctx, Section::Audio, a),
             a @ (Action::SoundToFilm { .. } | Action::ShotFromView) => self.hand_to(ctx, Section::Film, a),
+            a @ (Action::OpenDesign(_) | Action::ShowDesigns(_)) => self.hand_to(ctx, Section::Spaces, a),
             a @ Action::PrintKid(_) => self.hand_to(ctx, Section::Print, a),
         }
     }
@@ -466,6 +470,14 @@ impl App {
             self.actions.push(Action::Open(p));
         }
     }
+}
+
+/// Whether a file is a design from Spaces or a layout of the game's, and not a project.
+fn is_design(path: &std::path::Path) -> bool {
+    let small = || path.metadata().is_ok_and(|m| m.len() <= spaces::layout::MAX_BYTES as u64);
+    path.extension().is_some_and(|e| e.eq_ignore_ascii_case("json"))
+        && small()
+        && std::fs::read_to_string(path).is_ok_and(|t| spaces::Design::is_one(&t) || matches!(spaces::Layout::parse(&t), Ok(Some(_))))
 }
 
 impl eframe::App for App {

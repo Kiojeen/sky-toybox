@@ -44,6 +44,12 @@ pub struct Library {
     /// Names, seasons, spirits, creatures and camera spots.
     pub world: Option<Arc<World>>,
     pub icons: Icons,
+    /// What can be placed in shared spaces.
+    pub items: Option<Arc<spaces::Items>>,
+    /// Where there are shared spaces.
+    pub places: Arc<Vec<spaces::Place>>,
+    /// Questions and themes of the game's shrines.
+    pub prompts: Arc<Vec<spaces::message::Prompt>>,
     /// Why the install could not be read.
     pub error: Option<String>,
     rx: Option<Receiver<Piece>>,
@@ -61,6 +67,8 @@ enum Piece {
     Textures(TextureCatalog),
     Sounds(AudioIndex),
     World(Box<World>),
+    Items(Box<spaces::Items>, Vec<spaces::message::Prompt>),
+    Places(Vec<spaces::Place>),
     Failed(String),
     Done,
 }
@@ -123,13 +131,15 @@ impl Library {
             }
         }));
 
-        let r = root.to_path_buf();
+        let (r, c) = (root.to_path_buf(), cache.clone());
         run(Box::new(move |tx| match GameInstall::open(&r) {
             Ok(i) => {
                 let _ = tx.send(Piece::Levels(
                     i.levels.iter().filter(|l| !data::game::install::is_internal_level(&l.id)).cloned().collect(),
                 ));
+                let levels: Vec<LevelInfo> = i.levels.iter().filter(|l| !data::game::install::is_internal_level(&l.id)).cloned().collect();
                 let _ = tx.send(Piece::Install(i));
+                let _ = tx.send(Piece::Places(c.get_or("shared-spaces", || spaces::places::load(&levels))));
             }
             Err(e) => {
                 let _ = tx.send(Piece::Failed(format!("{e:#}")));
@@ -145,7 +155,18 @@ impl Library {
 
         let r = root.to_path_buf();
         run(Box::new(move |tx| {
-            let _ = tx.send(Piece::World(Box::new(World::load(&r))));
+            let world = World::load(&r);
+            let items = spaces::Items::load(&r, &world.strings);
+            let prompts = spaces::message::load_prompts(&r, &world.strings).unwrap_or_default();
+            let _ = tx.send(Piece::World(Box::new(world)));
+            match items {
+                Ok(i) => {
+                    let _ = tx.send(Piece::Items(Box::new(i), prompts));
+                }
+                Err(e) => {
+                    let _ = tx.send(Piece::Failed(format!("The items for shared spaces could not be read: {e:#}")));
+                }
+            }
         }));
 
         let r = root.to_path_buf();
@@ -202,6 +223,11 @@ impl Library {
                 Piece::Textures(t) => self.textures = Some(Arc::new(t)),
                 Piece::Sounds(s) => self.sounds = Some(Arc::new(s)),
                 Piece::World(w) => self.world = Some(Arc::from(w)),
+                Piece::Items(i, p) => {
+                    self.items = Some(Arc::from(i));
+                    self.prompts = Arc::new(p);
+                }
+                Piece::Places(p) => self.places = Arc::new(p),
                 Piece::Failed(e) => {
                     eprintln!("{e}");
                     self.error.get_or_insert(e);
@@ -272,6 +298,7 @@ mod tests {
         assert!(lib.outfits.as_ref().unwrap().items.len() > 500);
         assert!(lib.levels.len() > 20 && !lib.stage_meshes.is_empty() && !lib.world_textures.is_empty());
         assert!(lib.world.is_some() && lib.textures.is_some() && lib.sounds.is_some());
+        assert!(lib.items.as_ref().unwrap().all().len() > 300 && lib.places.iter().any(|p| p.nest) && !lib.prompts.is_empty());
         let clip = lib.anims.as_ref().unwrap().all_entries[0].clone();
         let r = ClipRef { pack: clip.pack_name.clone(), name: clip.name.clone() };
         assert_eq!(lib.clip(&r).unwrap().name, clip.name);

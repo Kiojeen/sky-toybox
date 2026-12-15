@@ -17,6 +17,10 @@ pub enum Dragged {
     Scenery(String),
     /// A closet prop by item name.
     Prop(String),
+    /// An item of a shared space, by the game's name for it.
+    Placeable(String),
+    /// One of the small arrangements for shared spaces, by its number.
+    Arrangement(usize),
     /// Any closet item, to wear.
     Item(String),
     /// A new kid, or a copy of the selected one.
@@ -32,6 +36,8 @@ impl Dragged {
         match self {
             Self::Scenery(n) => pretty_name(n),
             Self::Prop(n) | Self::Item(n) | Self::Texture(n) | Self::Level(n) => pretty_name(n),
+            Self::Placeable(n) => pretty_name(n.trim_start_matches("CharSkyKid_Prop_")),
+            Self::Arrangement(i) => spaces::sets::SETS.get(*i).map(|s| s.title.to_owned()).unwrap_or_default(),
             Self::Kid { copy: false } => "New kid".into(),
             Self::Kid { copy: true } => "Copy of the kid".into(),
             Self::Emote { label, .. } => label.clone(),
@@ -208,10 +214,7 @@ impl Stage {
     pub fn delete_selection(&mut self, project: &mut Project) {
         let scene = project.scene_mut();
         match self.selection {
-            Selection::Prop(i) if i < scene.props.len() => {
-                scene.props.remove(i);
-                self.selection = Selection::Kid;
-            }
+            Selection::Prop(_) => self.delete_chosen(scene),
             Selection::Piece(i) => {
                 if let Some(l) = &mut scene.level {
                     l.hidden.insert(i);
@@ -233,13 +236,7 @@ impl Stage {
             Selection::Kid => {
                 self.add_kid(project, true, None);
             }
-            Selection::Prop(i) => {
-                let scene = project.scene_mut();
-                let Some(mut p) = scene.props.get(i).cloned() else { return };
-                p.offset[0] += 3.0;
-                scene.props.push(p);
-                self.selection = Selection::Prop(scene.props.len() - 1);
-            }
+            Selection::Prop(_) => self.duplicate_chosen(project.scene_mut()),
             Selection::Piece(i) => {
                 let Some(p) = self.set.pieces().get(i) else { return };
                 if p.mesh_name.contains(':') {

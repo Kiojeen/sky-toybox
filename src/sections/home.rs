@@ -4,6 +4,7 @@ use super::Pane;
 use crate::core::session::lost_work;
 use crate::core::thumbs::Thumbs;
 use crate::core::{Action, Cx, Section};
+use super::spaces::prefs::Mode;
 use crate::stage::Stage;
 use egui::{Align2, Color32, Rect, Sense, Stroke, UiBuilder, pos2, vec2};
 use ui::icon::{Icon, icon_text_button, paint_icon, primary_button};
@@ -32,6 +33,11 @@ fn starts(s: Section, cx: &Cx) -> Vec<(&'static str, Vec<Action>)> {
             v.extend(level("Dawn").map(|a| ("Visit Isle of Dawn", vec![a])));
             v
         }
+        Section::Spaces => vec![
+            ("Build a space", vec![Action::ShowDesigns(Mode::Spaces)]),
+            ("Plan a memory", vec![Action::ShowDesigns(Mode::Memories)]),
+            ("Write a message", vec![Action::ShowDesigns(Mode::Messages)]),
+        ],
         Section::Film => vec![("Open the timeline", vec![]), ("Film this scene", vec![Action::ShotFromView])],
         Section::Textures => vec![("Browse textures", vec![])],
         Section::Audio => vec![("Browse sounds", vec![])],

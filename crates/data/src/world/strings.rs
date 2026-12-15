@@ -249,6 +249,14 @@ impl Strings {
         self.get(key).map(strip_markup).filter(|s| !s.is_empty())
     }
 
+    /// Every text whose key starts with `prefix`, without markup, in the order of the keys.
+    pub fn starting(&self, prefix: &str) -> Vec<(String, String)> {
+        let mut keys: Vec<&String> = self.english.keys().chain(self.table.keys()).filter(|k| k.starts_with(prefix)).collect();
+        keys.sort();
+        keys.dedup();
+        keys.into_iter().filter_map(|k| Some((k.clone(), self.plain(k)?))).collect()
+    }
+
     /// Name of a spirit, guide or shopkeeper by its `NpcDefs` name: `bellyscratch` is
     /// "Chill Sunbather". The same key names the spirit's collectible and constellation star.
     pub fn spirit_name(&self, npc: &str) -> Option<String> {

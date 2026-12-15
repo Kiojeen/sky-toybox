@@ -29,7 +29,10 @@ pub struct Lens {
     pub pressed: bool,
     pub down: bool,
     pub delta: Vec2,
+    /// Ctrl is held: steps where moves are free, free moves where they go in steps.
     pub snap: bool,
+    /// Ctrl or Shift is held: a click adds to the selection.
+    pub add: bool,
 }
 
 impl Lens {
@@ -44,6 +47,7 @@ impl Lens {
             down: on && i.pointer.primary_down(),
             delta: i.pointer.delta(),
             snap: i.modifiers.command,
+            add: i.modifiers.command || i.modifiers.shift,
         })
     }
 
@@ -119,7 +123,7 @@ pub struct Drag {
 
 /// Place, turn and size of a selected thing.
 #[derive(Clone, Copy, Debug, PartialEq)]
-struct Spot {
+pub(super) struct Spot {
     at: Vec3,
     rot: Quat,
     size: f32,
@@ -133,7 +137,7 @@ fn spot(scene: &Scene, s: Selection) -> Option<Spot> {
             rot: q(k.at.yaw_deg, k.at.pitch_deg, k.at.roll_deg),
             size: k.at.scale,
         }),
-        Selection::Prop(i) => scene.props.get(i).map(|p| Spot { at: p.offset.into(), rot: q(p.rot_y_deg, p.rot_x_deg, p.rot_z_deg), size: p.scale }),
+        Selection::Prop(i) => scene.props.get(i).filter(|p| !p.locked).map(|p| Spot { at: p.offset.into(), rot: q(p.rot_y_deg, p.rot_x_deg, p.rot_z_deg), size: p.scale }),
         // Pieces belong to the level: they can be hidden or copied, not moved.
         Selection::Piece(_) => None,
     }
@@ -158,9 +162,13 @@ fn put(scene: &mut Scene, s: Selection, v: Spot) {
 }
 
 /// Degrees without the rounding noise of going through a quaternion.
-fn tidy(rad: f32) -> f32 {
+pub(super) fn tidy(rad: f32) -> f32 {
     let d = (rad.to_degrees() * 100.0).round() / 100.0;
-    if d == 0.0 { 0.0 } else { d }
+    match d {
+        0.0 => 0.0,
+        -180.0 => 180.0,
+        d => d,
+    }
 }
 
 impl Stage {
@@ -228,6 +236,14 @@ impl Stage {
             }
         }
 
+        // A selected item of a shared space can be taken anywhere, not only by its handle.
+        if lens.pressed && grip.is_none() && self.build.is_some() && self.tool == Tool::Move
+            && let Some(p) = lens.pointer
+        {
+            let (from, dir) = lens.ray(p);
+            let chosen = self.chosen();
+            grip = self.render.pick_without(from, dir, &locked(project.scene())).filter(|(i, _)| chosen.contains(i)).map(|_| Grip::Ground);
+        }
         if lens.pressed
             && let (Some(g), Some(p)) = (grip, lens.pointer)
         {
@@ -240,35 +256,30 @@ impl Stage {
             if let Some(from) = from {
                 let grab = lens.on_ground(p, at.y).map_or(Vec3::ZERO, |h| h - at);
                 self.view.drag = Some(Drag { grip: g, start: now, from, grab });
+                let rest = self.chosen().into_iter().skip(1);
+                self.view.others = rest.filter_map(|i| Some((i, spot(project.scene(), Selection::Prop(i))?))).collect();
             }
         }
         let Some(d) = self.view.drag else { return grip.is_some() && lens.down };
         let Some(p) = lens.pointer else { return true };
         let mut v = d.start;
+        let steps = self.steps(lens.snap);
         let label;
         match d.grip {
             Grip::Axis(i) => {
                 let axis = AXES[i].0;
                 let mut by = lens.along(p, d.start.at + lift, axis).map_or(0.0, |t| t - d.from);
-                if lens.snap {
-                    by = by.round();
+                if let Some(s) = &steps {
+                    by = s.along(d.start.at, i, by);
                 }
                 v.at += axis * by;
                 label = format!("{} {by:+.1}", ["X", "Y", "Z"][i]);
             }
             Grip::Ground => {
                 if let Some(h) = lens.on_ground(p, d.start.at.y + lift.y) {
-                    let mut to = h - d.grab - lift;
-                    if lens.snap {
-                        (to.x, to.z) = (to.x.round(), to.z.round());
-                    }
-                    // Things slid over a level stay on its ground.
-                    if project.scene().level.is_some()
-                        && let Some(y) = self.floor(to.x, to.z, v.at.y + 8.0)
-                    {
-                        to.y = y;
-                    }
+                    let (to, turn) = self.slide(lens, p, project.scene(), h - d.grab - lift, d.start.at);
                     v.at = to;
+                    v.rot = turn.unwrap_or(v.rot);
                 }
                 label = format!("{:.1}, {:.1}", v.at.x, v.at.z);
             }
@@ -276,8 +287,8 @@ impl Stage {
                 let axis = AXES[i].0;
                 let facing = if axis.dot(lens.eye - at) >= 0.0 { 1.0 } else { -1.0 };
                 let mut turn = -wrap((p - c).angle() - d.from) * facing;
-                if lens.snap {
-                    let step = 15f32.to_radians();
+                if let Some(s) = &steps {
+                    let step = s.turn.to_radians();
                     turn = (turn / step).round() * step;
                 }
                 v.rot = Quat::from_axis_angle(axis, turn) * d.start.rot;
@@ -293,7 +304,13 @@ impl Stage {
             }
         }
         if lens.down && v != now {
-            put(project.scene_mut(), self.selection, v);
+            let scene = project.scene_mut();
+            put(scene, self.selection, v);
+            // The rest of the selection keeps its arrangement around it.
+            let (turn, k) = (v.rot * d.start.rot.inverse(), v.size / d.start.size.max(1e-4));
+            for (i, s) in &self.view.others {
+                put(scene, Selection::Prop(*i), Spot { at: v.at + turn * (s.at - d.start.at) * k, rot: turn * s.rot, size: s.size * k });
+            }
         }
         value_tag(painter, p + egui::vec2(16.0, 14.0), &label);
         true
@@ -313,15 +330,19 @@ impl Stage {
                 Some((ray_box(from, dir, lo, at + Vec3::new(2.4, 15.0, 2.4) * s)?, k.id))
             })
             .min_by(|a, b| a.0.total_cmp(&b.0));
-        let thing = self.render.pick(from, dir);
+        let thing = self.render.pick_without(from, dir, &locked(scene));
+        // While a shared space is built, the level is what it stands in, not something to pick.
+        let thing = thing.filter(|(i, _)| self.build.is_none() || matches!(self.set.selection_at(*i), Selection::Prop(_)));
         match (kid, thing) {
             (Some((t, id)), hit) if hit.is_none_or(|(_, h)| t <= h) => {
                 scene.active = id;
                 self.selection = Selection::Kid;
             }
+            (_, Some((i, _))) if matches!(self.set.selection_at(i), Selection::Prop(_)) => self.choose_one(i, lens.add),
             (_, Some((i, _))) if self.set.composed().get(i).is_some_and(|m| !is_backdrop(&m.mesh_name)) => {
                 self.selection = self.set.selection_at(i);
             }
+            _ if lens.add => {}
             _ => self.selection = Selection::Kid,
         }
     }
@@ -338,23 +359,37 @@ impl Stage {
             }
             return;
         }
-        let Some(i) = self.set.index_of(self.selection) else { return };
-        let Some((_, lo, hi)) = self.render.map_layer_world_bounds().into_iter().find(|(l, ..)| *l == i) else { return };
-        let corner = |m: usize| {
-            Vec3::new(
-                if m & 1 == 0 { lo.x } else { hi.x },
-                if m & 2 == 0 { lo.y } else { hi.y },
-                if m & 4 == 0 { lo.z } else { hi.z },
-            )
-        };
-        for a in 0..8 {
-            for bit in [1, 2, 4] {
-                let b = a ^ bit;
-                // Only the ends of each edge, so the thing itself stays visible.
-                let (p, q) = (corner(a), corner(b));
-                if let (Some(s), Some(e)) = (lens.screen(p), lens.screen(p + (q - p) * 0.18)) {
-                    painter.line_segment([s, e], Stroke::new(1.5, accent));
-                }
+        let mut marked = self.chosen();
+        marked.extend(self.set.index_of(self.selection).filter(|i| !marked.contains(i)));
+        for (i, lo, hi) in self.render.map_layer_world_bounds() {
+            if let Some(nth) = marked.iter().position(|m| *m == i) {
+                corners(painter, lens, lo, hi, if nth == 0 { accent } else { accent.gamma_multiply(0.6) });
+            }
+        }
+    }
+}
+
+/// Props that clicks go through. Props come first in the renderer's list, in the scene's order.
+fn locked(scene: &Scene) -> Vec<usize> {
+    scene.props.iter().enumerate().filter(|(_, p)| p.locked).map(|(i, _)| i).collect()
+}
+
+/// The corners of a box, so that what is inside stays visible.
+fn corners(painter: &Painter, lens: &Lens, lo: Vec3, hi: Vec3, color: Color32) {
+    let corner = |m: usize| {
+        Vec3::new(
+            if m & 1 == 0 { lo.x } else { hi.x },
+            if m & 2 == 0 { lo.y } else { hi.y },
+            if m & 4 == 0 { lo.z } else { hi.z },
+        )
+    };
+    for a in 0..8 {
+        for bit in [1, 2, 4] {
+            let b = a ^ bit;
+            // Only the ends of each edge, so the thing itself stays visible.
+            let (p, q) = (corner(a), corner(b));
+            if let (Some(s), Some(e)) = (lens.screen(p), lens.screen(p + (q - p) * 0.18)) {
+                painter.line_segment([s, e], Stroke::new(1.5, color));
             }
         }
     }

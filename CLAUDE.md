@@ -1,8 +1,9 @@
 # Sky Toybox: notes for agents
 
 One desktop app (Rust, egui 0.37, wgpu 30) for *Sky: Children of the Light*: dress kids, explore
-levels, make short films, browse and edit textures and sounds, print figures. Unofficial; it ships
-no game content and reads everything from the user's own install at run time.
+levels, furnish shared spaces, make short films, browse and edit textures and sounds, print
+figures. Unofficial; it ships no game content and reads everything from the user's own install at
+run time.
 
 ## Hard rules
 
@@ -28,6 +29,8 @@ history, preferences). What does not need the app's window is in `crates/`:
 | `suggest` | Outfit suggestions | data |
 | `render` | Stage and level renderers | data, exchange |
 | `film` | Film model, camera language, encoding | data |
+| `spaces` | Shared spaces, memories, messages: items, places, limits, design files | data |
+| `account` | The user's session and the few requests made with it | data, spaces |
 | `print` | Watertight solids, stands, checks, STL/3MF | data, exchange |
 
 Nothing but the app itself is called after the game: the app, its repository and its program are

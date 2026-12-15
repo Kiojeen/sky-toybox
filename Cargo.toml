@@ -32,6 +32,8 @@ exchange.workspace = true
 suggest.workspace = true
 film.workspace = true
 print.workspace = true
+spaces.workspace = true
+account.workspace = true
 
 [workspace]
 resolver = "3"
@@ -53,6 +55,8 @@ exchange = { path = "crates/exchange" }
 suggest = { path = "crates/suggest" }
 film = { path = "crates/film" }
 print = { path = "crates/print" }
+spaces = { path = "crates/spaces" }
+account = { path = "crates/account" }
 
 anyhow = "1"
 arboard = { version = "3.7", default-features = false, features = ["image-data"] }
@@ -68,10 +72,13 @@ lewton = { version = "0.10", default-features = false }
 lz4_flex = "0.14"
 png = "0.18"
 rfd = "0.18"
+rustls = { version = "0.23", default-features = false, features = ["ring", "std", "tls12"] }
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
+ureq = { version = "3.6", default-features = false, features = ["rustls-no-provider", "rustls-webpki-roots"] }
 weezl = "0.1"
 wgpu = "30.0"
+zeroize = "1"
 zune-jpeg = "0.5"
 
 # Dependencies stay optimised in debug builds, so the app is usable from `cargo run`.

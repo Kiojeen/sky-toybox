@@ -17,9 +17,14 @@ impl AvatarRenderState {
     /// Downward vertical raycast against all visible loaded map/stage meshes at `(x, z)`
     /// starting below `max_y`, returning the highest walkable surface `y`.
     pub fn map_floor_height_at(&self, x: f32, z: f32, max_y: f32) -> Option<f32> {
+        self.map_floor_height_without(x, z, max_y, &[])
+    }
+
+    /// [`Self::map_floor_height_at`] as if the scene's layers in `skip` were not there.
+    pub fn map_floor_height_without(&self, x: f32, z: f32, max_y: f32, skip: &[usize]) -> Option<f32> {
         let mut best_y: Option<f32> = None;
         for mp in &self.map_parts {
-            if mp.blended {
+            if mp.blended || mp.custom_layer_idx.is_some_and(|i| skip.contains(&i)) {
                 continue;
             }
             let (bmin, bmax) = mp.world_bbox;
@@ -205,6 +210,8 @@ pub(super) fn map_geometry_key(p: &MapMeshPlacement) -> MapMeshPlacement {
         label: None,
         group_id: None,
         surface: None,
+        item: None,
+        locked: false,
         ..p.clone()
     }
 }
@@ -323,10 +330,15 @@ impl AvatarRenderState {
     /// The nearest placed thing along a ray: its index in the list given to `sync_map` and the
     /// distance. See-through pieces are passed over, as are the faces of a part the ray starts in.
     pub fn pick(&self, from: Vec3, dir: Vec3) -> Option<(usize, f32)> {
+        self.pick_without(from, dir, &[])
+    }
+
+    /// [`Self::pick`] through the layers in `skip`.
+    pub fn pick_without(&self, from: Vec3, dir: Vec3, skip: &[usize]) -> Option<(usize, f32)> {
         let mut near: Vec<(f32, &GpuMapPart)> = self
             .map_parts
             .iter()
-            .filter(|p| p.custom_layer_idx.is_some() && !p.blended)
+            .filter(|p| p.custom_layer_idx.is_some_and(|i| !skip.contains(&i)) && !p.blended)
             .filter_map(|p| Some((ray_box(from, dir, p.world_bbox.0, p.world_bbox.1)?, p)))
             .collect();
         near.sort_by(|a, b| a.0.total_cmp(&b.0));

@@ -233,6 +233,9 @@ impl Cast {
                 if ui.button("Make a copy").clicked() {
                     gone = Some((i, 'c'));
                 }
+                if ui.button(if p.locked { "Unlock" } else { "Lock in place" }).clicked() {
+                    p.locked = !p.locked;
+                }
                 ui.separator();
                 if ui.button("Delete").clicked() {
                     gone = Some((i, 'd'));

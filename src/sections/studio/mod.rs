@@ -7,7 +7,7 @@ mod cast;
 pub mod closet;
 pub mod emotes;
 mod export;
-mod levels;
+pub mod levels;
 pub mod light;
 mod looks;
 mod outfit;
