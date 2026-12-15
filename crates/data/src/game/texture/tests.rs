@@ -236,8 +236,6 @@ fn decodes_every_texture_of_the_install() {
         *cats.entry(e.category.label()).or_default() += 1;
     }
     eprintln!("categories: {cats:?}");
-    let outfit_used = cat.entries.iter().filter(|e| !cat.usage_of(e).is_empty()).count();
-    eprintln!("textures with outfit usage: {outfit_used}");
     // One real sprite crops and one name resolves both ways.
     let (heart, atlas) = cat.sprite("UiMiscHeart").expect("UiMiscHeart sprite");
     let atlas = &cat.entries[atlas.expect("atlas file")];

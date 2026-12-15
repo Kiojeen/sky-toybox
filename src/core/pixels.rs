@@ -137,15 +137,6 @@ pub fn resize_rgba(src: &[u8], sw: u32, sh: u32, dw: u32, dh: u32) -> Vec<u8> {
     out
 }
 
-/// Fits `w`×`h` inside `max`×`max`, keeping the aspect.
-pub fn fit_within(w: u32, h: u32, max: u32) -> (u32, u32) {
-    if w <= max && h <= max {
-        return (w, h);
-    }
-    let s = max as f32 / w.max(h) as f32;
-    (((w as f32 * s).round() as u32).max(1), ((h as f32 * s).round() as u32).max(1))
-}
-
 pub fn encode_png_bytes(w: u32, h: u32, rgba: &[u8]) -> anyhow::Result<Vec<u8>> {
     let mut bytes = Vec::new();
     {
@@ -465,12 +456,6 @@ mod tests {
         blit(&mut dst, 4, 4, &src, 3, 3, [2, 2]);
         let set = dst.chunks_exact(4).filter(|p| p[0] == 9).count();
         assert_eq!(set, 4);
-    }
-
-    #[test]
-    fn fit_within_keeps_aspect() {
-        assert_eq!(fit_within(1920, 1080, 720), (720, 405));
-        assert_eq!(fit_within(300, 200, 720), (300, 200));
     }
 
     #[test]

@@ -346,9 +346,6 @@ impl TextureCatalog {
         self.regions.iter().filter(|r| self.defs.resolve(&r.image).eq_ignore_ascii_case(&e.stem)).collect()
     }
 
-    pub fn usage_of(&self, entry: &TextureEntry) -> Vec<&Usage> {
-        self.usage.get(&entry.stem)
-    }
 }
 
 fn collect_ktx(root: &Path, out: &mut Vec<PathBuf>) {

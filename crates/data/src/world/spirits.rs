@@ -166,10 +166,6 @@ impl Lesson {
         Some(format!("Shout{}{}Collectible", first.to_ascii_uppercase(), chars.as_str()))
     }
 
-    /// Region to draw for the icon.
-    pub fn icon_region(&self) -> String {
-        self.icon.strip_suffix("Anim").map_or_else(|| self.icon.clone(), |stem| format!("{stem}0"))
-    }
 }
 
 /// A row of `CollectibleDefs.json`.
@@ -410,7 +406,6 @@ mod tests {
         let lesson = hop.teaches.as_ref().unwrap();
         assert!(lesson.uses_clip("hopAboutEnterLv1") && lesson.uses_clip("hopAbout"));
         assert!(!lesson.uses_clip("hopAboutsLv1") && !lesson.uses_clip("hop"));
-        assert_eq!(lesson.icon_region(), "UiHop0");
     }
 
     #[test]

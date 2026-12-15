@@ -424,20 +424,6 @@ impl AudioIndex {
             })
     }
 
-    /// (decodable, total) sound counts per codec.
-    pub fn codec_stats(&self) -> Vec<(Codec, usize, usize)> {
-        let mut out: Vec<(Codec, usize, usize)> = Vec::new();
-        for s in &self.sounds {
-            match out.iter_mut().find(|(c, ..)| *c == s.codec) {
-                Some(e) => {
-                    e.1 += usize::from(s.playable());
-                    e.2 += 1;
-                }
-                None => out.push((s.codec, usize::from(s.playable()), 1)),
-            }
-        }
-        out
-    }
 }
 
 #[cfg(test)]
@@ -500,7 +486,6 @@ mod tests {
         let pcm = index.decode(loud).unwrap();
         assert_eq!((pcm.sample_rate, pcm.channels, pcm.frames()), (32000, 1, 256));
         assert!((pcm.samples[0] - 3.0 * 64.0 / 32768.0).abs() < 1e-6);
-        assert_eq!(index.codec_stats(), vec![(Codec::Fadpcm, 2, 2)]);
         assert!(index.find("nope", "x").is_none());
         std::fs::remove_dir_all(&dir).ok();
     }

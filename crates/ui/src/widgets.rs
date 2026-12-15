@@ -300,22 +300,6 @@ pub fn text_row(ui: &mut egui::Ui, selected: bool, icon: Option<super::icon::Ico
     r
 }
 
-/// A rounded list row with free-form content (outliner, saved views).
-pub fn list_row(ui: &mut egui::Ui, selected: bool, add: impl FnOnce(&mut egui::Ui)) -> egui::Response {
-    let p = palette();
-    let r = egui::Frame::new()
-        .fill(if selected { p.select_bg } else { p.widget })
-        .corner_radius(3.0)
-        .inner_margin(egui::Margin::symmetric(6, 3))
-        .show(ui, |ui| {
-            ui.set_width(ui.available_width());
-            ui.horizontal(add);
-        })
-        .response;
-    ui.add_space(2.0);
-    r
-}
-
 /// The frame of a dialog over the whole window.
 pub fn dialog_frame() -> egui::Frame {
     let p = palette();
@@ -591,13 +575,6 @@ impl StatusMessage {
     }
 }
 
-/// Paints a status message in its kind's colour, with the full text on hover
-/// (for status bars).
-pub fn status_label(ui: &mut egui::Ui, msg: &StatusMessage) -> egui::Response {
-    let color = msg.kind.color(palette());
-    ui.add(egui::Label::new(egui::RichText::new(&msg.text).color(color)).truncate()).on_hover_text(&msg.text)
-}
-
 /// The Studio status toast: a card pinned under the top-right corner of
 /// `viewport` (below an orientation gizmo), with a spinner for busy messages,
 /// a red card for errors and a dismiss button. Clears `status` when it expires
@@ -734,14 +711,10 @@ mod tests {
             segmented(ui, &mut seg, &[(0, "A"), (1, "B")]);
             toggle_row(ui, "Fog", &mut on);
             search_field(ui, &mut text, "Search");
-            status_label(ui, &StatusMessage::info("hi"));
             let mut toast = Some(StatusMessage::error("bad"));
             status_toast(ui.ctx(), ui.max_rect(), &mut toast);
             assert!(toast.is_some());
             status_box(ui, StatusKind::Warning, "careful");
-            list_row(ui, true, |ui| {
-                ui.label("row");
-            });
         });
         out.textures_delta.clear();
         assert_eq!(tab, 0);
