@@ -18,6 +18,10 @@
 //! and the gust envelope and direction wobble are sums of sines at whole multiples of
 //! `1 / period`, so a pose at `t` and `t + period` is the same and GIFs loop seamlessly.
 
+mod layers;
+mod runtime;
+mod spring;
+
 use crate::game::mesh::Bone;
 use glam::{Mat4, Quat, Vec3, Vec4};
 use serde::{Deserialize, Serialize};
@@ -25,6 +29,10 @@ use std::cell::RefCell;
 use std::collections::HashMap;
 use std::f32::consts::TAU;
 use std::sync::{Arc, RwLock};
+pub use layers::{WindLayers, install_layers, installed_layers};
+use layers::{BoneLayer, Group};
+pub use runtime::{CaptureFit, WindRuntime, fit_capture};
+pub use spring::{LeanSpring, PartSprings};
 
 /// Pack holding Sky's additive layers.
 const ADD_PACK: &str = "CharKidAnimAdd";
@@ -274,99 +282,7 @@ impl WindFrame {
     }
 }
 
-// ---------------------------------------------------------------------------------------------
 // Sky's additive layers
-
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-enum Group {
-    Cape,
-    Hair,
-}
-
-/// One bone's keys from every wind layer.
-#[derive(Clone, Debug)]
-struct BoneLayer {
-    group: Group,
-    /// Neutral flutter.
-    m: Vec<Quat>,
-    /// Blown back (+Z), forward (-Z), to the kid's left (-X) and right (+X).
-    dirs: [Vec<Quat>; 4],
-    storm: Option<Vec<Quat>>,
-}
-
-/// Sky's wind clips, by bone name.
-#[derive(Clone, Debug, Default)]
-pub struct WindLayers {
-    bones: HashMap<String, BoneLayer>,
-}
-
-fn wind_group(name: &str) -> Option<Group> {
-    let l = name.to_ascii_lowercase();
-    if l.ends_with("aux") || l == "m_chestwing" || l == "m_haircenter" {
-        return None;
-    }
-    if l.contains("wing") || l.contains("cap") {
-        Some(Group::Cape)
-    } else if l.contains("hair") {
-        Some(Group::Hair)
-    } else {
-        None
-    }
-}
-
-impl WindLayers {
-    /// Read the wind clips from `CharKidAnimAdd`. `None` when the pack or its clips are missing.
-    pub fn from_library(lib: &mut crate::kid::anim::AnimLibrary) -> Option<Self> {
-        let mut clip = |name: &str| -> Option<HashMap<String, Vec<Quat>>> {
-            Some(lib.clip_key_rotations(ADD_PACK, name)?.into_iter().collect())
-        };
-        let mut bones = HashMap::new();
-        for (prefix, group) in [("cape", Group::Cape), ("hair", Group::Hair)] {
-            let m = clip(&format!("{prefix}WaveM"))?;
-            let f = clip(&format!("{prefix}WaveF"))?;
-            let b = clip(&format!("{prefix}WaveB"))?;
-            let l = clip(&format!("{prefix}WaveL"))?;
-            let r = clip(&format!("{prefix}WaveR"))?;
-            let storm = if group == Group::Cape { clip("capeStormAdd") } else { None };
-            for (name, keys) in &m {
-                if wind_group(name) != Some(group) {
-                    continue;
-                }
-                let moves = keys.iter().any(|q| q.angle_between(Quat::IDENTITY) > 1e-3);
-                let get = |c: &HashMap<String, Vec<Quat>>| c.get(name).cloned().filter(|k| !k.is_empty());
-                let (Some(fk), Some(bk), Some(lk), Some(rk)) = (get(&f), get(&b), get(&l), get(&r)) else {
-                    continue;
-                };
-                if !moves || keys.is_empty() {
-                    continue;
-                }
-                let storm = storm.as_ref().and_then(get).filter(|k| k.iter().any(|q| q.angle_between(Quat::IDENTITY) > 1e-3));
-                bones.insert(
-                    name.clone(),
-                    BoneLayer { group, m: keys.clone(), dirs: [fk, bk, lk, rk], storm },
-                );
-            }
-        }
-        (!bones.is_empty()).then_some(Self { bones })
-    }
-
-}
-
-static LAYERS: RwLock<Option<Arc<WindLayers>>> = RwLock::new(None);
-
-/// Make Sky's wind clips available to every render (static game data, loaded once).
-pub fn install_layers(layers: Option<Arc<WindLayers>>) {
-    if let Ok(mut g) = LAYERS.write() {
-        *g = layers;
-    }
-}
-
-pub fn installed_layers() -> Option<Arc<WindLayers>> {
-    LAYERS.read().ok().and_then(|g| g.clone())
-}
-
-// ---------------------------------------------------------------------------------------------
-// Periodic signals
 
 /// Where in its loop the wind is at `t`, in [0, 1).
 fn loop_phase(t: f32, period: f32) -> f32 {
@@ -411,7 +327,7 @@ fn sample_loop(keys: &[Quat], phase: f32) -> Quat {
     let align = |q: Quat| {
         let v = Vec4::from(q);
         if v.dot(p1) < 0.0 { -v } else { v }
-    };
+};
     let (p0, p2, p3) = (align(at(-1)), align(at(1)), align(at(2)));
     let f2 = f * f;
     let f3 = f2 * f;
@@ -448,7 +364,7 @@ fn clamp_rot(q: Quat, max: f32) -> Quat {
 fn blend(items: &[(Quat, f32)]) -> Quat {
     let Some(&(first, _)) = items.first() else {
         return Quat::IDENTITY;
-    };
+};
     let r = Vec4::from(first);
     let mut acc = Vec4::ZERO;
     for &(q, w) in items {
@@ -466,7 +382,6 @@ fn soft_amp(a: f32) -> f32 {
     if a <= 1.0 { a.max(0.0) } else { 1.0 + (a - 1.0) * 0.7 }
 }
 
-// ---------------------------------------------------------------------------------------------
 // Per-moment wind state
 
 /// The wind as one worn part feels it at one moment.
@@ -527,7 +442,7 @@ fn layer_offset(layer: &BoneLayer, f: &Felt) -> Quat {
     let g = match layer.group {
         Group::Cape => 0,
         Group::Hair => 1,
-    };
+};
     let (wm, wd) = lean_weights(f.lean[g]);
     let mut items = vec![(sample_loop(&layer.m, f.psi), wm)];
     for (k, keys) in layer.dirs.iter().enumerate() {
@@ -555,7 +470,7 @@ fn max_angle(name: &str) -> f32 {
         (true, false) => 28.0,
         (false, true) => 62.0,
         (false, false) => 38.0,
-    };
+};
     (deg as f32).to_radians()
 }
 
@@ -574,7 +489,7 @@ pub fn breeze_bone_weight(name: &str) -> Option<(f32, f32)> {
         0.55
     } else {
         0.2
-    };
+};
     if lower.contains("wing") || lower.contains("cap") {
         return Some((1.0, chain));
     }
@@ -629,7 +544,7 @@ fn parent_first(bones: &[Bone], n: usize) -> Vec<usize> {
             d += 1;
         }
         d
-    };
+};
     let mut order: Vec<usize> = (0..n).collect();
     if (0..n).all(|i| bones[i].parent.is_none_or(|p| p < i)) {
         return order;
@@ -652,18 +567,18 @@ fn apply_offsets(bones: &[Bone], posed_world: &mut [Mat4], offsets: &[Option<Qua
         let local = match parent {
             Some(p) => orig[p].inverse() * orig[i],
             None => orig[i],
-        };
+};
         let local = match offsets[i] {
             Some(q) => {
                 let (s, r, t) = local.to_scale_rotation_translation();
                 Mat4::from_scale_rotation_translation(s, (q * r).normalize(), t)
             }
             None => local,
-        };
+};
         posed_world[i] = match parent {
             Some(p) => posed_world[p] * local,
             None => local,
-        };
+};
         moved[i] = true;
     }
 }
@@ -726,7 +641,7 @@ pub fn apply_wind(
                 *a = match (*a, b) {
                     (Some(a), Some(b)) => Some(a.slerp(b, w)),
                     (a, b) => a.or(b),
-                };
+};
             }
         }
         apply_offsets(bones, posed_world, &offs);
@@ -738,91 +653,7 @@ fn smoothstep(x: f32) -> f32 {
     x * x * (3.0 - 2.0 * x)
 }
 
-// ---------------------------------------------------------------------------------------------
 // Secondary motion: the cape trails the kid
-
-/// Spring that carries the lean the kid's own motion gives one group (cape or hair).
-#[derive(Clone, Copy, Debug, Default, PartialEq)]
-pub struct LeanSpring {
-    pub x: Vec3,
-    pub v: Vec3,
-}
-
-/// Natural frequency (Hz) and damping ratio of the trailing cape: a soft overshoot, then rest.
-const SPRING_HZ: f32 = 1.2;
-const SPRING_ZETA: f32 = 0.5;
-/// Units/s of apparent wind that give a full directional lean (a run is about 12).
-const TRAIL_PER_SPEED: f32 = 1.0 / 13.0;
-
-impl LeanSpring {
-    pub fn step(&mut self, target: Vec3, dt: f32) {
-        let w = TAU * SPRING_HZ;
-        let mut left = dt.clamp(0.0, 0.25);
-        while left > 1e-6 {
-            let h = left.min(1.0 / 120.0);
-            let a = (target - self.x) * (w * w) - self.v * (2.0 * SPRING_ZETA * w);
-            self.v += a * h;
-            self.x += self.v * h;
-            left -= h;
-        }
-        let len = self.x.length();
-        if len > 1.6 {
-            self.x *= 1.6 / len;
-        }
-    }
-}
-
-/// Springs of one worn part, fed by how its chest and head move.
-#[derive(Clone, Debug, Default)]
-pub struct PartSprings {
-    last_t: Option<f32>,
-    anchors: [Option<Mat4>; 2],
-    pub springs: [LeanSpring; 2],
-}
-
-/// Where each group hangs, in its anchor's frame at rest: behind the chest and below the head.
-const ANCHORS: [(&str, &str, Vec3); 2] = [
-    ("M_chest", "M_spine3", Vec3::new(0.0, -1.2, 1.8)),
-    ("M_head", "M_neckTop", Vec3::new(0.0, -1.0, 1.4)),
-];
-
-impl PartSprings {
-    /// Advance to `t` from this part's pose and the kid's own motion; returns the trail per group.
-    pub fn update(&mut self, bones: &[Bone], posed_world: &[Mat4], t: f32, frame: &WindFrame) -> [Vec3; 2] {
-        let dt = self.last_t.map(|l| t - l);
-        let find = |a: &str, b: &str| bones.iter().position(|x| x.name == a).or_else(|| bones.iter().position(|x| x.name == b));
-        for g in 0..2 {
-            let (a, b, off) = ANCHORS[g];
-            let Some(i) = find(a, b).filter(|&i| i < posed_world.len()) else {
-                continue;
-            };
-            let now = posed_world[i];
-            match (dt, self.anchors[g]) {
-                // Same moment again (a tiled capture): keep the state.
-                (Some(dt), _) if dt.abs() < 1e-6 => continue,
-                (Some(dt), Some(prev)) if dt > 0.0 && dt <= 0.3 => {
-                    // A point hanging behind the anchor, carried by it from the last frame.
-                    let p_prev = prev.w_axis.truncate() + Vec3::new(off.x, off.y, off.z);
-                    let local = prev.inverse().transform_point3(p_prev);
-                    let p_now = now.transform_point3(local);
-                    let v_anim = (p_now - p_prev) / dt;
-                    let spin = Vec3::new(0.0, frame.avatar_yaw_rate, 0.0).cross(p_now);
-                    let v = v_anim + frame.avatar_velocity + spin;
-                    let air = -Vec3::new(v.x, 0.0, v.z) * TRAIL_PER_SPEED;
-                    let air = air.clamp_length_max(1.5);
-                    self.springs[g].step(air, dt);
-                }
-                // A capture starts from rest, so recordings do not depend on what came before.
-                _ if frame.capture => self.springs[g] = LeanSpring::default(),
-                // A stalled live frame: keep the lean (no pop), drop its speed.
-                _ => self.springs[g].v = Vec3::ZERO,
-            }
-            self.anchors[g] = Some(now);
-        }
-        self.last_t = Some(t);
-        [self.springs[0].x, self.springs[1].x]
-    }
-}
 
 thread_local! {
     static FRAME: RefCell<Option<WindFrame>> = const { RefCell::new(None) };
@@ -871,195 +702,7 @@ pub fn apply_ambient(bones: &[Bone], posed_world: &mut [Mat4], time_sec: f32, st
     }
 }
 
-// ---------------------------------------------------------------------------------------------
 // The studio's live wind: eased settings, fades and the kid's motion
-
-/// Eases the wind toward the user's settings so nothing pops, and measures the kid's motion.
-#[derive(Clone, Debug)]
-pub struct WindRuntime {
-    /// 0 = off, 1 = on.
-    pub blend: f32,
-    strength: f32,
-    gustiness: f32,
-    direction: f32,
-    /// The (preset, speed) whose period and cycles are live.
-    shape: Option<(WindPreset, f32)>,
-    fading: Option<(WindParams, f32)>,
-    /// Capture override: loop period in seconds.
-    pub period_override: Option<f32>,
-    last_pos: Option<Vec3>,
-    last_yaw: f32,
-    velocity: Vec3,
-    yaw_rate: f32,
-}
-
-impl Default for WindRuntime {
-    fn default() -> Self {
-        Self {
-            blend: 0.0,
-            strength: 0.0,
-            gustiness: 0.0,
-            direction: DEFAULT_DIRECTION_DEG.to_radians(),
-            shape: None,
-            fading: None,
-            period_override: None,
-            last_pos: None,
-            last_yaw: 0.0,
-            velocity: Vec3::ZERO,
-            yaw_rate: 0.0,
-        }
-    }
-}
-
-/// Seconds for the eased values to cover most of a change.
-const EASE_SEC: f32 = 0.45;
-/// Seconds a preset change crossfades over.
-const FADE_SEC: f32 = 0.9;
-
-fn wrap_pi(a: f32) -> f32 {
-    (a + std::f32::consts::PI).rem_euclid(TAU) - std::f32::consts::PI
-}
-
-impl WindRuntime {
-    /// The live shape with the eased values, before the on/off fade and capture override.
-    fn shaped(&self, s: &WindSettings) -> WindParams {
-        let mut shown = *s;
-        if let Some((preset, speed)) = self.shape {
-            shown.preset = preset;
-            shown.speed = speed;
-        }
-        let mut p = shown.params();
-        p.strength = self.strength;
-        p.gustiness = self.gustiness;
-        p.direction = self.direction;
-        p
-    }
-
-    fn finish(&self, mut p: WindParams) -> WindParams {
-        p.strength *= smoothstep(self.blend.clamp(0.0, 1.0));
-        if let Some(period) = self.period_override {
-            p = p.with_period(period);
-        }
-        p
-    }
-
-    /// Advance the easing by `dt` seconds toward `s`.
-    pub fn step(&mut self, dt: f32, s: &WindSettings) {
-        let dt = dt.clamp(0.0, 0.25);
-        if self.shape.is_none() {
-            self.snap(s);
-            self.blend = 0.0;
-        }
-        let k = 1.0 - (-dt * 3.0 / EASE_SEC).exp();
-        let on = if s.enabled { 1.0 } else { 0.0 };
-        // A linear ramp, eased by a smoothstep where it is used, so both ends are gentle.
-        let ramp = dt / EASE_SEC;
-        self.blend = if on > self.blend { (self.blend + ramp).min(on) } else { (self.blend - ramp).max(on) };
-        self.strength += (s.strength.clamp(0.0, 3.0) - self.strength) * k;
-        self.gustiness += (s.gustiness.clamp(0.0, 1.0) - self.gustiness) * k;
-        self.direction += wrap_pi(s.direction_deg.to_radians() - self.direction) * k;
-        if let Some((_, w)) = &mut self.fading {
-            *w -= dt / FADE_SEC;
-        }
-        if self.fading.is_some_and(|(_, w)| w <= 0.0) {
-            self.fading = None;
-        }
-        let shape = (s.preset, s.speed);
-        if self.shape != Some(shape) && self.fading.is_none() {
-            // Crossfade from the old loop to the new one.
-            let old = self.shaped(s);
-            self.shape = Some(shape);
-            self.fading = Some((old, 1.0));
-        }
-    }
-
-    /// Jump straight to `s` (captures, scene loads): no easing or fades left.
-    pub fn snap(&mut self, s: &WindSettings) {
-        self.blend = if s.enabled { 1.0 } else { 0.0 };
-        self.strength = s.strength.clamp(0.0, 3.0);
-        self.gustiness = s.gustiness.clamp(0.0, 1.0);
-        self.direction = s.direction_deg.to_radians();
-        self.shape = Some((s.preset, s.speed));
-        self.fading = None;
-    }
-
-    /// The live parameters (the shape that is current, not one still queued behind a fade).
-    pub fn params(&self, s: &WindSettings) -> WindParams {
-        self.finish(self.shaped(s))
-    }
-
-    /// Whether anything still moves (wind on, fading, or the kid trailing).
-    pub fn active(&self) -> bool {
-        self.blend > 1e-4 || self.fading.is_some()
-    }
-
-    /// Measure the kid's own motion from its world position and yaw (`dt` > 0 for live frames).
-    pub fn track_avatar(&mut self, dt: f32, pos: Vec3, yaw: f32) {
-        if let Some(last) = self.last_pos
-            && dt > 1e-4
-            && dt < 0.3
-        {
-            let k = 1.0 - (-dt / 0.06).exp();
-            let world_v = (pos - last) / dt;
-            // World → kid frame.
-            let v = Quat::from_rotation_y(-yaw) * world_v;
-            self.velocity += (v - self.velocity) * k;
-            let w = wrap_pi(yaw - self.last_yaw) / dt;
-            self.yaw_rate += (w - self.yaw_rate) * k;
-        } else if dt >= 0.3 {
-            self.velocity = Vec3::ZERO;
-            self.yaw_rate = 0.0;
-        }
-        self.last_pos = Some(pos);
-        self.last_yaw = yaw;
-    }
-
-    /// Stop feeding the kid's motion (a jump, a scene load, a capture).
-    pub fn forget_motion(&mut self) {
-        self.last_pos = None;
-        self.velocity = Vec3::ZERO;
-        self.yaw_rate = 0.0;
-    }
-
-    /// The frame to render.
-    pub fn frame(&self, s: &WindSettings, avatar_yaw: f32, motion: bool, capture: bool) -> WindFrame {
-        let fading = self.fading.map(|(p, w)| (self.finish(p), w));
-        WindFrame {
-            params: self.params(s),
-            fading,
-            avatar_yaw,
-            avatar_velocity: if motion { self.velocity } else { Vec3::ZERO },
-            avatar_yaw_rate: if motion { self.yaw_rate } else { 0.0 },
-            capture,
-            kid: 0,
-        }
-    }
-}
-
-/// How a recording lines up with the wind loop.
-#[derive(Clone, Copy, Debug, PartialEq)]
-pub struct CaptureFit {
-    pub frames: u32,
-    /// Loop period to use while recording (a whole number of loops spans the recording).
-    pub period: f32,
-}
-
-/// Fit a recording of `frames` at `fps` to a wind loop of `period` seconds. With `may_resize`
-/// (turntables) the recording is lengthened or shortened to whole loops when it is at least half
-/// a loop long; otherwise (emotes, short turntables) the loop is stretched to fit the recording.
-pub fn fit_capture(frames: u32, fps: u32, period: f32, may_resize: bool) -> CaptureFit {
-    let fps = fps.max(1) as f32;
-    let frames = frames.max(2);
-    let dur = frames as f32 / fps;
-    let period = period.max(0.05);
-    let loops = (dur / period).round().max(1.0);
-    if may_resize && dur >= 0.5 * period {
-        let frames = ((loops * period * fps).round() as u32).max(2);
-        CaptureFit { frames, period: frames as f32 / fps / loops }
-    } else {
-        CaptureFit { frames, period: dur / loops }
-    }
-}
 
 #[cfg(test)]
 mod tests;
