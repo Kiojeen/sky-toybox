@@ -9,9 +9,13 @@ authors.workspace = true
 [dependencies]
 anyhow.workspace = true
 cpal.workspace = true
-lewton.workspace = true
+lewton = { workspace = true, features = ["ogg"] }
+nanomp3 = { version = "0.2", default-features = false, features = ["alloc"] }
 serde.workspace = true
 sky-data.workspace = true
+
+[dev-dependencies]
+serde_json.workspace = true
 
 [features]
 default = ["vorbis"]

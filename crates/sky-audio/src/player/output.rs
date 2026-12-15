@@ -1,0 +1,300 @@
+//! The thread that owns the output stream: opens it when something starts to play, closes it
+//! when all is quiet, and opens it again when the device goes away.
+//!
+//! The [`Desk`] lives in the callback while a stream is open and comes back here when the
+//! stream is dropped, so closing the stream loses nothing.
+
+use std::sync::atomic::Ordering;
+use std::sync::mpsc::{Receiver, RecvTimeoutError, SyncSender, TrySendError, sync_channel};
+use std::sync::{Arc, Mutex};
+use std::time::{Duration, Instant};
+
+use anyhow::{Context, Result, anyhow};
+use cpal::traits::{DeviceTrait, HostTrait, StreamTrait};
+use cpal::{ErrorKind, FromSample, SampleFormat, SizedSample};
+
+use crate::mix::{BLOCK, RATE};
+
+use super::Status;
+use super::desk::{Cmd, Desk, Old};
+use super::shared::{Pace, Shared};
+
+/// Quiet time after which the stream is closed. Long enough that clicking through a list does
+/// not open a stream for every sound.
+const IDLE: Duration = Duration::from_secs(4);
+/// How often an open stream is looked after.
+const TICK: Duration = Duration::from_millis(200);
+/// How often sound is taken when there is no device to take it.
+const PULL: Duration = Duration::from_millis(5);
+/// Time between tries when the device keeps failing.
+const RETRY: Duration = Duration::from_millis(500);
+
+/// Brings the desk home when the stream drops its callback.
+struct Carrier {
+    desk: Option<Box<Desk>>,
+    home: SyncSender<Box<Desk>>,
+}
+
+impl Drop for Carrier {
+    fn drop(&mut self) {
+        if let Some(d) = self.desk.take() {
+            let _ = self.home.try_send(d);
+        }
+    }
+}
+
+struct Line {
+    _stream: cpal::Stream,
+    home: Receiver<Box<Desk>>,
+    quiet: Option<Instant>,
+}
+
+pub(super) struct Control {
+    shared: Arc<Shared>,
+    status: Arc<Mutex<Status>>,
+    /// Never open a device.
+    silent: bool,
+    desk: Option<Box<Desk>>,
+    tx: SyncSender<Cmd>,
+    trash: Receiver<Old>,
+    line: Option<Line>,
+    /// Sound is taken by the clock and thrown away since this moment, up to this frame.
+    pull: Option<(Instant, u64)>,
+    tried: Option<Instant>,
+}
+
+/// Commands on their way to the callback.
+const QUEUE: usize = 256;
+
+impl Control {
+    pub fn new(shared: Arc<Shared>, status: Arc<Mutex<Status>>, silent: bool) -> Self {
+        let (desk, tx, trash) = Self::desk(&shared);
+        Self { shared, status, silent, desk: Some(desk), tx, trash, line: None, pull: None, tried: None }
+    }
+
+    fn desk(shared: &Arc<Shared>) -> (Box<Desk>, SyncSender<Cmd>, Receiver<Old>) {
+        let (tx, rx) = sync_channel(QUEUE);
+        let (trash_tx, trash) = sync_channel(64);
+        (Box::new(Desk::new(Arc::clone(shared), rx, trash_tx)), tx, trash)
+    }
+
+    /// Runs until the player is dropped.
+    pub fn run(mut self, orders: &Receiver<Cmd>) {
+        loop {
+            let wait = match (&self.line, &self.pull) {
+                (Some(_), _) => Some(TICK),
+                (None, Some(_)) => Some(PULL),
+                (None, None) => None,
+            };
+            let first = match wait {
+                Some(t) => match orders.recv_timeout(t) {
+                    Ok(c) => Some(c),
+                    Err(RecvTimeoutError::Timeout) => None,
+                    Err(RecvTimeoutError::Disconnected) => return,
+                },
+                None => match orders.recv() {
+                    Ok(c) => Some(c),
+                    Err(_) => return,
+                },
+            };
+            for cmd in first.into_iter().chain(std::iter::from_fn(|| orders.try_recv().ok())) {
+                self.feed(cmd);
+            }
+            self.tend();
+            while self.trash.try_recv().is_ok() {}
+        }
+    }
+
+    fn feed(&mut self, cmd: Cmd) {
+        let mut cmd = cmd;
+        let start = Instant::now();
+        loop {
+            match self.tx.try_send(cmd) {
+                Ok(()) => return,
+                // The desk went down with its stream; `tend` makes a new one.
+                Err(TrySendError::Disconnected(_)) => return,
+                Err(TrySendError::Full(back)) => cmd = back,
+            }
+            match &mut self.desk {
+                Some(d) => {
+                    while self.trash.try_recv().is_ok() {}
+                    d.settle();
+                }
+                None if start.elapsed() > Duration::from_millis(300) => {
+                    // The callback has stopped taking commands.
+                    self.shared.broken.store(true, Ordering::Relaxed);
+                    self.tend();
+                }
+                None => {
+                    while self.trash.try_recv().is_ok() {}
+                    std::thread::sleep(Duration::from_millis(1));
+                }
+            }
+        }
+    }
+
+    fn tend(&mut self) {
+        if let Some(line) = &mut self.line {
+            if self.shared.busy.load(Ordering::Relaxed) {
+                line.quiet = None;
+            } else {
+                line.quiet.get_or_insert_with(Instant::now);
+            }
+            if self.shared.broken.load(Ordering::Relaxed) || line.quiet.is_some_and(|t| t.elapsed() > IDLE) {
+                self.close();
+            }
+        }
+        let Some(desk) = &mut self.desk else { return };
+        if let Some((since, taken)) = &mut self.pull {
+            let mut buf = [[0.0f32; 2]; BLOCK];
+            let due = (since.elapsed().as_secs_f64() * f64::from(RATE)) as u64;
+            // After a pause of the whole machine there is no point in catching up.
+            *taken = (*taken).max(due.saturating_sub(u64::from(RATE) / 4));
+            while *taken + BLOCK as u64 <= due {
+                // Heard when the clock gets to it, not now: several blocks can be due at once.
+                let after = Duration::from_secs_f64(*taken as f64 / f64::from(RATE));
+                desk.fill(&mut buf, self.shared.at(*since + after));
+                *taken += BLOCK as u64;
+            }
+            if !desk.sounding() {
+                self.pull = None;
+                desk.settle();
+            }
+            return;
+        }
+        desk.settle();
+        if !desk.sounding() {
+            return;
+        }
+        if !self.silent && self.tried.is_none_or(|t| t.elapsed() > RETRY) {
+            self.tried = Some(Instant::now());
+            let problem = match self.open() {
+                Ok(name) => {
+                    self.say(Some(name), None);
+                    return;
+                }
+                Err(e) => format!("{e:#}"),
+            };
+            self.say(None, Some(problem));
+        }
+        // Without a device the clock still runs, so a film can be watched in silence.
+        if let Some(desk) = &mut self.desk {
+            desk.set_rate(RATE);
+            self.pull = Some((Instant::now(), 0));
+        }
+    }
+
+    fn say(&self, device: Option<String>, problem: Option<String>) {
+        *self.status.lock().unwrap_or_else(|e| e.into_inner()) = Status { device, problem };
+    }
+
+    fn close(&mut self) {
+        let Some(line) = self.line.take() else { return };
+        let Line { _stream: stream, home, .. } = line;
+        drop(stream);
+        self.take_home(&home);
+        self.shared.broken.store(false, Ordering::Relaxed);
+        self.shared.busy.store(false, Ordering::Relaxed);
+    }
+
+    fn take_home(&mut self, home: &Receiver<Box<Desk>>) {
+        self.desk = home.recv_timeout(Duration::from_secs(1)).ok();
+        if self.desk.is_none() {
+            // The device's driver never let go of the callback. Start over with an empty one.
+            let (desk, tx, trash) = Self::desk(&self.shared);
+            (self.desk, self.tx, self.trash) = (Some(desk), tx, trash);
+        }
+    }
+
+    fn open(&mut self) -> Result<String> {
+        let device = cpal::default_host().default_output_device().context("No sound output found")?;
+        let name = device.description().map_or_else(|_| "Default output".into(), |d| d.name().to_string());
+        let config = device.default_output_config().with_context(|| format!("{name} gives no sound format"))?;
+        // Mixes are 48 kHz, so ask for that where the device can do it.
+        let config = if config.sample_rate() == RATE {
+            config
+        } else {
+            let same = device.supported_output_configs().ok().into_iter().flatten();
+            same.filter(|c| c.channels() == config.channels() && c.sample_format() == config.sample_format())
+                .find_map(|c| c.try_with_sample_rate(RATE))
+                .unwrap_or(config)
+        };
+        let format = config.sample_format();
+        let cfg: cpal::StreamConfig = config.into();
+        let (home_tx, home) = sync_channel(1);
+        let Some(mut desk) = self.desk.take() else { return Err(anyhow!("no player")) };
+        desk.set_rate(cfg.sample_rate);
+        let carrier = Carrier { desk: Some(desk), home: home_tx };
+        let shared = Arc::clone(&self.shared);
+        let stream = match format {
+            SampleFormat::F32 => build::<f32>(&device, cfg, carrier, shared),
+            SampleFormat::I16 => build::<i16>(&device, cfg, carrier, shared),
+            SampleFormat::U16 => build::<u16>(&device, cfg, carrier, shared),
+            SampleFormat::I32 => build::<i32>(&device, cfg, carrier, shared),
+            SampleFormat::F64 => build::<f64>(&device, cfg, carrier, shared),
+            SampleFormat::I8 => build::<i8>(&device, cfg, carrier, shared),
+            SampleFormat::U8 => build::<u8>(&device, cfg, carrier, shared),
+            other => {
+                drop(carrier);
+                Err(anyhow!("{name} wants {other} samples, which are not supported"))
+            }
+        }
+        .and_then(|s| s.play().context("The sound output does not start").map(|()| s));
+        match stream {
+            Ok(stream) => {
+                self.line = Some(Line { _stream: stream, home, quiet: None });
+                Ok(format!("{name}, {} kHz", f64::from(cfg.sample_rate) / 1000.0))
+            }
+            Err(e) => {
+                self.take_home(&home);
+                Err(e)
+            }
+        }
+    }
+}
+
+impl Drop for Control {
+    fn drop(&mut self) {
+        self.close();
+    }
+}
+
+fn build<T>(device: &cpal::Device, cfg: cpal::StreamConfig, mut carrier: Carrier, shared: Arc<Shared>) -> Result<cpal::Stream>
+where
+    T: SizedSample + FromSample<f32> + Send + 'static,
+{
+    let channels = usize::from(cfg.channels.max(1));
+    let rate = f64::from(cfg.sample_rate.max(1));
+    let mut block = [[0.0f32; 2]; BLOCK];
+    let mut pace = Pace::default();
+    let broken = Arc::clone(&shared);
+    let data = move |out: &mut [T], info: &cpal::OutputCallbackInfo| {
+        let Some(desk) = &mut carrier.desk else { return };
+        let t = info.timestamp();
+        // How long until this block is heard. Some drivers report nonsense; half a second is
+        // more than any of them really hold back.
+        let ahead = t.playback.saturating_duration_since(t.callback).min(Duration::from_millis(500));
+        let start = pace.next(shared.now() + ahead.as_nanos() as u64, (out.len() / channels) as f64 / rate);
+        for (n, chunk) in out.chunks_mut(BLOCK * channels).enumerate() {
+            let frames = chunk.len() / channels;
+            let buf = &mut block[..frames];
+            desk.fill(buf, start + ((n * BLOCK) as f64 / rate * 1e9) as u64);
+            for (f, o) in buf.iter().zip(chunk.chunks_mut(channels)) {
+                if let [mono] = o {
+                    *mono = T::from_sample((f[0] + f[1]) * 0.5);
+                } else {
+                    for (c, x) in o.iter_mut().enumerate() {
+                        *x = T::from_sample(f.get(c).copied().unwrap_or(0.0));
+                    }
+                }
+            }
+        }
+    };
+    let err = move |e: cpal::Error| {
+        // Dropouts and changes of route mend themselves.
+        if matches!(e.kind(), ErrorKind::DeviceNotAvailable | ErrorKind::StreamInvalidated | ErrorKind::HostUnavailable) {
+            broken.broken.store(true, Ordering::Relaxed);
+        }
+    };
+    device.build_output_stream::<T, _, _>(cfg, data, err, None).context("The sound output cannot be opened")
+}

@@ -349,6 +349,10 @@ pub struct SoundClip {
     /// Start again when the sound runs out before the clip does.
     #[serde(default)]
     pub looping: bool,
+    /// Effects over the whole sound, as the Audio section stores them (`FxSettings` in
+    /// `sky-audio`). `start`, `trim` and `secs` count what is heard after them.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub effects: Option<serde_json::Value>,
 }
 
 impl SoundClip {
