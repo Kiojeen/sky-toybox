@@ -70,7 +70,7 @@ pub const GUIDES: &[Guide] = &[
         steps: &[
             Step {
                 title: "Each section does one job",
-                text: "Dress kids in Avatar, explore levels in World, make films in Film, look into pictures and sounds in Textures and Audio, and prepare a figure in Print. They share one project: the kid you dress here is the one you film and print.",
+                text: "Dress kids in Avatar, explore levels in World, watch your game in Live, make films in Film, look into pictures and sounds in Textures and Audio, and prepare a figure in Print. They share one project: the kid you dress here is the one you film and print.",
                 at: &[At::Rail(Section::Avatar)],
                 done: Done::Read,
             },
@@ -354,6 +354,38 @@ pub const GUIDES: &[Guide] = &[
                 title: "Use it",
                 text: "Add to film puts it on the timeline as you hear it. Export saves one sound, the marked ones or a whole bank as WAV files.",
                 at: &[At::Named("Add to film"), At::Tab("Export")],
+                done: Done::Read,
+            },
+        ],
+    },
+    Guide {
+        id: "live",
+        title: "Watch your game",
+        about: "Follow the running game, fly around in its world, and keep a moment of it.",
+        section: Section::Live,
+        steps: &[
+            Step {
+                title: "The app follows Sky",
+                text: "Start Sky and go somewhere. The level you enter opens here too. Only the level's name is read, from the game's own log.",
+                at: &[At::Panel("Game"), At::Tab("Game")],
+                done: Done::Read,
+            },
+            Step {
+                title: "Fly where you like",
+                text: "Drag to look around, W A S D to fly, Q and E for down and up. Your kid in the game stays where it is. This panel sets the speed and what is shown.",
+                at: &[At::Panel("View"), At::Tab("View")],
+                done: Done::Read,
+            },
+            Step {
+                title: "See the people too, if you want",
+                text: "The add-on also shows you, the people around you, creatures and the light of the moment. It is unofficial and Sky's terms may not allow it, so read the note first. It can be removed at any time.",
+                at: &[At::Panel("Game"), At::Tab("Game")],
+                done: Done::Read,
+            },
+            Step {
+                title: "Keep a moment",
+                text: "Keep this moment turns what you see into a scene of your project, to take pictures of in World or to film. The button works once a level is open.",
+                at: &[At::Named("Keep this moment")],
                 done: Done::Read,
             },
         ],

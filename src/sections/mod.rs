@@ -4,6 +4,7 @@
 pub mod audio;
 pub mod film;
 pub mod home;
+pub mod live;
 pub mod print;
 pub mod studio;
 pub mod textures;
@@ -58,6 +59,7 @@ pub trait Pane {
 pub struct Sections {
     pub audio: audio::Sounds,
     pub home: home::Home,
+    pub live: live::Live,
     pub studio: studio::Studio,
     pub film: film::Film,
     pub print: print::Print,
@@ -66,7 +68,7 @@ pub struct Sections {
 
 impl Sections {
     pub fn new(prefs: &Prefs) -> Self {
-        Self { audio: audio::Sounds::new(prefs), home: home::Home::default(), studio: studio::Studio::new(prefs), film: film::Film::new(prefs), print: print::Print::new(prefs), textures: textures::Textures::new(prefs) }
+        Self { audio: audio::Sounds::new(prefs), home: home::Home::default(), live: live::Live::new(prefs), studio: studio::Studio::new(prefs), film: film::Film::new(prefs), print: print::Print::new(prefs), textures: textures::Textures::new(prefs) }
     }
 
     pub fn get(&mut self, section: Section) -> &mut dyn Pane {
@@ -75,6 +77,7 @@ impl Sections {
                 self.studio.now = section;
                 &mut self.studio
             }
+            Section::Live => &mut self.live,
             Section::Film => &mut self.film,
             Section::Textures => &mut self.textures,
             Section::Audio => &mut self.audio,

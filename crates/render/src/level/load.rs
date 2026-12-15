@@ -63,7 +63,7 @@ impl<'a> TextureTable<'a> {
     }
 }
 
-fn solid(rgba: [u8; 4], srgb: bool) -> Upload {
+pub(super) fn solid(rgba: [u8; 4], srgb: bool) -> Upload {
     Upload {
         width: 1,
         height: 1,
@@ -127,16 +127,20 @@ fn load_baked(install: &GameInstall, info: &LevelInfo, progress: &Progress) -> R
     Ok((baked, clouds))
 }
 
-/// Reads a texture as the GPU will hold it. Compressed files with a full mip chain go up as they
-/// are, single-channel ones included (the shaders spread those, see `Textures::masks`).
-fn load_texture(path: &Path, bc_supported: bool) -> Result<Upload> {
-    let img = ktx::load(path)?;
-    let full_chain = img.levels.len() > img.width.max(img.height).ilog2() as usize;
+/// Reads a texture as the GPU will hold it.
+pub fn load_texture(path: &Path, bc_supported: bool) -> Result<Upload> {
+    texture_for(ktx::load(path)?, bc_supported).with_context(|| format!("preparing {}", path.display()))
+}
+
+/// A texture as the GPU will hold it. Compressed ones with a full mip chain go up as they are,
+/// single-channel ones included (the shaders spread those, see `Textures::masks`).
+pub fn texture_for(img: ktx::KtxImage, bc_supported: bool) -> Result<Upload> {
+    let full_chain = img.levels.len() > img.width.max(img.height).max(1).ilog2() as usize;
     let aligned = img.width.is_multiple_of(4) && img.height.is_multiple_of(4);
     if bc_supported && img.codec == ktx::Codec::Bc4 && full_chain && aligned {
         return Ok(Upload { width: img.width, height: img.height, format: wgpu::TextureFormat::Bc4RUnorm, levels: img.levels });
     }
-    ktx::prepare_upload(&img, bc_supported).with_context(|| format!("preparing {}", path.display()))
+    ktx::prepare_upload(&img, bc_supported)
 }
 
 /// One file to read on a worker.

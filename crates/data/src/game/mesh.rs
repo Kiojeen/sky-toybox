@@ -66,7 +66,7 @@ pub struct MeshMarker {
     pub pos: Vec3,
 }
 
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, Default)]
 pub struct Mesh {
     /// Name stored in the file header.
     pub name: String,

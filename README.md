@@ -15,6 +15,7 @@ everything from your own copy of the game and ships none of it.
 | **Home** | Recent projects, work found after a crash, tutorials, an example film |
 | **Avatar** | Every piece of clothing and every emote in the game, dyes, joint posing, 26 drawing styles, pictures up to 8K, models for Blender and other programs |
 | **World** | Levels with their own light, weather, water, clouds, grass and flowers. Walk or glide through them, move the sun, place kids and scenery |
+| **Live** | Follows the running game into each level and lets you fly there by yourself. An optional add-on also shows the people, creatures and light the game has loaded; see [docs/live.md](docs/live.md) before using it |
 | **Film** | Shots on a timeline with moving cameras, emotes, walks, titles and sound, saved as video |
 | **Textures** | View, adjust, paint over and export any texture. The game's packed atlases open ready cut, with names, crops and colours from their Lua files, and loose pictures can be packed into a new atlas with its own Lua |
 | **Audio** | Listen to every sound and piece of music, cut out parts, add effects, save as WAV |

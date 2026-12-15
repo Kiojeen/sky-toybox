@@ -76,7 +76,7 @@ pub fn draw(rig: &Rig, r: &mut LevelRenderer, scene: &SceneData, eye: Eye, chang
 }
 
 /// [`draw`] with a choice of hidden and highlighted objects.
-fn draw_some(
+pub fn draw_some(
     rig: &Rig,
     r: &mut LevelRenderer,
     scene: &SceneData,

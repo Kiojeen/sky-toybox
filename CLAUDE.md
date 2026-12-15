@@ -29,6 +29,9 @@ history, preferences). What does not need the app's window is in `crates/`:
 | `render` | Stage and level renderers | data, exchange |
 | `film` | Film model, camera language, encoding | data |
 | `print` | Watertight solids, stands, checks, STL/3MF | data, exchange |
+| `capture` | What the layer and the app say to each other, and the local channel | nothing here |
+| `layer` | Vulkan layer that runs inside the game; small, passive, built by `live` | capture |
+| `live` | Following the game, installing the layer, rebuilding its world (`docs/live.md`) | data, capture |
 
 Nothing but the app itself is called after the game: the app, its repository and its program are
 "Sky Toybox" / `sky-toybox`, while crates, types and functions have no `sky` prefix.

@@ -32,6 +32,8 @@ exchange.workspace = true
 suggest.workspace = true
 film.workspace = true
 print.workspace = true
+capture.workspace = true
+live.workspace = true
 
 [workspace]
 resolver = "3"
@@ -53,8 +55,11 @@ exchange = { path = "crates/exchange" }
 suggest = { path = "crates/suggest" }
 film = { path = "crates/film" }
 print = { path = "crates/print" }
+capture = { path = "crates/capture" }
+live = { path = "crates/live" }
 
 anyhow = "1"
+ash = { version = "0.38", default-features = false }
 arboard = { version = "3.7", default-features = false, features = ["image-data"] }
 bcn-decode = "0.1"
 bytemuck = { version = "1.25", features = ["derive"] }
@@ -104,3 +109,9 @@ lto = false
 codegen-units = 16
 incremental = true
 strip = false
+
+# The Vulkan layer, which the app carries (see crates/live/build.rs). Panics must unwind: one of
+# the layer's own is caught there and never reaches the game.
+[profile.layer]
+inherits = "release"
+opt-level = "s"

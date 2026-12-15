@@ -101,6 +101,7 @@ pub fn level_size(codec: Codec, w: u32, h: u32) -> u64 {
     }
 }
 
+#[derive(Clone)]
 pub struct KtxImage {
     pub width: u32,
     pub height: u32,

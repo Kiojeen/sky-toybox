@@ -2,6 +2,7 @@
 
 use glam::{UVec3, Vec3};
 use data::game::ktx::Upload;
+use std::collections::HashMap;
 
 use super::scene::{SceneData, TexId};
 
@@ -17,6 +18,20 @@ impl Textures {
             views: scene.textures.iter().map(|t| texture_2d(device, queue, &t.upload, &t.name)).collect(),
             single_channel: scene.textures.iter().map(|t| t.upload.format == wgpu::TextureFormat::Bc4RUnorm).collect(),
         }
+    }
+
+    /// As [`Self::upload`], but keeps what is in `held` by name and lets go of what the scene
+    /// does not use.
+    pub fn update(device: &wgpu::Device, queue: &wgpu::Queue, scene: &SceneData, held: &mut HashMap<String, (wgpu::TextureView, bool)>) -> Self {
+        let mut now = HashMap::with_capacity(scene.textures.len());
+        for t in &scene.textures {
+            let old = held.remove(&t.name).filter(|_| t.upload.levels.is_empty());
+            let new = || (texture_2d(device, queue, &t.upload, &t.name), t.upload.format == wgpu::TextureFormat::Bc4RUnorm);
+            now.insert(t.name.clone(), old.unwrap_or_else(new));
+        }
+        *held = now;
+        let (views, single_channel) = scene.textures.iter().map(|t| held[&t.name].clone()).unzip();
+        Self { views, single_channel }
     }
 
     pub fn group(&self, device: &wgpu::Device, label: &str, layout: &wgpu::BindGroupLayout, ids: &[TexId]) -> wgpu::BindGroup {
