@@ -52,7 +52,7 @@ fn conversion_matches_the_standard() {
         let (values, slack): (Vec<f64>, f64) = match layout {
             Layout::Yuv420 => (out.iter().map(|&v| f64::from(v)).collect(), 0.52),
             _ => {
-                let wide = out.chunks_exact(2).map(|b| f64::from(u16::from_le_bytes([b[0], b[1]])) / 4.0);
+                let wide = out.as_chunks().0.iter().map(|b| f64::from(u16::from_le_bytes(*b)) / 4.0);
                 (wide.collect(), 0.14)
             }
         };
@@ -184,13 +184,14 @@ fn gif_leaves_still_parts_alone() {
 fn gif_handles_see_through_frames() {
     let (w, h) = (32, 32);
     let dot = |x0: usize| -> Vec<u8> {
-        (0..w * h).flat_map(|i| if (x0..x0 + 8).contains(&(i % w)) { [250, 40, 40, 255] } else { [0; 4] }).collect()
+        let colour = |x: usize| if (x0..x0 + 8).contains(&x) { [250, 40, 40, 255] } else { [0; 4] };
+        (0..w * h).flat_map(|i| colour(i % w)).collect()
     };
     let film: Vec<_> = (0..4).map(|n| dot(n * 6)).collect();
     let shown = view(&gif(w, h, Fps::F25, &film).0);
     assert_eq!(shown.len(), 4);
     for (want, (got, _)) in film.iter().zip(&shown) {
-        for (a, b) in want.chunks_exact(4).zip(got) {
+        for (a, b) in want.as_chunks::<4>().0.iter().zip(got) {
             assert_eq!(a[3], b[3], "nothing of the last frame may stay");
         }
     }
@@ -214,7 +215,8 @@ fn gif_export_decodes() {
     let dir = Scratch::new("gif");
     let path = dir.file("film.gif");
     let settings =
-        VideoSettings { width: 320, height: 180, fps: Fps::F25, format: VideoFormat::Gif, ..Default::default() };
+        VideoSettings { width: 320, height: 180, fps: Fps::F25, ..Default::default() };
+    let settings = VideoSettings { format: VideoFormat::Gif, ..settings };
     let done = export(&path, &settings, Backend::BuiltIn, 50);
     assert!(done.notes.is_empty());
     let video = probe(&ffmpeg, &path, "v:0", "width,height,nb_read_frames,duration");
@@ -248,7 +250,7 @@ fn png_sequence_is_exact() {
         let info = reader.next_frame(&mut got).unwrap();
         got.truncate(info.buffer_size());
         if info.color_type == png::ColorType::Rgb {
-            got = got.chunks_exact(3).flat_map(|p| [p[0], p[1], p[2], 255]).collect();
+            got = got.as_chunks::<3>().0.iter().flat_map(|p| [p[0], p[1], p[2], 255]).collect();
         }
         assert!(got == *want, "frame {n}");
     }

@@ -136,7 +136,7 @@ fn track(b: &[u8], mdat: &std::ops::Range<usize>) -> Track {
         timescale: u32_at(mdhd, 12),
         samples,
         delta: times[0][1],
-        keys: if has("stss") { table(find(stbl, "stss"), 1).into_iter().map(|r| r[0]).collect() } else { vec![] },
+        keys: if has("stss") { table(find(stbl, "stss"), 1).concat() } else { vec![] },
         edit,
         entry: (entry.0, entry.1.to_vec()),
     }

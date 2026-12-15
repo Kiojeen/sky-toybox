@@ -117,21 +117,19 @@ impl Encoder {
         }
         let part = Part::beside(path, "video");
         let stop = Canceller::default();
-        let (sink, encoder): (Box<dyn Sink>, String) = match settings.format {
-            VideoFormat::Gif => {
-                (Box::new(gif::Gif::new(part.path(), settings, stop.clone())?), "Built-in encoder".into())
-            }
-            VideoFormat::PngSequence => {
-                (Box::new(images::Images::new(part.path(), settings, stop.clone())?), "Built-in encoder".into())
-            }
+        let mut encoder = Backend::BuiltIn.description();
+        let file = part.path();
+        let sink: Box<dyn Sink> = match settings.format {
+            VideoFormat::Gif => Box::new(gif::Gif::new(file, settings, stop.clone())?),
+            VideoFormat::PngSequence => Box::new(images::Images::new(file, settings, stop.clone())?),
             format => match backend.ffmpeg_for(format) {
                 Some(ffmpeg) => {
-                    let pipe = ffmpeg::Pipe::new(ffmpeg.clone(), part.path(), settings, length, stop.clone())?;
-                    (Box::new(pipe), backend.description())
+                    encoder = backend.description();
+                    let ffmpeg = ffmpeg.clone();
+                    Box::new(ffmpeg::Pipe::new(ffmpeg, file, settings, length, stop.clone())?)
                 }
                 None if format == VideoFormat::Mp4H264 => {
-                    let built_in = builtin::BuiltIn::new(part.path(), settings, stop.clone())?;
-                    (Box::new(built_in), Backend::BuiltIn.description())
+                    Box::new(builtin::BuiltIn::new(file, settings, stop.clone())?)
                 }
                 None => bail!("{} needs ffmpeg with the right encoder.", format.label()),
             },
@@ -193,8 +191,10 @@ impl Encoder {
     pub fn finish(self) -> Result<Finished> {
         let Self { mut sink, part, settings, target, encoder, stop, frames, .. } = self;
         ensure!(frames > 0, "There are no frames to save.");
-        let notes = sink.finish()?;
+        let done = sink.finish();
+        // Let go of the file first; `part` removes it if anything went wrong.
         drop(sink);
+        let notes = done?;
         stop.check()?;
         let bytes = size_of(part.path()).context("The encoder left no file.")?;
         part.keep_as(&target)

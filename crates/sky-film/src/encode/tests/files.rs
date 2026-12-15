@@ -4,6 +4,7 @@ use std::sync::Mutex;
 use std::time::{Duration, Instant};
 
 use super::super::colour::{Converter, Layout};
+use super::super::ffmpeg::Pipe;
 use super::*;
 
 /// Tests that start large encodes or look for leftover processes take turns.
@@ -21,7 +22,8 @@ fn check_film(ffmpeg: &Backend, path: &Path, s: &VideoSettings, frames: usize) -
         ffmpeg,
         path,
         "v:0",
-        "width,height,r_frame_rate,avg_frame_rate,nb_read_frames,start_time,duration,color_range,color_space,color_transfer,color_primaries",
+        "width,height,r_frame_rate,nb_read_frames,start_time,duration,\
+         color_range,color_space,color_transfer,color_primaries",
     );
     let (w, h) = s.coded_size();
     assert_eq!(video["width"], w.to_string());
@@ -38,7 +40,8 @@ fn check_film(ffmpeg: &Backend, path: &Path, s: &VideoSettings, frames: usize) -
         assert_eq!(video[key], "bt709", "{key}");
     }
 
-    let raw = decode(ffmpeg, path, &["-map", "0:v:0", "-fps_mode", "passthrough", "-pix_fmt", "yuv420p", "-f", "rawvideo"]);
+    let planes = ["-map", "0:v:0", "-fps_mode", "passthrough", "-pix_fmt", "yuv420p", "-f", "rawvideo"];
+    let raw = decode(ffmpeg, path, &planes);
     let converter = Converter::new(s, Layout::Yuv420);
     let mut wanted = Vec::new();
     let mut total = 0.0;
@@ -54,7 +57,7 @@ fn check_film(ffmpeg: &Backend, path: &Path, s: &VideoSettings, frames: usize) -
         assert_eq!((sound["sample_rate"].as_str(), sound["channels"].as_str()), ("48000", "2"));
         assert!(sound["start_time"].parse::<f64>().unwrap().abs() < 0.001, "{sound:?}");
         let bytes = decode(ffmpeg, path, &["-map", "0:a:0", "-f", "f32le"]);
-        let got: Vec<f32> = bytes.chunks_exact(4).map(|b| f32::from_le_bytes(b.try_into().unwrap())).collect();
+        let got: Vec<f32> = bytes.as_chunks().0.iter().map(|b| f32::from_le_bytes(*b)).collect();
         let behind = lag(&music(seconds), &got);
         assert!(behind.abs() <= 48, "the sound is {behind} samples late");
         let length = got.len() as f64 / 96_000.0;
@@ -181,9 +184,10 @@ fn prores_4444_keeps_alpha() {
     let mut encoder = Encoder::open(&path, &settings, None, ffmpeg.clone()).unwrap();
     encoder.push_frame(&rgba).unwrap();
     encoder.finish().unwrap();
-    let back = decode(&ffmpeg, &path, &["-vf", "format=yuva444p10le,alphaextract,format=gray10le", "-f", "rawvideo"]);
-    for (x, b) in back.chunks_exact(2).take(256).enumerate() {
-        let alpha = f32::from(u16::from_le_bytes([b[0], b[1]])) * 255.0 / 1023.0;
+    let filter = "format=yuva444p10le,alphaextract,format=gray10le";
+    let back = decode(&ffmpeg, &path, &["-vf", filter, "-f", "rawvideo"]);
+    for (x, b) in back.as_chunks().0.iter().take(256).enumerate() {
+        let alpha = f32::from(u16::from_le_bytes(*b)) * 255.0 / 1023.0;
         assert!((alpha - x as f32).abs() <= 2.0, "{alpha} at {x}");
     }
 }
@@ -215,7 +219,8 @@ fn bit_rate_is_kept() {
     backends.extend(ffmpeg("bit_rate_is_kept"));
     for backend in backends {
         let settings =
-            VideoSettings { quality: Quality::Bitrate { kbps: 400 }, audio: None, ..small(VideoFormat::Mp4H264) };
+            VideoSettings { quality: Quality::Bitrate { kbps: 400 }, ..small(VideoFormat::Mp4H264) };
+        let settings = VideoSettings { audio: None, ..settings };
         let done = export(&dir.file("film.mp4"), &settings, backend, 90);
         let kbps = done.bytes as f64 * 8.0 / 1000.0 / done.seconds;
         eprintln!("{}: {kbps:.0} kbit/s", done.encoder);
@@ -297,7 +302,7 @@ fn cancelling_from_another_thread_frees_a_waiting_push() {
     let mut backends = vec![Backend::BuiltIn];
     backends.extend(ffmpeg("cancelling_from_another_thread_frees_a_waiting_push"));
     for backend in backends {
-        let settings = VideoSettings { width: 1920, height: 1080, quality: Quality::Best, ..Default::default() };
+        let settings = VideoSettings { quality: Quality::Best, ..Default::default() };
         let mut encoder = Encoder::open(&dir.file("film.mp4"), &settings, None, backend).unwrap();
         let canceller = encoder.canceller();
         let frame = picture(1920, 1080, 1);
@@ -322,13 +327,14 @@ fn cancelling_from_another_thread_frees_a_waiting_push() {
 #[test]
 fn a_dying_ffmpeg_is_reported_with_its_own_words() {
     let _turn = turn();
-    let Some(Backend::Ffmpeg(found)) = ffmpeg("a_dying_ffmpeg_is_reported_with_its_own_words") else { return };
+    let found = ffmpeg("a_dying_ffmpeg_is_reported_with_its_own_words");
+    let Some(Backend::Ffmpeg(found)) = found else { return };
     let dir = Scratch::new("words");
     // A folder where the file should go makes ffmpeg give up at once.
     let blocked = dir.file("blocked");
     std::fs::create_dir(&blocked).unwrap();
-    let settings = small(VideoFormat::Mp4H264);
-    let mut sink = super::super::ffmpeg::Pipe::new(found, &blocked, &VideoSettings { audio: None, ..settings }, None, Canceller::default()).unwrap();
+    let settings = VideoSettings { audio: None, ..small(VideoFormat::Mp4H264) };
+    let mut sink = Pipe::new(found, &blocked, &settings, None, Canceller::default()).unwrap();
     let frame = picture(480, 272, 0);
     let error = loop {
         if let Err(e) = Sink::frame(&mut sink, &frame) {

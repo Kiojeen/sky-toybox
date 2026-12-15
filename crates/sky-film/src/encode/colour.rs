@@ -253,19 +253,32 @@ macro_rules! simd {
     };
 }
 
+#[inline(always)]
+fn groups<const N: usize>(bytes: &[u8]) -> std::slice::Iter<'_, [u8; N]> {
+    bytes.as_chunks().0.iter()
+}
+
+#[inline(always)]
+fn groups_mut(bytes: &mut [u8]) -> std::slice::IterMut<'_, [u8; 2]> {
+    bytes.as_chunks_mut().0.iter_mut()
+}
+
 simd! {
     /// Two rows of pixels to two rows of brightness and one of each colour plane.
     fn rows420(top: &[u8], bottom: &[u8], y0: &mut [u8], y1: &mut [u8], u: &mut [u8], v: &mut [u8]) {
         for (src, dst) in [(top, y0), (bottom, y1)] {
-            for (px, y) in src.chunks_exact(4).zip(dst) {
+            for (px, y) in groups::<4>(src).zip(dst) {
                 *y = ((dot(&W.y, rgb(px)) + (16 << 15) + (1 << 14)) >> 15) as u8;
             }
         }
-        let pairs = top.chunks_exact(8).zip(bottom.chunks_exact(8));
+        let pairs = groups::<8>(top).zip(groups::<8>(bottom));
         for ((a, b), (u, v)) in pairs.zip(u.iter_mut().zip(v)) {
-            let (p, q) = (rgb(&a[..4]), rgb(&a[4..]));
-            let (s, t) = (rgb(&b[..4]), rgb(&b[4..]));
-            let sum = (p.0 + q.0 + s.0 + t.0, p.1 + q.1 + s.1 + t.1, p.2 + q.2 + s.2 + t.2);
+            // Red and blue are summed side by side in one number; four bytes cannot spill over.
+            let (a, b) = (u64::from_le_bytes(*a), u64::from_le_bytes(*b));
+            let (p, q, s, t) = (a as u32, (a >> 32) as u32, b as u32, (b >> 32) as u32);
+            let red_blue = [p, q, s, t].map(|v| v & 0xFF_00FF).iter().sum::<u32>();
+            let green = [p, q, s, t].map(|v| v >> 8 & 0xFF).iter().sum::<u32>();
+            let sum = ((red_blue & 0xFFFF) as i32, green as i32, (red_blue >> 16) as i32);
             *u = ((dot(&W.u, sum) + (128 << 17) + (1 << 16)) >> 17) as u8;
             *v = ((dot(&W.v, sum) + (128 << 17) + (1 << 16)) >> 17) as u8;
         }
@@ -273,17 +286,17 @@ simd! {
 }
 
 #[inline(always)]
-fn put10(dst: &mut [u8], v: i32) {
-    dst.copy_from_slice(&(v as u16).to_le_bytes());
+fn put10(dst: &mut [u8; 2], v: i32) {
+    *dst = (v as u16).to_le_bytes();
 }
 
 simd! {
     fn row422(src: &[u8], y: &mut [u8], u: &mut [u8], v: &mut [u8]) {
-        for (px, y) in src.chunks_exact(4).zip(y.chunks_exact_mut(2)) {
+        for (px, y) in groups::<4>(src).zip(groups_mut(y)) {
             put10(y, (dot(&W.y, rgb(px)) + (16 << 15) + (1 << 12)) >> 13);
         }
-        let colour = u.chunks_exact_mut(2).zip(v.chunks_exact_mut(2));
-        for (a, (u, v)) in src.chunks_exact(8).zip(colour) {
+        let colour = groups_mut(u).zip(groups_mut(v));
+        for (a, (u, v)) in groups::<8>(src).zip(colour) {
             let (p, q) = (rgb(&a[..4]), rgb(&a[4..]));
             let sum = (p.0 + q.0, p.1 + q.1, p.2 + q.2);
             put10(u, (dot(&W.u, sum) + (128 << 16) + (1 << 13)) >> 14);
@@ -294,9 +307,9 @@ simd! {
 
 simd! {
     fn row444(src: &[u8], y: &mut [u8], u: &mut [u8], v: &mut [u8], a: &mut [u8]) {
-        let planes = y.chunks_exact_mut(2).zip(a.chunks_exact_mut(2));
-        let colour = u.chunks_exact_mut(2).zip(v.chunks_exact_mut(2));
-        for (px, ((y, a), (u, v))) in src.chunks_exact(4).zip(planes.zip(colour)) {
+        let planes = groups_mut(y).zip(groups_mut(a));
+        let colour = groups_mut(u).zip(groups_mut(v));
+        for (px, ((y, a), (u, v))) in groups::<4>(src).zip(planes.zip(colour)) {
             let c = rgb(px);
             put10(y, (dot(&W.y, c) + (16 << 15) + (1 << 12)) >> 13);
             put10(u, (dot(&W.u, c) + (128 << 15) + (1 << 12)) >> 13);

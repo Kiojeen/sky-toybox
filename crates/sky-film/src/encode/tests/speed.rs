@@ -9,7 +9,7 @@ use super::*;
 
 /// Fine grain that slides with the ground, as costly as any real picture.
 fn add_detail(rgba: &mut [u8], w: usize, n: usize) {
-    for (i, px) in rgba.chunks_exact_mut(4).enumerate() {
+    for (i, px) in rgba.as_chunks_mut::<4>().0.iter_mut().enumerate() {
         let (x, y) = ((i % w + n * 3) as u32, (i / w) as u32);
         let mut s = x.wrapping_mul(0x9E37_79B1) ^ y.wrapping_mul(0x85EB_CA77);
         s = (s ^ s >> 15).wrapping_mul(0x2C1B_3C6D);
@@ -52,11 +52,16 @@ fn speed_of_conversion() {
             let converter = Converter::new(&settings, layout);
             let mut out = Vec::new();
             converter.convert(&frame, &mut out);
-            let start = Instant::now();
-            for _ in 0..200 {
-                converter.convert(&frame, &mut out);
-            }
-            eprintln!("{w}x{h} {layout:?}: {:.0} frames/s", 200.0 / start.elapsed().as_secs_f64());
+            // The quickest of many, so other programs do not count.
+            let best = (0..300)
+                .map(|_| {
+                    let start = Instant::now();
+                    converter.convert(&frame, &mut out);
+                    start.elapsed()
+                })
+                .min()
+                .unwrap();
+            eprintln!("{w}x{h} {layout:?}: {:.0} frames/s", 1.0 / best.as_secs_f64());
         }
     }
 }
@@ -76,7 +81,8 @@ fn speed_of_exports() {
                 let settings = VideoSettings { width: w, height: h, quality, ..Default::default() };
                 let start = Instant::now();
                 let path = dir.file("film.mp4");
-                let mut encoder = Encoder::open(&path, &settings, Some(u64::from(frames)), backend.clone()).unwrap();
+                let length = Some(u64::from(frames));
+                let mut encoder = Encoder::open(&path, &settings, length, backend.clone()).unwrap();
                 encoder.push_audio(&music(f64::from(frames) / 30.0)).unwrap();
                 for n in 0..frames as usize {
                     encoder.push_frame(&film[n % 30]).unwrap();

@@ -281,7 +281,8 @@ fn arguments(
             add_rate(&mut add, &["-crf", pick("28", "20", "15")]);
             // `hvc1` is the form Apple's players accept.
             add(&["-pix_fmt", "yuv420p", "-tag:v", "hvc1"]);
-            add(&["-x265-params", "log-level=error:range=limited:colorprim=bt709:transfer=bt709:colormatrix=bt709"]);
+            const TAGS: &str = "range=limited:colorprim=bt709:transfer=bt709:colormatrix=bt709";
+            add(&["-x265-params", &format!("log-level=error:{TAGS}")]);
         }
         VideoFormat::MovProRes422 => {
             add(&["-c:v", "prores_ks", "-profile:v", "3", "-vendor", "apl0"]);

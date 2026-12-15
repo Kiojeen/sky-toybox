@@ -62,7 +62,10 @@ impl Images {
             frames: Some(frames),
             workers,
             pushed: 0,
-            notes: vec![format!("Pictures are numbered from 00001 and play at {} fps.", settings.fps.label())],
+            notes: vec![format!(
+                "Pictures are numbered from 00001 and play at {} fps.",
+                settings.fps.label()
+            )],
         })
     }
 
@@ -94,10 +97,10 @@ fn write_png(path: &Path, (w, h): (u32, u32), rgba: &[u8]) -> Result<()> {
     encoder.set_compression(png::Compression::Fast);
     encoder.set_source_srgb(png::SrgbRenderingIntent::Perceptual);
     // An alpha channel that says nothing would only cost space.
-    if rgba.chunks_exact(4).all(|p| p[3] == 255) {
+    if rgba.as_chunks::<4>().0.iter().all(|p| p[3] == 255) {
         encoder.set_color(png::ColorType::Rgb);
         let mut rgb = Vec::with_capacity(rgba.len() / 4 * 3);
-        for p in rgba.chunks_exact(4) {
+        for p in rgba.as_chunks::<4>().0 {
             rgb.extend_from_slice(&p[..3]);
         }
         encoder.write_header()?.write_image_data(&rgb)?;

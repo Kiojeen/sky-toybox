@@ -156,7 +156,7 @@ fn light(c: [u8; 3]) -> u32 {
 /// Counts colours, leaving out see-through pixels.
 fn count(rgba: &[u8]) -> Vec<Cell> {
     let mut sums = vec![[0u64; 4]; CELLS];
-    for p in rgba.chunks_exact(4).filter(|p| p[3] >= 128) {
+    for p in rgba.as_chunks::<4>().0.iter().filter(|p| p[3] >= 128) {
         let at = usize::from(p[0] >> 3) << 10 | usize::from(p[1] >> 3) << 5 | usize::from(p[2] >> 3);
         let s = &mut sums[at];
         s[0] += u64::from(p[0]);
@@ -223,10 +223,11 @@ fn refine(cells: &[Cell], mut colours: Vec<[u8; 3]>) -> Vec<[u8; 3]> {
         let mut sums = vec![[0i64; 4]; palette.colours.len()];
         for cell in cells {
             let s = &mut sums[usize::from(palette.nearest(cell.mean).0)];
-            for k in 0..3 {
-                s[k] += i64::from(cell.mean[k]) * cell.count as i64;
+            let count = cell.count as i64;
+            for (sum, &v) in s.iter_mut().zip(&cell.mean) {
+                *sum += i64::from(v) * count;
             }
-            s[3] += cell.count as i64;
+            s[3] += count;
         }
         colours = palette.colours;
         for (c, s) in colours.iter_mut().zip(&sums) {

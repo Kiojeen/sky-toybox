@@ -80,7 +80,10 @@ impl<W: Write> GifWriter<W> {
         }
         // A frame can only draw over the one before. Where this one is see-through and
         // something was drawn, the canvas has to be wiped in between.
-        let wipe = self.canvas.iter().zip(rgba.chunks_exact(4)).any(|(c, p)| c[3] != 0 && p[3] < 128);
+        let wipe = {
+            let pixels = rgba.as_chunks::<4>().0.iter();
+            self.canvas.iter().zip(pixels).any(|(c, p)| c[3] != 0 && p[3] < 128)
+        };
         if wipe {
             self.release(start, true)?;
             self.canvas.fill([0; 4]);
@@ -106,7 +109,7 @@ impl<W: Write> GifWriter<W> {
         let rows = rgba.chunks_exact(w * 4).zip(self.canvas.chunks_exact_mut(w));
         for (y, ((row, canvas), out)) in rows.zip(indices.chunks_exact_mut(w)).enumerate() {
             let (mut left, mut right) = (w, 0);
-            for (x, ((px, shown), out)) in row.chunks_exact(4).zip(canvas).zip(out).enumerate() {
+            for (x, ((px, shown), out)) in row.as_chunks::<4>().0.iter().zip(canvas).zip(out).enumerate() {
                 if px[3] < 128 {
                     continue;
                 }
@@ -143,7 +146,7 @@ impl<W: Write> GifWriter<W> {
         // A palette of 256 entries follows.
         self.out.write_all(&[0x87])?;
         let mut table = [0; 768];
-        for (to, from) in table.chunks_exact_mut(3).zip(&held.colours) {
+        for (to, from) in table.as_chunks_mut::<3>().0.iter_mut().zip(&held.colours) {
             to.copy_from_slice(from);
         }
         self.out.write_all(&table)?;
@@ -247,7 +250,8 @@ impl Sink for Gif {
         let mut notes = Vec::new();
         if skipped > 0 {
             notes.push(format!(
-                "GIF shows at most 50 frames a second, so {skipped} of the film's frames at {} fps were left out.",
+                "GIF shows at most 50 frames a second, so {skipped} of the frames \
+                 at {} fps were left out.",
                 self.fps.label()
             ));
         }

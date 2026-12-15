@@ -47,8 +47,8 @@ impl Drop for Scratch {
 /// The installed ffmpeg, or a visible note that the test did less.
 fn ffmpeg(test: &str) -> Option<Backend> {
     let found = Backend::detect();
-    if found == Backend::BuiltIn {
-        eprintln!("{test}: no ffmpeg here, skipping the parts that need it");
+    if found == Backend::BuiltIn || !ffprobe_path(&found).is_file() {
+        eprintln!("{test}: no ffmpeg and ffprobe here, skipping the parts that need it");
         return None;
     }
     Some(found)
@@ -59,6 +59,12 @@ fn ffmpeg_path(backend: &Backend) -> PathBuf {
         Backend::Ffmpeg(f) => f.path.clone(),
         Backend::BuiltIn => unreachable!("callers have checked"),
     }
+}
+
+fn ffprobe_path(backend: &Backend) -> PathBuf {
+    let path = ffmpeg_path(backend);
+    let name = path.file_name().unwrap().to_string_lossy().replace("ffmpeg", "ffprobe");
+    path.with_file_name(name)
 }
 
 /// Runs ffmpeg on a file and returns what it writes to standard output. Any error message
@@ -78,9 +84,7 @@ fn decode(backend: &Backend, file: &Path, args: &[&str]) -> Vec<u8> {
 
 /// `key=value` lines from ffprobe about one stream ("v:0", "a:0").
 fn probe(backend: &Backend, file: &Path, stream: &str, keys: &str) -> HashMap<String, String> {
-    let path = ffmpeg_path(backend);
-    let ffprobe = path.with_file_name(path.file_name().unwrap().to_string_lossy().replace("ffmpeg", "ffprobe"));
-    let out = Command::new(ffprobe)
+    let out = Command::new(ffprobe_path(backend))
         .args(["-v", "error", "-count_frames", "-select_streams", stream, "-of", "default=nw=1"])
         .args(["-show_entries", &format!("stream={keys}")])
         .arg(file)
@@ -170,7 +174,10 @@ fn music(seconds: f64) -> Vec<f32> {
 
 /// How many samples `got` runs behind `want`, from the best match of a click.
 fn lag(want: &[f32], got: &[f32]) -> i64 {
-    let left = |s: &[f32], i: i64| s.get(usize::try_from(i * 2).unwrap_or(usize::MAX)).copied().unwrap_or(0.0);
+    let left = |s: &[f32], i: i64| {
+        let at = usize::try_from(i * 2).ok();
+        at.and_then(|at| s.get(at)).copied().unwrap_or(0.0)
+    };
     let error = |by: i64| -> f64 {
         (24_450..24_650).map(|i| f64::from(left(want, i) - left(got, i + by)).powi(2)).sum()
     };
