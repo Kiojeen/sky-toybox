@@ -416,6 +416,9 @@ impl AvatarRenderState {
         std::mem::swap(&mut self.map_parts, &mut other.map_parts);
         std::mem::swap(&mut self.last_map_sig, &mut other.last_map_sig);
         std::mem::swap(&mut self.level, &mut other.level);
+        // How pictures are taken is the same for every scene: a film that asks for metered frames
+        // would otherwise lose that at its first cut.
+        (self.level.meter_captures, self.level.antialias) = (other.level.meter_captures, other.level.antialias);
         std::mem::swap(&mut self.posed_joints, &mut other.posed_joints);
         std::mem::swap(&mut self.posed_joints_src, &mut other.posed_joints_src);
     }

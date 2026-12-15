@@ -43,9 +43,9 @@ pub struct Preview {
 /// Most pictures on a sheet.
 const MOST: usize = 24;
 
-struct Cell {
+pub(super) struct Cell {
     label: String,
-    px: Vec<u8>,
+    pub px: Vec<u8>,
 }
 
 fn jpeg(w: u32, h: u32, rgba: &[u8]) -> Result<Vec<u8>> {
@@ -139,7 +139,7 @@ impl Director {
         Ok(Reply { text, pictures: vec![self.sheet(&cells, size)?] })
     }
 
-    fn moment(&mut self, film: &film::Film, t: f32, [w, h]: [u32; 2]) -> Result<Cell> {
+    pub(super) fn moment(&mut self, film: &film::Film, t: f32, [w, h]: [u32; 2]) -> Result<Cell> {
         let m = film.at(t).context("the film has no such moment")?;
         for s in [Some(m.main), m.over.map(|o| o.0)].into_iter().flatten() {
             self.ready(film.shots[s.shot].scene)?;

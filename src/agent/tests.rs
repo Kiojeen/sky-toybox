@@ -128,3 +128,27 @@ fn a_film_from_first_scene_to_video() {
     assert!(std::fs::metadata(&video).unwrap().len() > 1000);
     let _ = std::fs::remove_dir_all(&dir);
 }
+
+/// A level once kept the exposure of whatever was drawn when it came up, so the same moment was
+/// twice as bright in one film as in another.
+#[test]
+fn a_moment_looks_the_same_whatever_was_drawn_before() {
+    let Some(mut d) = director("agent exposure") else { return };
+    let d = &mut d;
+    for (level, eye, target) in [("Dawn", [40, 14, 0], [0, 12, 0]), ("Rain", [0, 12, 30], [0, 8, -10])] {
+        tool(d, "set_scene", json!({"name": level, "level": level})).unwrap();
+        tool(d, "set_shot", json!({"name": level, "scene": level, "secs": 2, "camera": {"from": {"eye": eye, "target": target}}})).unwrap();
+    }
+    let film = d.project.film.clone();
+    let mut seen = |t: f32| {
+        let was = std::mem::replace(&mut d.stage.render.level.meter_captures, true);
+        let px = d.moment(&film, t, [160, 90]).unwrap().px;
+        d.stage.render.level.meter_captures = was;
+        px.chunks(4).map(|p| f64::from(p[0]) + f64::from(p[1]) + f64::from(p[2])).sum::<f64>() / (160.0 * 90.0 * 765.0)
+    };
+    let first = [seen(1.0), seen(3.0)];
+    let again = [seen(1.0), seen(3.0), seen(3.0), seen(1.0)];
+    for (a, b) in [(first[0], again[0]), (first[1], again[1]), (first[1], again[2]), (first[0], again[3])] {
+        assert!((a - b).abs() < 0.02, "{first:?} then {again:?}");
+    }
+}
