@@ -20,7 +20,7 @@ and print figures. It reads everything from your own copy of the game and ships 
 | **Film** | Shots on a timeline with moving cameras, emotes, walks, titles and sound, saved as video |
 | **Textures** | View, adjust, paint over and export any texture. The game's packed atlases open ready cut, with names, crops and colours from their Lua files, and loose pictures can be packed into a new atlas with its own Lua |
 | **Audio** | Listen to every sound and piece of music, cut out parts, add effects, save as WAV |
-| **Music** | The game's instruments on its own pad, played with the mouse, the computer's keys or a MIDI keyboard. Record and write sheets with several instruments, practise them, and exchange them with Sky Studio, Sky Music and MIDI files |
+| **Music** | The game's instruments on its own pad, played with the mouse, the computer's keys or a MIDI keyboard. Record and write sheets with several instruments, practise them, read them as staff notation, and exchange them with Sky Studio, Sky Music and MIDI files. Notation goes out as MusicXML, PDF or pictures |
 | **Print** | A kid on a stand with a name on it, made solid, checked, and saved as 3MF or STL |
 
 They share one project. The kid you dress is the one you film and print, a texture you paint over

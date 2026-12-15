@@ -5,6 +5,7 @@
 //! the left, what belongs to the open sheet on the right, its notes on a timeline below.
 
 mod desk;
+mod engraving;
 mod files;
 mod head;
 mod instruments;
@@ -15,6 +16,7 @@ mod pages;
 mod panels;
 pub mod prefs;
 mod roll;
+mod score;
 pub mod shelf;
 mod stand;
 #[cfg(test)]
@@ -102,6 +104,8 @@ pub enum Show {
     #[default]
     Pad,
     Pages,
+    /// The sheet as staff notation.
+    Score,
 }
 
 /// Something that waits until the instruments are read.
@@ -122,6 +126,7 @@ pub struct Room {
     naming: layers::Naming,
     files: files::Files,
     pages: pages::Pages,
+    score: score::ScoreView,
     taps: panels::Taps,
     starters: Vec<Sheet>,
     show: Show,
@@ -154,6 +159,7 @@ impl Music {
             naming: layers::Naming::default(),
             files: files::Files::default(),
             pages: pages::Pages::default(),
+            score: score::ScoreView::default(),
             taps: panels::Taps::default(),
             starters: music::tunes::all(),
             show: Show::Pad,
@@ -190,6 +196,10 @@ impl Music {
 
     pub fn instrument(&self) -> &str {
         &self.room.desk.now().instrument
+    }
+
+    pub fn shows_score(&self) -> bool {
+        self.room.show == Show::Score
     }
 
     pub fn has_played(&self) -> bool {
@@ -486,6 +496,11 @@ impl Room {
             self.show_pages(ui, cx, rest);
             return;
         }
+        if self.show == Show::Score {
+            ui.painter().rect_filled(rest, 0.0, p.window);
+            self.show_score(ui, cx, rest);
+            return;
+        }
         if self.stand.all.is_none() {
             let ui = &mut part(ui, "no-pad", rest);
             if let Some(why) = &self.stand.problem {
@@ -590,6 +605,7 @@ impl Pane for Music {
         }
         ui.radio_value(&mut self.room.show, Show::Pad, "The pad");
         ui.radio_value(&mut self.room.show, Show::Pages, "The sheet as pages");
+        ui.radio_value(&mut self.room.show, Show::Score, "The sheet as music notation");
         ui.menu_button("Written on the keys", |ui| {
             for (l, text) in head::LABELS {
                 ui.radio_value(&mut cx.prefs.music.labels, l, text);
@@ -629,6 +645,8 @@ impl Pane for Music {
         let room = &self.room;
         if room.midi.learning.is_some() {
             "Press a key on your MIDI keyboard, Esc ends".into()
+        } else if room.show == Show::Score && !room.stand.is_recording() {
+            "Space plays, click a note to go there. Export writes MusicXML, PDF or pictures of these pages".into()
         } else if room.stand.is_recording() {
             "R or Space ends the recording and keeps it, Esc throws it away".into()
         } else if !room.desk.picked.is_empty() {

@@ -3,6 +3,7 @@
 | What | Used for | Licence |
 | :-- | :-- | :-- |
 | IBM Plex Sans | Text of the interface | SIL Open Font License 1.1, [text](crates/ui/assets/fonts/OFL-IBMPlexSans.txt) |
+| Bravura by Steinberg, the outlines of a few symbols of it | Clefs, note heads, rests and other marks of staff notation | SIL Open Font License 1.1, [text](crates/music/assets/OFL-Bravura.txt) |
 | JetBrains Mono | Numbers and code in the interface | SIL Open Font License 1.1, [text](crates/ui/assets/fonts/OFL-JetBrainsMono.txt) |
 | OpenH264 by Cisco, built from source by `openh264-sys2` | H.264 video | BSD 2-Clause |
 | `rusty_aac` | AAC sound in videos | Apache 2.0 |
