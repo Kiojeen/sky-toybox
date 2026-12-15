@@ -9,7 +9,9 @@ authors.workspace = true
 [dependencies]
 anyhow.workspace = true
 glam.workspace = true
+openh264-sys2 = "0.9.10"
 png.workspace = true
+rusty_aac = "2.3"
 serde.workspace = true
 serde_json.workspace = true
 weezl.workspace = true
