@@ -223,7 +223,7 @@ Ray marching through a sparse distance field.
 
 ## Creatures without a skeleton
 
-Implemented in `sky_data::world::vertex_motion` as plain functions, so the app can use them on the
+Implemented in `data::world::vertex_motion` as plain functions, so the app can use them on the
 CPU, in WGSL, and when exporting. One phase per animal drives everything.
 
 | | Idea |

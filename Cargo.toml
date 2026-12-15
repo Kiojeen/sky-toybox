@@ -1,7 +1,41 @@
+[package]
+name = "sky-toybox"
+description = "A toybox for Sky: Children of the Light: dress kids, explore levels, make films, print figures"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+authors.workspace = true
+repository.workspace = true
+default-run = "sky-toybox"
+
+[lib]
+name = "toybox"
+
+[dependencies]
+anyhow.workspace = true
+arboard.workspace = true
+bytemuck.workspace = true
+eframe.workspace = true
+egui.workspace = true
+egui-wgpu.workspace = true
+glam.workspace = true
+png.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+weezl.workspace = true
+wgpu.workspace = true
+data.workspace = true
+audio.workspace = true
+ui.workspace = true
+render.workspace = true
+exchange.workspace = true
+suggest.workspace = true
+film.workspace = true
+print.workspace = true
+
 [workspace]
 resolver = "3"
 members = ["crates/*"]
-default-members = ["crates/sky-toybox"]
 
 [workspace.package]
 version = "0.1.0"
@@ -11,14 +45,14 @@ authors = ["Kiojeen"]
 repository = "https://github.com/Kiojeen/sky-toybox"
 
 [workspace.dependencies]
-sky-data = { path = "crates/sky-data" }
-sky-audio = { path = "crates/sky-audio" }
-sky-ui = { path = "crates/sky-ui" }
-sky-render = { path = "crates/sky-render" }
-sky-exchange = { path = "crates/sky-exchange" }
-sky-suggest = { path = "crates/sky-suggest" }
-sky-film = { path = "crates/sky-film" }
-sky-print = { path = "crates/sky-print" }
+data = { path = "crates/data" }
+audio = { path = "crates/audio" }
+ui = { path = "crates/ui" }
+render = { path = "crates/render" }
+exchange = { path = "crates/exchange" }
+suggest = { path = "crates/suggest" }
+film = { path = "crates/film" }
+print = { path = "crates/print" }
 
 anyhow = "1"
 arboard = { version = "3.7", default-features = false, features = ["image-data"] }
@@ -45,11 +79,11 @@ zune-jpeg = "0.5"
 opt-level = 2
 
 # Voxel work; unoptimised it is too slow to use.
-[profile.dev.package.sky-print]
+[profile.dev.package.print]
 opt-level = 2
 
 # The audio callback has a deadline, which unoptimised effects do not meet.
-[profile.dev.package.sky-audio]
+[profile.dev.package.audio]
 opt-level = 2
 
 [profile.dev]

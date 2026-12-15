@@ -1,7 +1,7 @@
 # What the game's files hold
 
 Notes from reading one install (updated December 2026: seasons 2 to 32, strings up to 33). Counts
-will drift with updates. Everything here is read at run time by `sky_data::world`; nothing is
+will drift with updates. Everything here is read at run time by `data::world`; nothing is
 copied into the repo.
 
 Paths are relative to `data/assets/initial/Data` unless they start with `data/`.

@@ -1,0 +1,697 @@
+//! A Sky level as the viewer needs it: placed objects with their real shader
+//! and textures, terrain materials, water, spawn points and the environment.
+
+use anyhow::{Context, Result};
+use glam::{Mat4, Vec2, Vec3, Vec4};
+use std::collections::{HashMap, HashSet};
+
+use super::env::{EnvZone, Environment};
+use super::install::LevelInfo;
+use super::plants::PlantPatch;
+use super::tgcl::{self, FieldsExt, Object, Value};
+use crate::world::tgcl_scan::{Scan, Val};
+
+/// How a placed object is drawn, derived from the game's shader name.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub enum ShaderFamily {
+    /// `Mesh`, `MeshSh`, `MeshSl`, ... — the standard lit surface.
+    Lit,
+    /// Alpha-tested foliage and cut-outs.
+    Cutout,
+    /// Alpha-blended lit surfaces (glass, cloth, fog cards).
+    Translucent,
+    /// Unlit or emissive cards, drawn additively.
+    Glow,
+    /// Unlit opaque.
+    Unlit,
+    /// Spirit memory props: ghostly, additive.
+    Spirit,
+    /// Volumes, portals and helpers that are not visible surfaces.
+    Hidden,
+}
+
+impl ShaderFamily {
+    pub fn from_shader(name: &str) -> Self {
+        let n = name;
+        const HIDDEN: &[&str] = &["FogVolume", "TerrainDepth", "Portal", "Debug", "RepulsionField", "Occluder", "Invisible"];
+        // `NoShadows` props are ordinary ones that cast none.
+        let shadow = n.contains("Shadow") && !n.contains("NoShadow");
+        if shadow || HIDDEN.iter().any(|h| n.contains(h)) {
+            Self::Hidden
+        } else if n.starts_with("Spirit") {
+            Self::Spirit
+        } else if n.contains("AlphaTest") || n.contains("Foliage") || n.ends_with("Sdf") || n.contains("Dither") {
+            Self::Cutout
+        } else if n == "Anni4Light" || n.starts_with("Unlit") && (n.contains("Alpha") || n.contains("Point")) {
+            // `Anni4Light`: the beams of stage lights, lamps and windows.
+            Self::Glow
+        } else if n.starts_with("Unlit") {
+            Self::Unlit
+        } else if n.contains("Alpha")
+            || n.starts_with("Cham")
+            || n.starts_with("Spirit")
+            || n.starts_with("Aurora")
+            || n.contains("Glass")
+            || n.starts_with("SkyboxCloud")
+        {
+            Self::Translucent
+        } else {
+            Self::Lit
+        }
+    }
+}
+
+#[derive(Clone, Debug, Default)]
+pub struct MaterialParams {
+    pub diffuse1: Option<String>,
+    pub diffuse2: Option<String>,
+    /// `u_normTex`: the game's `...Sh` maps (normal xy, sun occlusion z, roughness w).
+    pub normal: Option<String>,
+    /// `u_lightTex`: x = ambient occlusion, y = sun shadow.
+    pub light: Option<String>,
+    pub diffuse1_scale: f32,
+    pub normal_scale: f32,
+    pub diffuse2_offset: Vec2,
+    /// `u_color` / `u_tintColor` when the shader has one.
+    pub color: Option<Vec4>,
+    /// `u_diffuseColor` (`DarkStone`, the alpha card shaders).
+    pub diffuse_color: Option<Vec4>,
+    /// `u_uvScroll`: UV units per second the texture moves (cloud and fog cards).
+    pub uv_scroll: Vec2,
+    /// `u_alphaFade`: alpha is multiplied by `1 - alpha_fade`.
+    pub alpha_fade: f32,
+    /// `u_uvScale` and `u_uvOffset` of the see-through shaders; the scale is added to 1.
+    pub uv_scale: Vec2,
+    pub uv_offset: Vec2,
+    /// `u_scatter`: how much a surface thins where it is seen edge-on (1), or face-on (-1).
+    pub scatter: f32,
+    /// `u_alphaSoftness`: metres, less one, over which the surface fades where it meets the
+    /// solid things behind it. `None` for shaders that cut straight through them.
+    pub softness: Option<f32>,
+    /// `u_fadingStartEnd`: distances from the camera in metres, clear to full.
+    pub fading: Option<Vec2>,
+    /// `u_selfLit`: how far down from white it glows, how strongly, and a further boost.
+    pub self_lit: Vec3,
+    /// `v_UVSoft`: a beam's alpha is multiplied by `(1 - v)` to this power, along its length.
+    pub beam_fade: Option<f32>,
+}
+
+#[derive(Clone, Debug)]
+pub struct PlacedObject {
+    pub guid: u32,
+    pub mesh: String,
+    pub shader: String,
+    pub family: ShaderFamily,
+    pub transform: Mat4,
+    pub params: MaterialParams,
+    /// Visible when the level starts. Disabled objects belong to seasonal or
+    /// scripted content that the game switches on later.
+    pub enabled: bool,
+    pub is_cloud: bool,
+    /// Set for a `Beamo` drawn with a terrain material (the game's
+    /// `RockFaceShMesh` / `SandShMesh` / `GrassShMesh` ... shaders): the
+    /// terrain material id whose triplanar shading applies.
+    pub terrain_material: Option<u8>,
+    /// Placed by a `Beamo` / `BeamoDecal` (baked static scenery) rather than a
+    /// `LevelMesh`.
+    pub beamo: bool,
+}
+
+/// A scheduled event (`ScheduledEvent` node): while the game runs the event,
+/// the objects in its clump and those its `onActive` chain enables are shown,
+/// and the ones that chain disables are hidden.
+#[derive(Clone, Debug, Default)]
+pub struct LevelEvent {
+    /// The event's id, e.g. `global_rainbow` or `bloom_2022_wisteriabloom_1`.
+    pub name: String,
+    /// Indices into [`Level::objects`] shown while the event runs.
+    pub show: Vec<usize>,
+    /// Indices into [`Level::objects`] hidden while the event runs.
+    pub hide: Vec<usize>,
+}
+
+#[derive(Clone, Debug)]
+pub struct TerrainMaterial {
+    pub base_color: Vec3,
+}
+
+#[derive(Clone, Debug)]
+pub struct Water {
+    /// Volume transform. As in Sky.exe's ocean system the volume is the unit
+    /// box [-0.5, 0.5]^3 under this transform and the surface is its top face.
+    pub transform: Mat4,
+    /// Dark "ooze" water (`kWaterType_ooze`, drawn with `OceanDarkMesh`)
+    /// rather than clean water (`OceanMesh`).
+    pub ooze: bool,
+}
+
+#[derive(Clone, Debug)]
+pub struct SpawnPoint {
+    pub name: String,
+    pub position: Vec3,
+}
+
+pub struct Level {
+    pub info: LevelInfo,
+    pub objects: Vec<PlacedObject>,
+    pub terrain_materials: HashMap<u8, TerrainMaterial>,
+    pub waters: Vec<Water>,
+    /// Where grass blades and flowers grow.
+    pub plants: Vec<PlantPatch>,
+    pub spawns: Vec<SpawnPoint>,
+    pub env: Environment,
+    /// Every `EnvNode`: environments that apply inside boxes in the level.
+    pub env_zones: Vec<EnvZone>,
+    /// Distinct zone environments, named for picking one by hand.
+    pub env_presets: Vec<(String, Environment)>,
+    /// The level starts with the open ocean on (an auto-started
+    /// `SetOceanRender`). The ocean is a 10 km square at height 0 around the
+    /// world origin.
+    pub ocean: bool,
+    /// The level's default water is ooze: `waterType` 0 ("use level default")
+    /// and the open ocean draw dark. The Golden Wasteland's levels mark their
+    /// clear pools as `kWaterType_water`, so ooze is their default.
+    pub ooze_default: bool,
+    /// Scheduled events that change which objects are present, by name.
+    pub events: Vec<LevelEvent>,
+}
+
+/// A readable name for an event's id.
+pub fn event_title(id: &str) -> String {
+    const NAMES: &[(&str, &str)] = &[
+        ("rainbow", "Days of Rainbow"),
+        ("bloom", "Days of Bloom"),
+        ("daysoffortune", "Days of Fortune"),
+        ("daysoflove", "Days of Love"),
+        ("daysofloveblizz", "Days of Love"),
+        ("halloween", "Days of Mischief"),
+        ("feast", "Days of Feast"),
+        ("summer", "Days of Sunlight"),
+        ("moonlight", "Days of Moonlight"),
+        ("nature", "Days of Nature"),
+        ("fashion", "Days of Style"),
+        ("treasure", "Days of Treasure"),
+        ("skyfest", "Sky Fest"),
+        ("aurora", "AURORA"),
+        ("music", "Music"),
+        ("season", "Season"),
+        ("quest", "Quest"),
+        ("farmers", "Farmers' market"),
+    ];
+    let rest = id.strip_prefix("global_").unwrap_or(id);
+    let mut words = rest.split('_').filter(|w| !w.is_empty());
+    let Some(first) = words.next() else {
+        return id.to_string();
+    };
+    let tail: Vec<&str> = words.collect();
+    let head = match NAMES.iter().find(|(k, _)| *k == first) {
+        Some((_, name)) => name.to_string(),
+        None => {
+            let mut c = first.chars();
+            c.next().map(|f| f.to_uppercase().chain(c).collect()).unwrap_or_default()
+        }
+    };
+    match (first, tail.as_slice()) {
+        ("season", [n, more @ ..]) if n.chars().all(|c| c.is_ascii_digit()) => {
+            let mut t = format!("Season {}", n.trim_start_matches('0'));
+            if !more.is_empty() {
+                t += &format!(": {}", more.join(" "));
+            }
+            t
+        }
+        (_, []) => head,
+        _ => format!("{head}: {}", tail.join(" ")),
+    }
+}
+
+fn non_empty(s: Option<&str>) -> Option<String> {
+    s.filter(|s| !s.is_empty() && *s != "None").map(str::to_string)
+}
+
+fn read_params(arr: &[tgcl::Fields]) -> MaterialParams {
+    let mut p = MaterialParams {
+        diffuse1_scale: 1.0,
+        normal_scale: 1.0,
+        ..Default::default()
+    };
+    for param in arr {
+        let Some(name) = param.str("uniformName").or_else(|| param.str("name")) else {
+            continue;
+        };
+        let tex = non_empty(param.str("texValue").or_else(|| param.str("tex")));
+        let vec = param.vec4("vecValue").or_else(|| param.vec4("vec"));
+        match name {
+            "u_diffuse1Tex" | "u_texture" | "u_diffuseTex" if p.diffuse1.is_none() => p.diffuse1 = tex,
+            "u_diffuse2Tex" => p.diffuse2 = tex,
+            "u_normTex" | "u_normal" if p.normal.is_none() => p.normal = tex,
+            "u_lightTex" => p.light = tex,
+            "u_diffuse1TexScale" => {
+                p.diffuse1_scale = vec.map(|v| v.x).filter(|v| *v > 1e-4).unwrap_or(1.0);
+            }
+            "u_normTexScale" => {
+                p.normal_scale = vec.map(|v| v.x).filter(|v| *v > 1e-4).unwrap_or(1.0);
+            }
+            "u_diffuse2TexOffset" => p.diffuse2_offset = vec.map(|v| v.truncate().truncate()).unwrap_or_default(),
+            "u_color" | "u_tintColor" | "u_colorTint" => p.color = vec,
+            "u_diffuseColor" => p.diffuse_color = vec,
+            "u_uvScroll" => p.uv_scroll = vec.map(|v| v.truncate().truncate()).unwrap_or_default(),
+            "u_uvScale" => p.uv_scale = vec.map(|v| v.truncate().truncate()).unwrap_or_default(),
+            "u_uvOffset" => p.uv_offset = vec.map(|v| v.truncate().truncate()).unwrap_or_default(),
+            "u_scatter" => p.scatter = vec.map(|v| v.x).unwrap_or(0.0).clamp(-1.0, 1.0),
+            "u_alphaSoftness" => p.softness = vec.map(|v| v.x.max(0.0)),
+            "u_fadingStartEnd" => p.fading = vec.map(|v| v.truncate().truncate()),
+            "u_selfLit" => p.self_lit = vec.map(|v| v.truncate().max(Vec3::ZERO)).unwrap_or_default(),
+            "v_UVSoft" => p.beam_fade = vec.map(|v| v.x.max(0.0)),
+            "u_alphaFade" => p.alpha_fade = vec.map(|v| v.x).unwrap_or(0.0).clamp(0.0, 1.0),
+            _ => {}
+        }
+    }
+    p
+}
+
+/// Classes [`Level::from_objects`] looks at.
+const CLASSES: [&str; 15] = [
+    "LevelMesh", "Beamo", "BeamoDecal", "CloudCard", "LevelMaterial", "Water", "SetOceanRender", "SetEnvDefault", "EnvNode", "FlowerPatch",
+    "AvatarSetPos", "Marker", "Clump", "ScheduledEvent", "Enable",
+];
+
+/// The fields read from the two classes that fill most of a level; of the others all are kept.
+fn wanted_field(class: &str, name: &str) -> bool {
+    match class {
+        "LevelMesh" => matches!(
+            name,
+            "resourceName" | "isInvisibleColliderOnly" | "render" | "isTransformOnly" | "transform" | "shaderName" | "bstGuid"
+                | "shaderParams" | "enabled" | "isCloud"
+        ),
+        "Beamo" | "BeamoDecal" => matches!(name, "meshName" | "transform" | "materialBstGuid" | "bstGuid"),
+        _ => true,
+    }
+}
+
+/// The level's objects as [`tgcl::parse`] gives them, with everything a [`Level`] has no use for
+/// left empty: decoding and freeing all of it takes longer than the rest of the file.
+fn read_objects(data: &[u8]) -> Result<Vec<Object>> {
+    let scan = Scan::new(data, |class| CLASSES.contains(&class))?;
+    let mut out = Vec::new();
+    for r in &scan.records {
+        out.resize_with(r.index as usize, || Object { class: String::new(), fields: HashMap::new() });
+        let mut fields = tgcl::Fields::new();
+        scan.each(r, |name, value| {
+            if wanted_field(r.class, name) {
+                fields.insert(name.to_string(), owned(&scan, value));
+            }
+            true
+        })?;
+        out.push(Object { class: r.class.to_string(), fields });
+    }
+    Ok(out)
+}
+
+fn owned(scan: &Scan, value: Val) -> Value {
+    match value {
+        Val::Raw(b) => Value::Raw(b.to_vec()),
+        Val::Str(s) => Value::Str(s.to_string()),
+        Val::Ref(r) => Value::Ref(r),
+        Val::Refs(b) => Value::Refs(b.as_chunks::<4>().0.iter().map(|r| u32::from_le_bytes(*r)).collect()),
+        Val::Nested { .. } => {
+            let mut items: Vec<tgcl::Fields> = Vec::new();
+            // An array that does not read to its end keeps what came before.
+            let _ = scan.each_nested(value, |i, name, v| {
+                items.resize_with(items.len().max(i + 1), HashMap::new);
+                items[i].insert(name.to_string(), owned(scan, v));
+            });
+            Value::Array(items)
+        }
+    }
+}
+
+impl Level {
+    pub fn load(info: &LevelInfo) -> Result<Self> {
+        let path = info.dir.join("Objects.level.bin");
+        let data = std::fs::read(&path).with_context(|| format!("reading {}", path.display()))?;
+        let objects = read_objects(&data).with_context(|| format!("parsing {}", path.display()))?;
+        Ok(Self::from_objects(info.clone(), &objects))
+    }
+
+    pub fn from_objects(info: LevelInfo, objects: &[Object]) -> Self {
+        let mut placed = Vec::new();
+        let mut terrain_materials: HashMap<u8, TerrainMaterial> = HashMap::new();
+        let mut waters = Vec::new();
+        let mut plants = Vec::new();
+        let mut env = None;
+        let mut env_zones: Vec<EnvZone> = Vec::new();
+        let mut spawn_refs = Vec::new();
+        let mut ocean = false;
+        let ooze_default = info.realm == "Golden Wasteland";
+        // `Beamo`s name their material by the `LevelMaterial`'s bstGuid, so
+        // they are resolved once every material is known.
+        let mut beamos: Vec<(usize, &tgcl::Fields)> = Vec::new();
+        // Node index -> index into `placed`, for resolving event references.
+        let mut placed_of_node: HashMap<usize, usize> = HashMap::new();
+        let mut materials_by_guid: HashMap<u32, &tgcl::Fields> = HashMap::new();
+
+        for (node, obj) in objects.iter().enumerate() {
+            let f = &obj.fields;
+            match obj.class.as_str() {
+                "LevelMesh" => {
+                    let Some(mesh) = non_empty(f.str("resourceName")) else {
+                        continue;
+                    };
+                    if f.bool("isInvisibleColliderOnly") == Some(true)
+                        || f.bool("render") == Some(false)
+                        || f.bool("isTransformOnly") == Some(true)
+                    {
+                        continue;
+                    }
+                    let Some(transform) = f.mat4("transform") else {
+                        continue;
+                    };
+                    let shader = f.str("shaderName").unwrap_or("Mesh").to_string();
+                    placed_of_node.insert(node, placed.len());
+                    placed.push(PlacedObject {
+                        guid: f.u32("bstGuid").unwrap_or(0),
+                        family: ShaderFamily::from_shader(&shader),
+                        shader,
+                        mesh,
+                        transform,
+                        params: read_params(f.array("shaderParams")),
+                        enabled: f.bool("enabled").unwrap_or(true),
+                        is_cloud: f.bool("isCloud").unwrap_or(false),
+                        terrain_material: None,
+                        beamo: false,
+                    });
+                }
+                "Beamo" | "BeamoDecal" => beamos.push((node, f)),
+                // Soft cloud cards (CloudCard shader): the engine draws them
+                // with `CloudFinTex` as their alpha texture.
+                "CloudCard" => {
+                    let (Some(mesh), Some(transform)) = (non_empty(f.str("meshName")), f.mat4("transform")) else {
+                        continue;
+                    };
+                    placed_of_node.insert(node, placed.len());
+                    placed.push(PlacedObject {
+                        guid: f.u32("bstGuid").unwrap_or(0),
+                        mesh,
+                        shader: "CloudCard".to_string(),
+                        family: ShaderFamily::Translucent,
+                        transform,
+                        params: MaterialParams {
+                            diffuse1: Some("CloudFinTex".to_string()),
+                            diffuse1_scale: 1.0,
+                            normal_scale: 1.0,
+                            ..Default::default()
+                        },
+                        enabled: f.bool("enabled").unwrap_or(true),
+                        is_cloud: true,
+                        terrain_material: None,
+                        beamo: false,
+                    });
+                }
+                "LevelMaterial" => {
+                    if let Some(g) = f.u32("bstGuid") {
+                        materials_by_guid.insert(g, f);
+                    }
+                    let Some(id) = f.u8("material") else {
+                        continue;
+                    };
+                    let custom = f.bool("useCustomShader").unwrap_or(false);
+                    // Terrain uses the non-custom entry for its material id.
+                    if custom && terrain_materials.contains_key(&id) {
+                        continue;
+                    }
+                    let base = f.vec4("baseColor").map(Vec4::truncate).unwrap_or(Vec3::splat(0.5));
+                    let entry = TerrainMaterial {
+                        base_color: base,
+                    };
+                    if !custom || !terrain_materials.contains_key(&id) {
+                        terrain_materials.insert(id, entry);
+                    }
+                }
+                "Water" => {
+                    let surface = f.bool("renderSurface").unwrap_or(true) && f.bool("enabled").unwrap_or(true);
+                    if let Some(transform) = f.mat4("transform").filter(|_| surface) {
+                        // kWaterType_useLevelDefualt = 0, _water = 1, _ooze = 2.
+                        let ooze = match f.u32("waterType").unwrap_or(0) {
+                            1 => false,
+                            2 => true,
+                            _ => ooze_default,
+                        };
+                        waters.push(Water { transform, ooze });
+                    }
+                }
+                "FlowerPatch" => plants.extend(PlantPatch::from_fields(f)),
+                "SetOceanRender" => {
+                    // Event-driven nodes switch the ocean later; the ones that
+                    // auto-start set its state when the level opens.
+                    if f.bool("autoStart").unwrap_or(false) {
+                        ocean = f.bool("render").unwrap_or(false);
+                    }
+                }
+                "SetEnvDefault" => {
+                    if env.is_none() {
+                        env = Some(Environment::from_fields(f));
+                    }
+                }
+                "EnvNode" => {
+                    if let Some(t) = f.mat4("transform") {
+                        env_zones.push(EnvZone::from_fields(f, t));
+                    }
+                }
+                "AvatarSetPos" => {
+                    if let Some(Value::Ref(r)) = f.get("marker") {
+                        spawn_refs.push(*r as usize);
+                    }
+                }
+                _ => {}
+            }
+        }
+
+        // Beamos: static scenery baked with the level. A custom material
+        // supplies a mesh shader and its parameters; otherwise the mesh is
+        // shaded like terrain of the material's id.
+        for (node, f) in beamos {
+            let (Some(mesh), Some(transform)) = (non_empty(f.str("meshName")), f.mat4("transform")) else {
+                continue;
+            };
+            let Some(mat) = f.u32("materialBstGuid").and_then(|g| materials_by_guid.get(&g)) else {
+                continue;
+            };
+            let custom = mat.bool("useCustomShader").unwrap_or(false);
+            let (shader, params, terrain_material) = if custom {
+                let shader = mat.str("shaderName").unwrap_or("Mesh").to_string();
+                (shader, read_params(mat.array("shaderParams")), None)
+            } else {
+                let id = mat.u8("material").unwrap_or(0);
+                let name = match super::terrain::builtin(id).kind {
+                    super::terrain::TerrainKind::Sand => "SandShMesh",
+                    super::terrain::TerrainKind::Snow => "SnowShMesh",
+                    super::terrain::TerrainKind::Grass => "GrassShMesh",
+                    super::terrain::TerrainKind::Cloud => "CloudShMesh",
+                    super::terrain::TerrainKind::Rock => "RockFaceShMesh",
+                };
+                (name.to_string(), MaterialParams { diffuse1_scale: 1.0, normal_scale: 1.0, ..Default::default() }, Some(id))
+            };
+            let family = ShaderFamily::from_shader(&shader);
+            placed_of_node.insert(node, placed.len());
+            placed.push(PlacedObject {
+                guid: f.u32("bstGuid").unwrap_or(0),
+                mesh,
+                family,
+                shader,
+                transform,
+                params,
+                enabled: true,
+                is_cloud: false,
+                terrain_material,
+                beamo: true,
+            });
+        }
+
+        let events = resolve_events(objects, &placed_of_node);
+
+        let mut spawns: Vec<SpawnPoint> = Vec::new();
+        for r in spawn_refs {
+            let Some(marker) = objects.get(r).filter(|o| o.class == "Marker") else {
+                continue;
+            };
+            let Some(pos) = marker.fields.vec4("pos").map(Vec4::truncate) else {
+                continue;
+            };
+            if spawns.iter().any(|s| s.position.distance(pos) < 8.0) {
+                continue;
+            }
+            spawns.push(SpawnPoint {
+                name: format!("Point {}", spawns.len() + 1),
+                position: pos,
+            });
+        }
+
+        // Distinct zone environments, named by look ("Sunset 2").
+        let env = env.unwrap_or_default();
+        let mut unique: Vec<Environment> = Vec::new();
+        for z in &env_zones {
+            if z.env != env && !unique.contains(&z.env) {
+                unique.push(z.env.clone());
+            }
+        }
+        let mut counts: HashMap<&str, usize> = HashMap::new();
+        let env_presets = unique
+            .into_iter()
+            .map(|e| {
+                let kind = e.describe();
+                let n = counts.entry(kind).or_default();
+                *n += 1;
+                (format!("{kind} {n}"), e)
+            })
+            .collect();
+
+        Self {
+            info,
+            objects: placed,
+            terrain_materials,
+            waters,
+            plants,
+            spawns,
+            env,
+            env_zones,
+            env_presets,
+            ocean,
+            ooze_default,
+            events,
+        }
+    }
+}
+
+/// Nodes a reference field points at (`Ref` or `Refs`).
+fn refs(f: &tgcl::Fields, key: &str) -> Vec<usize> {
+    match f.get(key) {
+        Some(Value::Ref(r)) if *r != u32::MAX => vec![*r as usize],
+        Some(Value::Refs(rs)) => rs.iter().filter(|&&r| r != u32::MAX).map(|&r| r as usize).collect(),
+        _ => Vec::new(),
+    }
+}
+
+/// Expands `Clump`s (lists of nodes, possibly nested) into their members.
+fn clump_members(objects: &[Object], node: usize, out: &mut Vec<usize>, seen: &mut HashSet<usize>) {
+    let Some(obj) = objects.get(node) else {
+        return;
+    };
+    if !seen.insert(node) {
+        return;
+    }
+    if obj.class == "Clump" {
+        for m in refs(&obj.fields, "data") {
+            clump_members(objects, m, out, seen);
+        }
+    } else {
+        out.push(node);
+    }
+}
+
+/// What each `ScheduledEvent` switches: its clump's objects come on with the
+/// event, and `Enable` nodes in the clump or the `onActive` chain show or
+/// hide their objects. Events sharing a name are merged.
+fn resolve_events(objects: &[Object], placed_of_node: &HashMap<usize, usize>) -> Vec<LevelEvent> {
+    let members = |node: usize| {
+        let mut out = Vec::new();
+        clump_members(objects, node, &mut out, &mut HashSet::new());
+        out
+    };
+    let mut events: Vec<LevelEvent> = Vec::new();
+    for obj in objects.iter().filter(|o| o.class == "ScheduledEvent") {
+        let f = &obj.fields;
+        let Some(name) = non_empty(f.str("name")) else {
+            continue;
+        };
+        let mut show = Vec::new();
+        let mut hide = Vec::new();
+        let clump: Vec<usize> = refs(f, "clump").into_iter().flat_map(members).collect();
+        let active: Vec<usize> = refs(f, "onActive").into_iter().flat_map(members).collect();
+        show.extend(clump.iter().filter_map(|n| placed_of_node.get(n)));
+        for &n in clump.iter().chain(&active) {
+            let node = &objects[n];
+            if node.class != "Enable" {
+                continue;
+            }
+            let targets = refs(&node.fields, "objects").into_iter().flat_map(members).filter_map(|t| placed_of_node.get(&t).copied());
+            if node.fields.bool("enable").unwrap_or(true) {
+                show.extend(targets);
+            } else {
+                hide.extend(targets);
+            }
+        }
+        if show.is_empty() && hide.is_empty() {
+            continue;
+        }
+        let event = match events.iter_mut().find(|e| e.name == name) {
+            Some(e) => e,
+            None => {
+                events.push(LevelEvent { name, ..Default::default() });
+                events.last_mut().unwrap()
+            }
+        };
+        event.show.extend(show);
+        event.hide.extend(hide);
+    }
+    for e in &mut events {
+        e.show.sort_unstable();
+        e.show.dedup();
+        e.hide.sort_unstable();
+        e.hide.dedup();
+        // An object the event both shows and hides ends up shown.
+        let show = &e.show;
+        e.hide.retain(|h| show.binary_search(h).is_err());
+    }
+    events.sort_by(|a, b| a.name.cmp(&b.name));
+    events
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn event_titles() {
+        assert_eq!(event_title("global_rainbow"), "Days of Rainbow");
+        assert_eq!(event_title("bloom_2022_wisteriafall_1"), "Days of Bloom: 2022 wisteriafall 1");
+        assert_eq!(event_title("season_06_ever_started"), "Season 6: ever started");
+        assert_eq!(event_title("sunset_village_fishing"), "Sunset: village fishing");
+    }
+
+    /// Everything in a level as text, hash maps in order.
+    fn describe(l: &Level) -> String {
+        let mut materials: Vec<_> = l.terrain_materials.iter().collect();
+        materials.sort_by_key(|(id, _)| **id);
+        let flags = (l.ocean, l.ooze_default);
+        format!("{:?} {materials:?} {:?} {:?} {:?} {:?} {:?} {flags:?} {:?} {:?}", l.objects, l.waters, l.plants, l.spawns, l.env, l.env_zones, l.env_presets, l.events)
+    }
+
+    #[test]
+    fn reading_only_what_is_needed_changes_nothing() {
+        let Some(root) = crate::testing::game_root("reading_only_what_is_needed_changes_nothing") else {
+            return;
+        };
+        let install = crate::game::install::GameInstall::open(&root).expect("install opens");
+        for info in install.levels.iter().step_by(6) {
+            let data = std::fs::read(info.dir.join("Objects.level.bin")).expect("reads");
+            let full = Level::from_objects(info.clone(), &tgcl::parse(&data).expect("parses"));
+            let quick = Level::load(info).expect("loads");
+            assert!(describe(&full) == describe(&quick), "{}", info.id);
+        }
+    }
+
+    #[test]
+    fn shader_families() {
+        assert_eq!(ShaderFamily::from_shader("MeshSh"), ShaderFamily::Lit);
+        assert_eq!(ShaderFamily::from_shader("MeshFoliageAlphaTest"), ShaderFamily::Cutout);
+        assert_eq!(ShaderFamily::from_shader("MeshShAlphaSdf"), ShaderFamily::Cutout);
+        assert_eq!(ShaderFamily::from_shader("UnlitAlphaColorSoft"), ShaderFamily::Glow);
+        assert_eq!(ShaderFamily::from_shader("LitAlpha"), ShaderFamily::Translucent);
+        assert_eq!(ShaderFamily::from_shader("Unlit"), ShaderFamily::Unlit);
+        assert_eq!(ShaderFamily::from_shader("FogVolume"), ShaderFamily::Hidden);
+        assert_eq!(ShaderFamily::from_shader("SpiritProps"), ShaderFamily::Spirit);
+        assert_eq!(ShaderFamily::from_shader("Anni4Light"), ShaderFamily::Glow);
+        assert_eq!(ShaderFamily::from_shader("MeshSlNoShadowsFlag"), ShaderFamily::Lit);
+        assert_eq!(ShaderFamily::from_shader("MeshAlphaOpaqueShadows"), ShaderFamily::Hidden);
+    }
+}

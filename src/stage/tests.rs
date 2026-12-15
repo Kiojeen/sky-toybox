@@ -1,0 +1,200 @@
+//! The stage against the real game. Skipped without an install or a graphics device.
+
+use super::capture::Picture;
+use super::*;
+use crate::core::project::LevelRef;
+use crate::core::{Jobs, Library};
+use data::cache::Cache;
+
+pub(crate) struct Bench {
+    pub gpu: RenderState,
+    pub lib: Library,
+    pub jobs: Jobs,
+    pub stage: Stage,
+    pub project: Project,
+    pub ctx: egui::Context,
+}
+
+pub(crate) fn bench(name: &str) -> Option<Bench> {
+    let root = data::testing::game_root(name)?;
+    let gpu = render::headless::gpu()?;
+    let ctx = egui::Context::default();
+    let mut lib = Library::open_with(&root, &ctx, Cache::none());
+    lib.wait();
+    Some(Bench { stage: Stage::new(&ctx, &gpu), gpu, lib, jobs: Jobs::default(), project: Project::starter(), ctx })
+}
+
+impl Bench {
+    pub fn frame(&mut self, dt: f32) -> Show {
+        self.stage.follow(&self.project);
+        let show = self.stage.live(self.project.scene(), &mut self.lib, dt);
+        self.stage.render.ensure_size(&self.gpu, [320, 320]);
+        self.stage.draw(&self.gpu, &mut self.lib, &self.project, self.project.scene(), &show, &self.ctx, &mut self.jobs);
+        show
+    }
+
+    pub fn shot(&mut self, show: &Show, name: &str) -> Vec<u8> {
+        let p = self.stage.picture(&self.gpu, &mut self.lib, &self.project, self.project.scene(), show, Picture::new(480, 360)).unwrap();
+        if let Some(dir) = std::env::var_os("TOYBOX_SHOT_DIR") {
+            let path = std::path::Path::new(&dir).join(format!("{name}.png"));
+            data::image::write_png(&path, 480, 360, &p).unwrap();
+        }
+        p
+    }
+
+    pub fn load_level(&mut self, id: &str) {
+        self.project.scene_mut().level = Some(LevelRef::new(id));
+        let start = std::time::Instant::now();
+        while !self.stage.set().is_ready() {
+            self.frame(0.016);
+            assert!(self.stage.set().failed().is_none(), "{:?}", self.stage.set().failed());
+            assert!(start.elapsed().as_secs() < 120);
+            std::thread::sleep(std::time::Duration::from_millis(5));
+        }
+        self.frame(0.016);
+        assert!(self.stage.settle_level(&mut self.project));
+        self.frame(0.016);
+    }
+}
+
+#[test]
+fn a_level_loads_with_the_kid_on_its_ground_and_undo_takes_it_away() {
+    let Some(mut b) = bench("stage level") else { return };
+    b.frame(0.016);
+    let before = b.project.clone();
+    b.load_level("CandleSpace");
+    let kid = b.project.kid().unwrap().at.offset;
+    let floor = b.stage.floor(kid[0], kid[2], kid[1] + 1.0).expect("ground under the kid");
+    assert!((floor - kid[1]).abs() < 0.2, "{floor} {kid:?}");
+    assert!(b.project.scene().level.as_ref().unwrap().origin.is_some());
+    let show = b.frame(0.016);
+    b.shot(&show, "level");
+    // Hiding a piece keeps the rest; taking the level away empties the set.
+    let n = b.stage.set().pieces().len();
+    assert!(n > 10);
+    b.project.scene_mut().level.as_mut().unwrap().hidden.insert(0);
+    b.frame(0.016);
+    assert_eq!(b.stage.set().composed().iter().filter(|p| p.visible).count(), n - 1);
+    b.project = before;
+    b.frame(0.016);
+    assert!(b.stage.set().composed().is_empty() && !b.stage.render.level.is_loaded());
+}
+
+#[test]
+fn scenes_swap_without_loading_again() {
+    let Some(mut b) = bench("stage swap") else { return };
+    b.project.scene_mut().stage = "studio".into();
+    let first = b.project.open;
+    b.frame(0.016);
+    b.load_level("CandleSpace");
+    let mut other = Scene { id: b.project.new_id(), name: "Other".into(), ..Scene::default() };
+    let kid = b.project.new_kid("B");
+    other.active = kid.id;
+    other.kids.push(kid);
+    b.project.open = other.id;
+    b.project.scenes.push(other);
+    b.frame(0.016);
+    assert!(!b.stage.set().is_ready());
+    b.project.open = first;
+    let t = std::time::Instant::now();
+    b.frame(0.016);
+    assert!(b.stage.set().is_ready(), "the level stayed on the graphics card");
+    assert!(t.elapsed().as_millis() < 1500, "{:?}", t.elapsed());
+}
+
+#[test]
+fn walking_moves_the_kid_and_stopping_returns_the_camera() {
+    let Some(mut b) = bench("stage walk") else { return };
+    b.frame(0.016);
+    let cam = b.stage.camera.clone();
+    b.stage.toggle_walk(&mut b.project);
+    let go = play::Input { forward: 1.0, sprint: true, ..Default::default() };
+    for _ in 0..90 {
+        b.stage.step_walk(&mut b.project, &b.lib, &go, 1.0 / 60.0);
+        b.frame(1.0 / 60.0);
+    }
+    let at = Vec3::from(b.project.kid().unwrap().at.offset);
+    assert!(at.length() > 5.0, "{at}");
+    b.stage.stop_walk(&mut b.project);
+    assert!((b.stage.camera.target - cam.target - at).length() < 0.5);
+    assert_eq!(b.stage.camera.distance, cam.distance);
+}
+
+#[test]
+fn pictures_repeat_exactly_and_can_be_see_through() {
+    let Some(mut b) = bench("stage pictures") else { return };
+    let mut show = b.frame(0.2);
+    show.kids[0].wind = None;
+    let a = b.shot(&show, "studio");
+    assert_eq!(a, b.shot(&show, "studio"));
+    show.transparent = true;
+    show.bare = true;
+    let p = b.shot(&show, "cutout");
+    assert_eq!(p[3], 0, "the corner is empty");
+    assert!(p.chunks(4).filter(|p| p[3] == 255).count() > 2000, "the kid is there");
+}
+
+#[test]
+fn levels_are_pictured_beside_the_open_scene() {
+    let Some(mut b) = bench("tour") else { return };
+    b.frame(0.016);
+    let open = b.stage.set().scene;
+    let world = b.lib.world.clone();
+    for id in ["Dawn", "Prairie_ButterflyFields", "Rain", "Sunset"] {
+        let start = std::time::Instant::now();
+        let spot = world.as_ref().and_then(|w| w.spots_in(id).find(|s| s.kind == data::world::camera_spots::SpotKind::Shrine));
+        let px = loop {
+            if let Some(r) = b.stage.level_picture(&b.gpu, &mut b.lib, id, spot, [320, 180]) {
+                break r.unwrap();
+            }
+            assert!(start.elapsed().as_secs() < 60);
+            std::thread::sleep(std::time::Duration::from_millis(5));
+        };
+        println!("{id}: {:.2} s", start.elapsed().as_secs_f32());
+        assert_eq!(b.stage.set().scene, open);
+        let (lo, hi) = px.chunks_exact(4).fold((255, 0), |(l, h), p| (p[1].min(l), p[1].max(h)));
+        assert!(hi - lo > 40, "{id} is one flat colour");
+        if let Some(dir) = std::env::var_os("TOYBOX_SHOT_DIR") {
+            data::image::write_png(&std::path::Path::new(&dir).join(format!("tour-{id}.png")), 320, 180, &px).unwrap();
+        }
+    }
+    b.stage.end_tour();
+}
+
+#[test]
+fn a_level_takes_its_light_events_and_parts_from_the_scene() {
+    let Some(mut b) = bench("level look") else { return };
+    b.load_level("Prairie_Village");
+    for _ in 0..20 {
+        b.frame(0.05);
+    }
+    let mut look = |name: &str, change: &dyn Fn(&mut data::level_look::LevelLook, &Stage)| {
+        let mut l = Default::default();
+        change(&mut l, &b.stage);
+        b.project.scene_mut().level_look = l;
+        for _ in 0..12 {
+            b.frame(0.2);
+        }
+        let mut show = b.frame(0.0);
+        (show.time, show.camera.distance) = (4.0, 140.0);
+        (show.kids[0].wind, show.camera.pitch) = (None, 0.35);
+        b.shot(&show, &format!("look-{name}"))
+    };
+    let plain = look("plain", &|_, _| {});
+    let off = |a: &[u8]| a.iter().zip(&plain).filter(|(a, b)| a.abs_diff(**b) > 10).count() as f32 / plain.len() as f32;
+    let again = look("plain", &|_, _| {});
+    assert!(off(&again) < 0.01, "the same settings give the same picture: {}", off(&again));
+    assert!(off(&look("low-sun", &|l, _| (l.sun_height, l.sun_direction) = (Some(2.0), Some(150.0)))) > 0.1);
+    assert!(off(&look("no-plants", &|l, _| l.plants = false)) > 0.02);
+    assert!(off(&look("no-ground", &|l, _| l.terrain = false)) > 0.1);
+    assert!(off(&look("area", &|l, s| {
+        let (name, _) = s.render.level.choices().unwrap().presets.last().unwrap();
+        l.light = data::level_look::LevelLight::Area(name.clone());
+    })) > 0.1);
+    let all = look("events", &|l, s| {
+        for e in s.render.level.choices().unwrap().events {
+            l.set_running(&e.name, true);
+        }
+    });
+    assert!(off(&all) > 0.002, "events bring something: {}", off(&all));
+}

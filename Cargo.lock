@@ -148,6 +148,19 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "1505bd5d3d116872e7271a6d4e16d81d0c8570876c8de68093a09ac269d8aac0"
 
 [[package]]
+name = "audio"
+version = "0.1.0"
+dependencies = [
+ "anyhow",
+ "cpal",
+ "data",
+ "lewton",
+ "nanomp3",
+ "serde",
+ "serde_json",
+]
+
+[[package]]
 name = "autocfg"
 version = "1.5.2"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -481,6 +494,23 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "0c87e182de0887fd5361989c677c4e8f5000cd9491d6d563161a8f3a5519fc7f"
 
 [[package]]
+name = "data"
+version = "0.1.0"
+dependencies = [
+ "anyhow",
+ "bcn-decode",
+ "bytemuck",
+ "egui",
+ "glam",
+ "half",
+ "lz4_flex",
+ "png",
+ "serde",
+ "serde_json",
+ "wgpu",
+]
+
+[[package]]
 name = "dispatch"
 version = "0.2.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -723,6 +753,20 @@ dependencies = [
 ]
 
 [[package]]
+name = "exchange"
+version = "0.1.0"
+dependencies = [
+ "anyhow",
+ "bytemuck",
+ "data",
+ "glam",
+ "png",
+ "serde",
+ "serde_json",
+ "zune-jpeg",
+]
+
+[[package]]
 name = "fax"
 version = "0.2.7"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -742,6 +786,21 @@ name = "fearless_simd"
 version = "0.4.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "b97b65636e5b9ef369943878ac74335ba1c55c1cb6adbf1e2c293c624248d693"
+
+[[package]]
+name = "film"
+version = "0.1.0"
+dependencies = [
+ "anyhow",
+ "data",
+ "glam",
+ "openh264-sys2",
+ "png",
+ "rusty_aac",
+ "serde",
+ "serde_json",
+ "weezl",
+]
 
 [[package]]
 name = "find-msvc-tools"
@@ -2078,6 +2137,23 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "e8cf8e6a8aa66ce33f63993ffc4ea4271eb5b0530a9002db8455ea6050c77bfa"
 
 [[package]]
+name = "print"
+version = "0.1.0"
+dependencies = [
+ "anyhow",
+ "crc32fast",
+ "data",
+ "exchange",
+ "glam",
+ "miniz_oxide 0.8.9",
+ "png",
+ "render",
+ "serde",
+ "serde_json",
+ "ttf-parser",
+]
+
+[[package]]
 name = "proc-macro-crate"
 version = "3.5.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -2197,6 +2273,24 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "580c875845b41ecb1564ad1ae4703044cef774145e3d7a94dc2b3fa7c97868fd"
 dependencies = [
  "bitflags 2.13.2",
+]
+
+[[package]]
+name = "render"
+version = "0.1.0"
+dependencies = [
+ "anyhow",
+ "bytemuck",
+ "data",
+ "egui",
+ "egui-wgpu",
+ "exchange",
+ "glam",
+ "half",
+ "png",
+ "serde",
+ "serde_json",
+ "wgpu",
 ]
 
 [[package]]
@@ -2412,143 +2506,29 @@ dependencies = [
 ]
 
 [[package]]
-name = "sky-audio"
-version = "0.1.0"
-dependencies = [
- "anyhow",
- "cpal",
- "lewton",
- "nanomp3",
- "serde",
- "serde_json",
- "sky-data",
-]
-
-[[package]]
-name = "sky-data"
-version = "0.1.0"
-dependencies = [
- "anyhow",
- "bcn-decode",
- "bytemuck",
- "egui",
- "glam",
- "half",
- "lz4_flex",
- "png",
- "serde",
- "serde_json",
- "wgpu",
-]
-
-[[package]]
-name = "sky-exchange"
-version = "0.1.0"
-dependencies = [
- "anyhow",
- "bytemuck",
- "glam",
- "png",
- "serde",
- "serde_json",
- "sky-data",
- "zune-jpeg",
-]
-
-[[package]]
-name = "sky-film"
-version = "0.1.0"
-dependencies = [
- "anyhow",
- "glam",
- "openh264-sys2",
- "png",
- "rusty_aac",
- "serde",
- "serde_json",
- "sky-data",
- "weezl",
-]
-
-[[package]]
-name = "sky-print"
-version = "0.1.0"
-dependencies = [
- "anyhow",
- "crc32fast",
- "glam",
- "miniz_oxide 0.8.9",
- "png",
- "serde",
- "serde_json",
- "sky-data",
- "sky-exchange",
- "sky-render",
- "ttf-parser",
-]
-
-[[package]]
-name = "sky-render"
-version = "0.1.0"
-dependencies = [
- "anyhow",
- "bytemuck",
- "egui",
- "egui-wgpu",
- "glam",
- "half",
- "png",
- "serde",
- "serde_json",
- "sky-data",
- "sky-exchange",
- "wgpu",
-]
-
-[[package]]
-name = "sky-suggest"
-version = "0.1.0"
-dependencies = [
- "glam",
- "sky-data",
-]
-
-[[package]]
 name = "sky-toybox"
 version = "0.1.0"
 dependencies = [
  "anyhow",
  "arboard",
+ "audio",
  "bytemuck",
+ "data",
  "eframe",
  "egui",
  "egui-wgpu",
+ "exchange",
+ "film",
  "glam",
  "png",
+ "print",
+ "render",
  "serde",
  "serde_json",
- "sky-audio",
- "sky-data",
- "sky-exchange",
- "sky-film",
- "sky-print",
- "sky-render",
- "sky-suggest",
- "sky-ui",
+ "suggest",
+ "ui",
  "weezl",
  "wgpu",
-]
-
-[[package]]
-name = "sky-ui"
-version = "0.1.0"
-dependencies = [
- "anyhow",
- "egui",
- "rfd",
- "serde",
- "serde_json",
- "sky-data",
 ]
 
 [[package]]
@@ -2658,6 +2638,14 @@ name = "static_assertions"
 version = "1.1.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "a2eb9349b6444b326872e140eb1cf5e7c522154d69e7a0ffb0fb81c06b37543f"
+
+[[package]]
+name = "suggest"
+version = "0.1.0"
+dependencies = [
+ "data",
+ "glam",
+]
 
 [[package]]
 name = "syn"
@@ -2836,6 +2824,18 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "cb30dbbd9036155e74adad6812e9898d03ec374946234fbcebd5dfc7b9187b90"
 dependencies = [
  "rustc-hash 2.1.4",
+]
+
+[[package]]
+name = "ui"
+version = "0.1.0"
+dependencies = [
+ "anyhow",
+ "data",
+ "egui",
+ "rfd",
+ "serde",
+ "serde_json",
 ]
 
 [[package]]

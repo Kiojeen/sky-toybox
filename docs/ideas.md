@@ -2,7 +2,7 @@
 
 Ranked by what they add for the work. "Evidence" is something measured in an install, not a guess.
 Effort is for the app side: S is one module or panel, M is several, L is a project of its own. The
-data side of everything marked "ready" exists in `sky_data::world` with tests.
+data side of everything marked "ready" exists in `data::world` with tests.
 
 ## Take
 
@@ -109,5 +109,5 @@ look can be copied back into the game.
 * **Rumble files**: five, for one console.
 * **Photo quest definitions**: subjects only, no positions. The cameras in the levels are far better.
 * **The speech model**: a copy of a public one; not ours to reuse.
-* **Printing creatures**: possible through `sky-print`, but wings are thin sheets that need thickening
+* **Printing creatures**: possible through `print`, but wings are thin sheets that need thickening
   far past their look. Try the crab or whale first if someone asks.

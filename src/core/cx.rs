@@ -1,0 +1,167 @@
+//! What a section works with, and how sections hand things to each other.
+
+use super::jobs::Jobs;
+use super::{Audio, Library, Prefs, Session, SoundPick};
+use serde::{Deserialize, Serialize};
+use film::ClipRef;
+use ui::Icon;
+use ui::widgets::StatusMessage;
+use std::path::PathBuf;
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Default, Serialize, Deserialize)]
+pub enum Section {
+    #[default]
+    Home,
+    Avatar,
+    World,
+    Film,
+    Textures,
+    Audio,
+    Print,
+}
+
+impl Section {
+    pub const ALL: [Section; 7] =
+        [Self::Home, Self::Avatar, Self::World, Self::Film, Self::Textures, Self::Audio, Self::Print];
+
+    pub fn title(self) -> &'static str {
+        match self {
+            Self::Home => "Home",
+            Self::Avatar => "Avatar",
+            Self::World => "World",
+            Self::Film => "Film",
+            Self::Textures => "Textures",
+            Self::Audio => "Audio",
+            Self::Print => "Print",
+        }
+    }
+
+    /// One line: what the section is for.
+    pub fn purpose(self) -> &'static str {
+        match self {
+            Self::Home => "Your projects and a starting point for each section",
+            Self::Avatar => "Dress, dye and pose kids, pick emotes, take pictures, export models",
+            Self::World => "Explore Sky's levels, place kids and props, save camera spots",
+            Self::Film => "Cut shots, move the camera, lay music and titles, export a video",
+            Self::Textures => "View, edit and export textures, cut up and pack icon atlases",
+            Self::Audio => "Listen to the game's sounds and music, change them, save them",
+            Self::Print => "Put a kid on a stand and make a solid model for a 3D printer",
+        }
+    }
+
+    pub fn icon(self) -> Icon {
+        match self {
+            Self::Home => Icon::Home,
+            Self::Avatar => Icon::Kid,
+            Self::World => Icon::World,
+            Self::Film => Icon::Film,
+            Self::Textures => Icon::Image,
+            Self::Audio => Icon::Sound,
+            Self::Print => Icon::Print,
+        }
+    }
+
+    /// Shows the shared 3D stage.
+    pub fn uses_stage(self) -> bool {
+        matches!(self, Self::Avatar | Self::World | Self::Film)
+    }
+}
+
+/// Something one part of the app asks another to do. Queued while drawing, done between frames.
+#[derive(Clone, Debug)]
+pub enum Action {
+    Go(Section),
+    NewProject,
+    OpenDialog,
+    Open(PathBuf),
+    Save { as_new: bool },
+    Undo,
+    Redo,
+    Preferences,
+    Shortcuts,
+    About,
+    Palette,
+    /// Read the game from this folder.
+    UseGameFolder(PathBuf),
+    ChooseGameFolder,
+    HideUi,
+    /// Export what the open section makes.
+    Export,
+    Quit,
+
+    /// Load a level into the open scene.
+    UseLevel(String),
+    /// Wear an item (by name) on the selected kid.
+    Wear(String),
+    /// Play clips on the selected kid.
+    Emote { label: String, clips: Vec<ClipRef> },
+    /// Put a world mesh (by name) in front of the camera.
+    PlaceProp(String),
+    OpenScene(u64),
+    NewScene,
+    SelectKid(u64),
+    /// Open a game texture (by name) in Textures.
+    ShowTexture(String),
+    /// Open a sound in Audio.
+    ShowSound { bank: String, name: String },
+    /// Put a sound on the film's timeline at the playhead.
+    SoundToFilm(SoundPick),
+    /// A new shot from what the stage shows now.
+    ShotFromView,
+    /// Put a kid on the print stand.
+    PrintKid(u64),
+    /// Show a written file in the file manager.
+    Reveal(PathBuf),
+}
+
+/// Handed to every section while it draws.
+pub struct Cx<'a> {
+    pub ctx: &'a egui::Context,
+    pub gpu: &'a egui_wgpu::RenderState,
+    pub lib: &'a mut Library,
+    pub session: &'a mut Session,
+    pub prefs: &'a mut Prefs,
+    pub jobs: &'a mut Jobs,
+    pub notes: &'a mut Notes,
+    pub actions: &'a mut Vec<Action>,
+    /// The sound output and decoded sounds, shared by Audio and Film.
+    pub audio: &'a Audio,
+    /// Seconds since the last frame, at most 0.1.
+    pub dt: f32,
+    /// Seconds since the app started.
+    pub now: f64,
+}
+
+impl Cx<'_> {
+    pub fn act(&mut self, action: Action) {
+        self.actions.push(action);
+    }
+
+    pub fn go(&mut self, section: Section) {
+        self.actions.push(Action::Go(section));
+    }
+}
+
+/// The message at the top right of the work area.
+#[derive(Default)]
+pub struct Notes {
+    pub message: Option<StatusMessage>,
+    /// The file the message is about; the toast offers to show it.
+    pub file: Option<PathBuf>,
+}
+
+impl Notes {
+    pub fn info(&mut self, text: impl Into<String>) {
+        (self.message, self.file) = (Some(StatusMessage::info(text)), None);
+    }
+
+    pub fn saved(&mut self, text: impl Into<String>, file: PathBuf) {
+        (self.message, self.file) = (Some(StatusMessage::success(text)), Some(file));
+    }
+
+    pub fn error(&mut self, text: impl Into<String>) {
+        let text = text.into();
+        eprintln!("{text}");
+        (self.message, self.file) = (Some(StatusMessage::error(text)), None);
+    }
+}

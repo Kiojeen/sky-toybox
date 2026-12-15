@@ -1,0 +1,346 @@
+//! Films on the stage: a moment of one becomes pictures to draw.
+//!
+//! Everything but the wind is a function of film time, so scrubbing, playing and exporting
+//! agree. Wind has momentum; it starts settled at each shot and an export steps it evenly, which
+//! makes exports repeat exactly.
+
+use super::capture::Picture;
+use super::clips::{self, CLIP_RATE, Playing};
+use super::play::{Gait, RUN_CLIP_SPEED, RUN_SPEED, WALK_CLIP_SPEED, WALK_SPEED};
+use super::{KidShow, Show, Stage};
+use crate::core::{Jobs, Kid, Library, Project, Scene};
+use egui_wgpu::RenderState;
+use glam::Vec3;
+use data::kid::wind::rest_springs;
+use data::scene::AvatarSceneTransform;
+use film::camera::Pose;
+use film::{Film, Role, Shot, ShotTime};
+use render::camera::{OrbitCamera, focal_mm_to_fov, fov_to_focal_mm};
+use render::stage::{Finish, Lens as Blur};
+
+/// How long one thing a kid does takes to hand over to the next, in seconds.
+const FADE: f32 = 0.3;
+/// Slower than this along its path, a kid stands.
+const STANDS: f32 = 0.35;
+/// Where a kid's eyes are, for cameras that look at it.
+const EYES: f32 = 9.6;
+
+/// A scene and how it is shown. A film frame is one of these, or two during a crossfade.
+pub struct Layer {
+    pub scene: u64,
+    pub show: Show,
+}
+
+/// What a kid is busy with.
+#[derive(Clone, Copy, Debug, PartialEq)]
+enum Doing {
+    Act(u64),
+    Going(Gait),
+    /// What it does in the scene.
+    Own,
+}
+
+fn doing(role: Option<&Role>, t: f32) -> Doing {
+    let Some(r) = role else { return Doing::Own };
+    if let Some(a) = r.act_at(t) {
+        return Doing::Act(a.id);
+    }
+    match r.place(t) {
+        Some(p) if r.walk && p.speed > STANDS => Doing::Going(if p.speed > (WALK_SPEED + RUN_SPEED) * 0.5 { Gait::Run } else { Gait::Walk }),
+        _ => Doing::Own,
+    }
+}
+
+/// The clip for `what`, `t` seconds into the shot; also past its end, for fading out of it.
+fn playing(what: Doing, role: Option<&Role>, kid: &Kid, t: f32, lib: &mut Library) -> Option<Playing> {
+    match what {
+        Doing::Act(id) => {
+            let a = role?.acts.iter().find(|a| a.id == id)?;
+            clips::at(&a.clips, a.played(t) * CLIP_RATE, a.looping, lib)
+        }
+        Doing::Going(g) => {
+            let clip = lib.gaits.clip(g)?.clone();
+            // By ground covered, so planted feet stay planted.
+            let secs = role?.place(t)?.walked / if g == Gait::Run { RUN_CLIP_SPEED } else { WALK_CLIP_SPEED };
+            clips::at(std::slice::from_ref(&clip), secs, true, lib)
+        }
+        Doing::Own => {
+            let p = &kid.play;
+            if p.clips.is_empty() {
+                // A kid that stands still in a film still breathes.
+                let clip = lib.gaits.clip(Gait::Idle)?.clone();
+                return clips::at(std::slice::from_ref(&clip), t * CLIP_RATE, true, lib);
+            }
+            let secs = match p.paused {
+                Some(at) => at * clips::lengths(&p.clips, p.looping, lib).iter().sum::<f32>(),
+                None => t * CLIP_RATE * p.speed,
+            };
+            clips::at(&p.clips, secs, p.looping, lib)
+        }
+    }
+}
+
+/// What it did before and how much of that is left, while one thing hands over to the next.
+fn fading(now: Doing, role: Option<&Role>, t: f32) -> Option<(Doing, f32)> {
+    let was = |back: f32| doing(role, (t - back).max(0.0));
+    const STEPS: usize = 6;
+    let step = FADE / STEPS as f32;
+    let i = (1..=STEPS).find(|i| was(*i as f32 * step) != now)?;
+    let (mut near, mut far) = ((i - 1) as f32 * step, i as f32 * step);
+    for _ in 0..6 {
+        let mid = (near + far) * 0.5;
+        if was(mid) == now { near = mid } else { far = mid }
+    }
+    Some((was(far), (1.0 - near / FADE).clamp(0.0, 1.0)))
+}
+
+/// Where a kid stands `t` seconds into a shot.
+pub fn place_of(role: Option<&Role>, kid: &Kid, t: f32) -> AvatarSceneTransform {
+    match role.and_then(|r| r.place(t)) {
+        Some(p) => AvatarSceneTransform { offset: p.pos, yaw_deg: p.yaw.map_or(kid.at.yaw_deg, f32::to_degrees), ..kid.at },
+        None => kid.at,
+    }
+}
+
+/// What a camera that follows a kid adds to its keys.
+pub fn following(shot: &Shot, scene: &Scene, t: f32) -> Vec3 {
+    let Some(kid) = shot.camera.follow.and_then(|id| scene.kid(id)) else { return Vec3::ZERO };
+    let role = shot.role(kid.id);
+    Vec3::from(place_of(role, kid, t).offset) - Vec3::from(place_of(role, kid, 0.0).offset)
+}
+
+/// A shot's camera before its hands shake, `t` seconds in.
+pub fn aim(shot: &Shot, scene: &Scene, t: f32) -> Pose {
+    let mut p = shot.camera.at(t);
+    let by = following(shot, scene, t);
+    p.eye = (Vec3::from(p.eye) + by).to_array();
+    p.target = (Vec3::from(p.target) + by).to_array();
+    if let Some(k) = shot.camera.look_at.and_then(|id| scene.kid(id)) {
+        let at = place_of(shot.role(k.id), k, t);
+        p.target = (Vec3::from(at.offset) + Vec3::Y * EYES * at.scale).to_array();
+    }
+    p
+}
+
+pub fn pose_of(c: &OrbitCamera) -> Pose {
+    Pose { eye: c.eye().to_array(), target: c.target.to_array(), roll_deg: c.roll_deg, focal_mm: fov_to_focal_mm(c.fov_deg), f_stop: 0.0, focus: 0.0 }
+}
+
+pub fn camera_at(p: &Pose) -> OrbitCamera {
+    let mut c = OrbitCamera::default();
+    c.look(p.eye.into(), p.target.into());
+    c.fov_deg = focal_mm_to_fov(p.focal_mm.clamp(8.0, 400.0));
+    c.roll_deg = p.roll_deg;
+    c
+}
+
+impl Stage {
+    /// The film at `t`. `dt` is the time since the last picture, 0 when it did not run on.
+    /// `by_hand` replaces the camera of one shot while the user moves it.
+    pub fn film_at(&mut self, gpu: &RenderState, lib: &mut Library, project: &Project, film: &Film, t: f32, dt: f32, by_hand: Option<(u64, Pose)>) -> Vec<Layer> {
+        let Some(m) = film.at(t) else { return Vec::new() };
+        let mut out = vec![self.shot_at(gpu, lib, project, film, m.main, t, dt, by_hand)];
+        if let Some((over, mix)) = m.over {
+            out[0].show.finish.keep = true;
+            let mut top = self.shot_at(gpu, lib, project, film, over, t, dt, by_hand);
+            top.show.finish.over = Some(mix);
+            out.push(top);
+        }
+        if let Some(l) = out.last_mut() {
+            l.show.finish.dip = m.dip;
+        }
+        out
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    fn shot_at(&mut self, gpu: &RenderState, lib: &mut Library, project: &Project, film: &Film, at: ShotTime, film_t: f32, dt: f32, by_hand: Option<(u64, Pose)>) -> Layer {
+        let (shot, t) = (&film.shots[at.shot], at.t);
+        let scene = project.scene_by_id(shot.scene).unwrap_or(project.scene());
+        self.bring(gpu, scene.id);
+        let pose = match by_hand {
+            Some((id, p)) if id == shot.id => p,
+            _ => shot.camera.shaken(aim(shot, scene, t), t),
+        };
+        let wind = shot.look.wind.unwrap_or(scene.wind);
+        let mut kids = Vec::with_capacity(scene.kids.len());
+        for k in &scene.kids {
+            let role = shot.role(k.id);
+            let mut place = place_of(role, k, t);
+            // Marks are put on the ground; between them the way goes over it.
+            if role.is_some_and(|r| r.path.len() > 1)
+                && let Some(y) = self.floor(place.offset[0], place.offset[2], place.offset[1] + 5.0).filter(|y| (y - place.offset[1]).abs() < 8.0)
+            {
+                place.offset[1] = y;
+            }
+            let now = doing(role, t);
+            let clip = playing(now, role, k, t, lib);
+            let fade = fading(now, role, t).and_then(|(was, left)| Some((playing(was, role, k, t, lib)?, left)));
+            // Two shots of one scene can show at once, so odd and even shots have their own wind.
+            let key = k.id | (1 << 62) | ((at.shot as u64 & 1) << 61);
+            if self.film_winds.insert(key, shot.id) != Some(shot.id) {
+                self.winds.remove(&key);
+                rest_springs(key);
+                self.settle_wind(key, &wind, None);
+            }
+            let blown = self.step_wind(key, &wind, place, dt, true);
+            kids.push(KidShow { visible: k.visible && !shot.hides(k.id), clip, fade, at: place, wind: blown });
+        }
+        let g = shot.look.grade;
+        Layer {
+            scene: scene.id,
+            show: Show {
+                camera: camera_at(&pose),
+                lighting: shot.look.lighting.unwrap_or(scene.lighting),
+                style: shot.look.style.unwrap_or(scene.style),
+                rig: shot.look.rig.unwrap_or(scene.rig),
+                level: match &shot.look.level {
+                    Some(l) => scene.level_look.clone().with_light_of(l),
+                    None => scene.level_look.clone(),
+                },
+                background: scene.background,
+                pedestal: scene.pedestal,
+                kids,
+                active: scene.active_index().unwrap_or(0),
+                time: film_t,
+                transparent: false,
+                bare: false,
+                finish: Finish {
+                    lens: (pose.f_stop > 0.0).then(|| Blur { f_stop: pose.f_stop, focus: pose.focus_distance() }),
+                    exposure: g.exposure,
+                    contrast: g.contrast,
+                    saturation: g.saturation,
+                    warmth: g.warmth,
+                    vignette: g.vignette,
+                    grain: g.grain,
+                    ..Finish::default()
+                },
+            },
+        }
+    }
+
+    /// Starts wind and sparks afresh: before an export, and after a jump in time.
+    pub fn film_rewind(&mut self) {
+        self.render.clear_particles();
+        for key in std::mem::take(&mut self.film_winds).into_keys() {
+            self.winds.remove(&key);
+            rest_springs(key);
+        }
+    }
+
+    /// Draws a film frame into the viewport, `pixels` large.
+    pub fn film_draw(&mut self, gpu: &RenderState, lib: &mut Library, project: &Project, layers: &[Layer], pixels: [u32; 2], ctx: &egui::Context, jobs: &mut Jobs) {
+        self.render.ensure_size(gpu, pixels);
+        for l in layers {
+            let scene = project.scene_by_id(l.scene).unwrap_or(project.scene());
+            self.draw(gpu, lib, project, scene, &l.show, ctx, jobs);
+        }
+    }
+
+    /// A film frame as RGBA rows from the top.
+    pub fn film_picture(&mut self, gpu: &RenderState, lib: &mut Library, project: &Project, layers: &[Layer], p: Picture) -> anyhow::Result<Vec<u8>> {
+        let was = self.set.scene;
+        let shows: Vec<(&Scene, &Show)> = layers.iter().map(|l| (project.scene_by_id(l.scene).unwrap_or(project.scene()), &l.show)).collect();
+        let out = self.picture_of(gpu, lib, project, &shows, p);
+        if was != 0 {
+            self.bring(gpu, was);
+        }
+        out
+    }
+
+    /// The first picture of a shot by itself, as RGBA rows. The film's winds are left alone.
+    pub fn film_still(&mut self, gpu: &RenderState, lib: &mut Library, project: &Project, shot: &Shot, p: Picture) -> anyhow::Result<Vec<u8>> {
+        let film = Film { shots: vec![Shot { join: Default::default(), ..shot.clone() }], ..Film::default() };
+        let was = self.set.scene;
+        let shots = std::mem::take(&mut self.film_winds);
+        let kept: Vec<_> = shots.keys().filter_map(|k| Some((*k, self.winds.remove(k)?))).collect();
+        let layers = self.film_at(gpu, lib, project, &film, 0.0, 0.0, None);
+        let metered = std::mem::replace(&mut self.render.level.meter_captures, true);
+        let out = self.film_picture(gpu, lib, project, &layers, p);
+        self.render.level.meter_captures = metered;
+        self.film_rewind();
+        self.film_winds = shots;
+        self.winds.extend(kept);
+        if was != 0 {
+            self.bring(gpu, was);
+        }
+        out
+    }
+
+    /// Whether a scene can be drawn as it is: it has no level, or its level stands already.
+    pub fn has_level(&self, scene: &Scene) -> bool {
+        scene.level.is_none() || self.set.scene == scene.id && self.set.is_ready() || self.parked.iter().any(|(s, _)| s.scene == scene.id && s.is_ready())
+    }
+
+    /// Gets the scenes the film shows at `t` ready. False while a level still loads; a level that
+    /// cannot load is left out, as it is on screen. `project` learns where levels start.
+    pub fn film_ready(&mut self, gpu: &RenderState, lib: &mut Library, project: &mut Project, film: &Film, t: f32, ctx: &egui::Context, jobs: &mut Jobs) -> bool {
+        let Some(m) = film.at(t) else { return true };
+        let shots = [Some(m.main), m.over.map(|o| o.0)];
+        shots.into_iter().flatten().all(|s| {
+            let id = film.shots[s.shot].scene;
+            let Some(scene) = project.scene_by_id(id) else { return true };
+            if scene.level.is_none() {
+                return true;
+            }
+            self.bring(gpu, id);
+            self.follow_level(gpu, lib, scene, ctx, jobs);
+            if self.set.failed().is_some() {
+                return true;
+            }
+            if !self.set.is_ready() {
+                return false;
+            }
+            if self.set.needs_composing() {
+                // A small picture puts the pieces in place, so the ground is there to walk on.
+                let show = self.portrait_show(OrbitCamera::default(), scene.style, scene.kids.len());
+                let _ = self.picture_of(gpu, lib, project, &[(scene, &show)], Picture { oversample: 1, ..Picture::new(64, 36) });
+            }
+            self.settle_level(project);
+            true
+        })
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use film::{Act, ClipRef, Mark};
+
+    fn role() -> Role {
+        let act = |id, start, secs| Act { id, start, secs, label: String::new(), clips: vec![ClipRef { pack: "p".into(), name: "n".into() }], speed: 1.0, looping: true, trim: 0.0 };
+        let mark = |t, z| Mark { t, pos: [0.0, 0.0, z], yaw_deg: None };
+        Role { acts: vec![act(5, 0.5, 1.0), act(6, 4.0, 1.0)], path: vec![mark(2.0, 0.0), mark(3.0, -4.0), mark(3.5, -10.0)], ..Role::new(1) }
+    }
+
+    #[test]
+    fn a_kid_acts_walks_runs_and_stands() {
+        let r = role();
+        let at = |t| doing(Some(&r), t);
+        assert_eq!(at(0.2), Doing::Own);
+        assert_eq!(at(1.0), Doing::Act(5));
+        assert_eq!(at(1.8), Doing::Own);
+        assert_eq!(at(2.4), Doing::Going(Gait::Walk));
+        assert_eq!(at(3.3), Doing::Going(Gait::Run));
+        assert_eq!(at(4.5), Doing::Act(6));
+        assert_eq!(doing(None, 1.0), Doing::Own);
+    }
+
+    #[test]
+    fn changes_fade_over_the_same_time_wherever_they_fall() {
+        let r = role();
+        let f = |t: f32| fading(doing(Some(&r), t), Some(&r), t);
+        assert_eq!(f(0.4), None);
+        let (was, left) = f(0.5 + FADE * 0.25).unwrap();
+        assert_eq!(was, Doing::Own);
+        assert!((left - 0.75).abs() < 0.02, "{left}");
+        assert_eq!(f(1.5 + FADE * 0.5).unwrap().0, Doing::Act(5));
+        assert_eq!(f(1.5 + FADE * 1.1), None);
+    }
+
+    #[test]
+    fn cameras_come_back_as_they_were() {
+        let c = OrbitCamera { yaw: 0.7, pitch: 0.2, distance: 22.0, target: Vec3::new(3.0, 8.0, -4.0), ..OrbitCamera::default() };
+        let b = camera_at(&pose_of(&c));
+        assert!(b.eye().distance(c.eye()) < 1e-2 && (b.fov_deg - c.fov_deg).abs() < 1e-2);
+    }
+}

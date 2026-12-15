@@ -1,0 +1,11 @@
+[package]
+name = "suggest"
+description = "Outfit suggestions scored for colour harmony and matching sets"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+authors.workspace = true
+
+[dependencies]
+glam.workspace = true
+data.workspace = true

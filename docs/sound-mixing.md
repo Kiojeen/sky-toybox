@@ -1,15 +1,15 @@
 # Sound: player, mixer and film sound
 
-How to play and mix sound in the app. The engine is in `crates/sky-audio` (no UI); the bridge from
-the film model is `crates/sky-toybox/src/core/audio.rs`.
+How to play and mix sound in the app. The engine is in `crates/audio` (no UI); the bridge from
+the film model is `crates/toybox/src/core/audio.rs`.
 
 ## What a section gets
 
 `cx.audio` is the app's only sound output and its decoded sounds:
 
 ```rust
-cx.audio.player   // sky_audio::Player, cheap to clone
-cx.audio.pool     // Arc<sky_audio::Pool>, decoded sounds, 256 MB
+cx.audio.player   // audio::Player, cheap to clone
+cx.audio.pool     // Arc<audio::Pool>, decoded sounds, 256 MB
 ```
 
 The app sets the volume from `cx.prefs.volume` every frame, so a volume control only changes the
@@ -59,7 +59,7 @@ and for the last resampling when the device does not run at 48 kHz).
 `SoundClip::effects` (new, optional) holds `FxSettings` as JSON. `start`, `trim` and `secs` count
 what is heard *after* the effects: a sound at half speed lasts twice as long.
 
-## Mixer: `sky_audio::mix`
+## Mixer: `audio::mix`
 
 ```rust
 let mix = Mix::new([
@@ -75,7 +75,7 @@ mix.render(first_frame, &mut frames);    // any range
 - A `Mix` never changes. Any range gives the same samples however it is cut into blocks.
 - 48 kHz sounds pass untouched. Other rates go through a windowed sinc; the error on a sine is
   below -80 dB.
-- Fades have equal power, as `SoundClip::gain_at` in `sky-film` draws them.
+- Fades have equal power, as `SoundClip::gain_at` in `film` draws them.
 - More than two channels are folded to stereo: centre and surrounds 3 dB down, no subwoofer.
 - A limiter that looks 20 ms ahead keeps the sum under -0.1 dB. Mixes that stay below -3 dB are not
   touched.
@@ -84,7 +84,7 @@ mix.render(first_frame, &mut frames);    // any range
   when `Want::fx` is set.
 - `mix::span_after(pcm, a, b, fx)` gives `(trim, secs)` for frames `a..b` of the original sound.
 
-## Player: `sky_audio::Player`
+## Player: `audio::Player`
 
 One output stream with two decks. Starting one pauses the other; each keeps its place.
 
@@ -107,7 +107,7 @@ One output stream with two decks. Starting one pauses the other; each keeps its 
   callbacks. While playing they never step back, short of a dropout of the device.
 - The callback does not allocate, lock or free. Tests count allocations to keep it so.
 
-## Sounds: `sky_audio::Pool`
+## Sounds: `audio::Pool`
 
 `pool.load(&Want, index, progress)` decodes on a worker and keeps the result; `pool.ready(&want)` is
 quick enough for every frame. A `Want` is a source (a game sound by bank and name, or a file),

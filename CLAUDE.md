@@ -15,17 +15,23 @@ no game content and reads everything from the user's own install at run time.
 
 ## Layout
 
+One package: `src/main.rs` starts the app, and `src/` is the app itself: `shell/` (the frame around
+the sections), `sections/` (one module each), `stage/` (the shared 3D scene) and `core/` (project,
+history, preferences). What does not need the app's window is in `crates/`:
+
 | Crate | What lives there | May depend on |
 | :-- | :-- | :-- |
-| `sky-data` | File formats, install index, outfits, animation, scene file types, paths | nothing here |
-| `sky-audio` | FMOD banks, decoding, effects, playback | data |
-| `sky-ui` | Theme, icons, widgets, docks | data |
-| `sky-exchange` | Model files in and out (FBX, glTF, OBJ, COLLADA, Blender) | data |
-| `sky-suggest` | Outfit suggestions | data |
-| `sky-render` | Stage and level renderers | data, exchange |
-| `sky-film` | Film model, camera language, encoding | data |
-| `sky-print` | Watertight solids, stands, checks, STL/3MF | data, exchange |
-| `sky-toybox` | The app: shell, shared scene, one module per section | all |
+| `data` | File formats, install index, outfits, animation, scene file types, paths | nothing here |
+| `audio` | FMOD banks, decoding, effects, playback | data |
+| `ui` | Theme, icons, widgets, docks | data |
+| `exchange` | Model files in and out (FBX, glTF, OBJ, COLLADA, Blender) | data |
+| `suggest` | Outfit suggestions | data |
+| `render` | Stage and level renderers | data, exchange |
+| `film` | Film model, camera language, encoding | data |
+| `print` | Watertight solids, stands, checks, STL/3MF | data, exchange |
+
+Nothing but the app itself is called after the game: the app, its repository and its program are
+"Sky Toybox" / `sky-toybox`, while crates, types and functions have no `sky` prefix.
 
 Keep files under about 1,000 lines and split by what a reader looks for. Core crates have no UI.
 
@@ -40,8 +46,8 @@ Keep files under about 1,000 lines and split by what a reader looks for. Core cr
 
 ## Tests
 
-- `cargo test -p <crate>`. Tests that need the game call `sky_data::testing::sky_root("name")` and
+- `cargo test -p <crate>`; plain `cargo test` is the app, `--workspace` everything. Tests that need the game call `data::testing::game_root("name")` and
   return early when there is no install (CI has none). Tests that need a GPU call
-  `sky_render::headless::gpu()`.
+  `render::headless::gpu()`.
 - The game is found through Steam's library folders or `SKY_PATH`.
 - Put large temporary output under `target/`, not `/tmp`.
