@@ -41,8 +41,11 @@ fn connected() -> Option<Status> {
     Some(Status::Connected(Connected { program: "Sky.exe".into(), card: "Test card".into(), idle: false, looks: 12, cost: Duration::from_micros(280), copied: 3 << 20 }))
 }
 
+/// A piece of a kid, its picture, and how it is drawn.
+type Part = (Mesh, Arc<(u32, u32, Vec<u8>)>, ShaderFamily);
+
 /// The selected kid of the app as parts in metres, its feet at the middle.
-fn kid(w: &mut Window) -> Vec<(Mesh, Arc<(u32, u32, Vec<u8>)>, ShaderFamily)> {
+fn kid(w: &mut Window) -> Vec<Part> {
     let app = &mut w.app;
     let scene = app.session.project.scene().clone();
     let show = app.stage.live(&scene, &mut app.lib, 0.0);
@@ -72,7 +75,7 @@ fn kid(w: &mut Window) -> Vec<(Mesh, Arc<(u32, u32, Vec<u8>)>, ShaderFamily)> {
 }
 
 /// A moment with a few kids in the level that stands, the game's camera behind the first.
-fn moment(w: &mut Window, parts: &[(Mesh, Arc<(u32, u32, Vec<u8>)>, ShaderFamily)]) -> Moment {
+fn moment(w: &mut Window, parts: &[Part]) -> Moment {
     let mut m = Moment { frame: 1, ..Default::default() };
     for (i, (_, px, _)) in parts.iter().enumerate() {
         let image = KtxImage { width: px.0, height: px.1, codec: Codec::Rgba8, srgb: true, levels: vec![px.2.clone()] };
@@ -121,7 +124,16 @@ fn visiting(name: &str, size: [f32; 2]) -> Option<(Window, Arc<Moment>)> {
     w.app.actions.push(Action::Go(Section::Avatar));
     w.settle();
     w.frames(6);
-    let parts = kid(&mut w);
+    // Its pieces load on threads, which takes longer on a busy machine.
+    let mut parts = kid(&mut w);
+    for _ in 0..1000 {
+        if parts.len() > 3 {
+            break;
+        }
+        std::thread::sleep(Duration::from_millis(10));
+        w.frames(1);
+        parts = kid(&mut w);
+    }
     assert!(parts.len() > 3, "a kid of {} parts", parts.len());
     w.tell(true, Some(LEVEL), None);
     w.go_live();
