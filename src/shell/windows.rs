@@ -292,7 +292,7 @@ fn shortcuts(app: &mut App, ui: &mut egui::Ui) {
         });
     };
     // The film and the world share the stage's keys with Avatar.
-    let tabs = [Section::Avatar, Section::Film, Section::Textures, Section::Audio, Section::Print];
+    let tabs = [Section::Avatar, Section::Live, Section::Film, Section::Textures, Section::Audio, Section::Print];
     let now = match app.section {
         Section::Home | Section::World => Section::Avatar,
         s => s,

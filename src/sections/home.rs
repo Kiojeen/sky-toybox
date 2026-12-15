@@ -32,6 +32,7 @@ fn starts(s: Section, cx: &Cx) -> Vec<(&'static str, Vec<Action>)> {
             v.extend(level("Dawn").map(|a| ("Visit Isle of Dawn", vec![a])));
             v
         }
+        Section::Live => vec![("Look into the game", vec![])],
         Section::Film => vec![("Open the timeline", vec![]), ("Film this scene", vec![Action::ShotFromView])],
         Section::Textures => vec![("Browse textures", vec![])],
         Section::Audio => vec![("Browse sounds", vec![])],

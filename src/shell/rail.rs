@@ -26,7 +26,7 @@ pub fn show(app: &mut App, ui: &mut egui::Ui) {
         let r = Rect::from_min_size(pos2(rect.left(), y), vec2(rect.width() - 1.0, tall));
         y += tall;
         if s == Section::Home {
-            // Home stands apart: the six below are places to work.
+            // Home stands apart: the others are places to work.
             y += space::XS;
             ui.painter().hline(r.x_range().shrink(space::M), y, Stroke::new(1.0, p.hairline));
             y += space::XS;

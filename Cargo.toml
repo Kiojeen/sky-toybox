@@ -32,6 +32,8 @@ exchange.workspace = true
 suggest.workspace = true
 film.workspace = true
 print.workspace = true
+capture.workspace = true
+live.workspace = true
 
 [workspace]
 resolver = "3"

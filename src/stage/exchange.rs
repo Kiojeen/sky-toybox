@@ -22,7 +22,7 @@ mod tests;
 /// Mesh name of a placed file of the user's: this and the file's full path.
 pub const IMPORT_PREFIX: &str = "import:";
 /// Added to that for the name of the model's texture.
-const TEXTURE: &str = "#tex";
+pub const TEXTURE: &str = "#tex";
 
 /// Reads the user's model files that scenes refer to, off the interface thread.
 #[derive(Default)]

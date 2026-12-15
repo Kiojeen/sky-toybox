@@ -64,7 +64,7 @@ pub fn keys(ctx: &egui::Context, actions: &mut Vec<Action>, walking: bool) {
             }
         }
         for (n, s) in Section::ALL.into_iter().enumerate() {
-            let key = [Key::Num1, Key::Num2, Key::Num3, Key::Num4, Key::Num5, Key::Num6, Key::Num7][n];
+            let key = [Key::Num1, Key::Num2, Key::Num3, Key::Num4, Key::Num5, Key::Num6, Key::Num7, Key::Num8][n];
             if i.consume_key(Modifiers::COMMAND, key) {
                 actions.push(Action::Go(s));
             }
@@ -87,7 +87,7 @@ pub fn draw(app: &mut App, ui: &mut egui::Ui, dt: f32) {
     let p = palette();
     let all = ctx.content_rect();
     ui.painter().rect_filled(all, 0.0, p.window);
-    if crate::core::prefs::Keys::hit(&ctx, &app.prefs.keys.hide_ui) && (app.section.uses_stage() || app.shell.hidden) {
+    if crate::core::prefs::Keys::hit(&ctx, &app.prefs.keys.hide_ui) && (app.section.has_view() || app.shell.hidden) {
         app.shell.hidden = !app.shell.hidden;
     }
     if app.shell.hidden && ctx.input(|i| i.key_pressed(Key::Escape)) {

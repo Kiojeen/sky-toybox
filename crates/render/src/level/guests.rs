@@ -1,7 +1,7 @@
 //! Things that are not part of a level, such as the other people in a running game, as a scene
 //! for [`LevelRenderer::set_guests`](super::LevelRenderer::set_guests).
 
-use glam::{Mat4, Vec3};
+use glam::{Mat4, Vec3, Vec4};
 use std::collections::HashMap;
 
 use data::game::install::LevelInfo;
@@ -27,6 +27,28 @@ pub struct Guest<'a> {
     pub textures: [Option<&'a str>; 4],
 }
 
+/// For exports: the colour and opacity such a thing is drawn with, and the family it is drawn
+/// with.
+pub fn look(shader: &str, family: ShaderFamily, params: &MaterialParams) -> (Vec4, ShaderFamily) {
+    let (tint, _, family) = super::object_look(&placed(shader, family, params));
+    (tint, family)
+}
+
+fn placed(shader: &str, family: ShaderFamily, params: &MaterialParams) -> PlacedObject {
+    PlacedObject {
+        guid: 0,
+        mesh: String::new(),
+        shader: shader.to_owned(),
+        family,
+        transform: Mat4::IDENTITY,
+        params: params.clone(),
+        enabled: true,
+        is_cloud: false,
+        terrain_material: None,
+        beamo: false,
+    }
+}
+
 /// Puts guests together. `texture` is asked once for every name; an answer without levels
 /// stands for the texture that was uploaded under this name with the guests before these.
 pub fn gather(guests: &[Guest], mut texture: impl FnMut(&str) -> Option<Upload>) -> SceneData {
@@ -50,7 +72,7 @@ pub fn gather(guests: &[Guest], mut texture: impl FnMut(&str) -> Option<Upload>)
         scene.objects.push(ObjectData {
             object: scene.level.objects.len(),
             mesh: scene.meshes.len(),
-            light: if g.light.len() == n { g.light.to_vec() } else { vec![DEFAULT_LIGHT; n] },
+            light: if g.light.len() == n { g.light.to_vec() } else { open_light(g.mesh) },
             baked: g.light.len() == n,
             textures: ids,
             world_min: lo,
@@ -65,23 +87,26 @@ pub fn gather(guests: &[Guest], mut texture: impl FnMut(&str) -> Option<Upload>)
             bbox_min: lo,
             bbox_max: hi,
         });
-        scene.level.objects.push(PlacedObject {
-            guid: 0,
-            mesh: String::new(),
-            shader: g.shader.to_owned(),
-            family: g.family,
-            transform: Mat4::IDENTITY,
-            params: g.params.clone(),
-            enabled: true,
-            is_cloud: false,
-            terrain_material: None,
-            beamo: false,
-        });
+        scene.level.objects.push(placed(g.shader, g.family, g.params));
         scene.bounds_min = scene.bounds_min.min(lo);
         scene.bounds_max = scene.bounds_max.max(hi);
     }
     scene.textures = textures;
     scene
+}
+
+/// Light for what the game has not baked any for. It stands in the open, and the sky gives it
+/// half as much from below as from above, or its shape would be lost wherever the sun is not.
+fn open_light(mesh: &Mesh) -> Vec<LightVertex> {
+    let of = |i: usize| {
+        let up = mesh.normals.get(i).map_or(1.0, |n| n.y.clamp(-1.0, 1.0)) * 0.5 + 0.5;
+        // Stored as a square root, and divided by the fourth number.
+        let sky = ((0.5 + 0.5 * up).sqrt() * 255.0) as u8;
+        let mut l = DEFAULT_LIGHT;
+        l[..3].fill(sky);
+        l
+    };
+    (0..mesh.positions.len()).map(of).collect()
 }
 
 fn empty() -> SceneData {
@@ -105,6 +130,15 @@ fn empty() -> SceneData {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn light_in_the_open_comes_from_above() {
+        let m = Mesh { positions: vec![Vec3::ZERO; 3], normals: vec![Vec3::Y, Vec3::X, -Vec3::Y], ..Default::default() };
+        let l = open_light(&m);
+        assert_eq!(l[0], DEFAULT_LIGHT);
+        assert!(l[1][0] < l[0][0] && l[2][0] < l[1][0] && l[2][3..] == DEFAULT_LIGHT[3..]);
+        assert!((f32::from(l[2][0]) / 255.0).powi(2) > 0.49);
+    }
     use crate::level::tests::{Eye, Rig, difference, draw_some};
     use data::game::mesh;
 

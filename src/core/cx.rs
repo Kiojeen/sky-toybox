@@ -14,6 +14,7 @@ pub enum Section {
     Home,
     Avatar,
     World,
+    Live,
     Film,
     Textures,
     Audio,
@@ -21,14 +22,15 @@ pub enum Section {
 }
 
 impl Section {
-    pub const ALL: [Section; 7] =
-        [Self::Home, Self::Avatar, Self::World, Self::Film, Self::Textures, Self::Audio, Self::Print];
+    pub const ALL: [Section; 8] =
+        [Self::Home, Self::Avatar, Self::World, Self::Live, Self::Film, Self::Textures, Self::Audio, Self::Print];
 
     pub fn title(self) -> &'static str {
         match self {
             Self::Home => "Home",
             Self::Avatar => "Avatar",
             Self::World => "World",
+            Self::Live => "Live",
             Self::Film => "Film",
             Self::Textures => "Textures",
             Self::Audio => "Audio",
@@ -42,6 +44,7 @@ impl Section {
             Self::Home => "Your projects and a starting point for each section",
             Self::Avatar => "Dress, dye and pose kids, pick emotes, take pictures, export models",
             Self::World => "Explore Sky's levels, place kids and props, save camera spots",
+            Self::Live => "See the world your game has loaded right now and fly through it",
             Self::Film => "Cut shots, move the camera, lay music and titles, export a video",
             Self::Textures => "View, edit and export textures, cut up and pack icon atlases",
             Self::Audio => "Listen to the game's sounds and music, change them, save them",
@@ -54,6 +57,7 @@ impl Section {
             Self::Home => Icon::Home,
             Self::Avatar => Icon::Kid,
             Self::World => Icon::World,
+            Self::Live => Icon::Live,
             Self::Film => Icon::Film,
             Self::Textures => Icon::Image,
             Self::Audio => Icon::Sound,
@@ -64,6 +68,11 @@ impl Section {
     /// Shows the shared 3D stage.
     pub fn uses_stage(self) -> bool {
         matches!(self, Self::Avatar | Self::World | Self::Film)
+    }
+
+    /// Shows a world that is worth the whole window.
+    pub fn has_view(self) -> bool {
+        self.uses_stage() || self == Self::Live
     }
 }
 
