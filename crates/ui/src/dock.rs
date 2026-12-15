@@ -302,14 +302,6 @@ impl<T: Panel> Dock<T> {
         self.tidy();
     }
 
-    /// Every side open, or every side collapsed.
-    pub fn set_all_collapsed(&mut self, collapsed: bool) {
-        for edge in [Edge::Left, Edge::Right, Edge::Bottom] {
-            self.side_mut(edge).collapsed = collapsed;
-        }
-        self.changed = true;
-    }
-
     /// Which sides have to fold in this area, and the sizes of left, right and bottom.
     fn fit(&self, area: Vec2) -> (Vec<Edge>, [f32; 3]) {
         let l = &self.layout;

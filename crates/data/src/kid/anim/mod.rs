@@ -334,22 +334,6 @@ impl AnimLibrary {
         self.pack_fps(&entry.pack_name) * if entry.speed > 0.05 { entry.speed } else { 1.0 }
     }
 
-    /// Where a clip is (0 to 1) after `secs` clip seconds.
-    pub fn place_at(&mut self, entry: &AnimEntryMeta, secs: f32, looping: bool) -> f32 {
-        let last = entry.frame_count().saturating_sub(1) as f32;
-        if last < 1.0 {
-            return 0.0;
-        }
-        let f = secs.max(0.0) * self.frames_per_sec(entry);
-        let f = if looping { self.loop_seam(entry).wrap(f) } else { f };
-        (f / last).clamp(0.0, 1.0)
-    }
-
-    /// Clip seconds at which a clip is at `place` (0 to 1).
-    pub fn secs_at(&mut self, entry: &AnimEntryMeta, place: f32) -> f32 {
-        place.clamp(0.0, 1.0) * entry.frame_count().saturating_sub(1) as f32 / self.frames_per_sec(entry)
-    }
-
     /// How `entry` repeats (measured once per clip).
     pub fn loop_seam(&mut self, entry: &AnimEntryMeta) -> LoopSeam {
         let key = (entry.pack_name.clone(), entry.start_frame, entry.end_frame);

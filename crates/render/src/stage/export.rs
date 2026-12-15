@@ -5,30 +5,6 @@ use exchange::{
 };
 
 impl AvatarRenderState {
-    /// Collect all posed avatars, equipped props, and placed scene objects in world space for 3D export.
-    /// Always decodes diffuse textures; see [`Self::build_export_scene_opts`].
-    #[allow(clippy::too_many_arguments, dead_code)]
-    pub fn build_export_scene(
-        &self,
-        catalog: &AssetCatalog,
-        include_scene_objects: bool,
-        include_bones: bool,
-        camera: &OrbitCamera,
-        render_style: RenderStyle,
-        lighting: LightingPreset,
-        map_atmo: &MapAtmosphere,
-    ) -> ExportSceneData {
-        self.build_export_scene_opts(
-            catalog,
-            include_scene_objects,
-            include_bones,
-            camera,
-            render_style,
-            lighting,
-            map_atmo,
-            true,
-        )
-    }
 
     /// Like [`Self::build_export_scene`]; with `include_textures == false` no texture is decoded
     /// (`diffuse_rgba` stays `None`). Otherwise each distinct texture is decoded once and shared.

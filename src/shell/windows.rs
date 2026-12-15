@@ -344,7 +344,11 @@ fn tutorials(app: &mut App, ui: &mut egui::Ui) {
 }
 
 fn about(ui: &mut egui::Ui) {
-    ui.label(Type::Strong.text(format!("{APP_NAME} {}", env!("CARGO_PKG_VERSION"))));
+    ui.horizontal(|ui| {
+        let mark = ui::brand::ui_texture(ui.ctx(), crate::core::EMBLEM);
+        ui.add(egui::Image::new((mark.id(), egui::vec2(40.0, 40.0))));
+        ui.label(Type::Title.text(format!("{APP_NAME} {}", env!("CARGO_PKG_VERSION"))));
+    });
     ui.label("A toybox for Sky: Children of the Light. Dress kids, explore the levels, make short films, look into the textures and sounds, and print figures.");
     ui.add_space(space::S);
     ui.label("It holds nothing from the game. Everything you see is read from your own copy of Sky while the app runs.");

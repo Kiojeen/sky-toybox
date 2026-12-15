@@ -499,12 +499,14 @@ impl eframe::App for App {
 
 /// Opens the window and runs until it closes.
 pub fn run() -> eframe::Result {
+    crate::core::crash::install();
     let prefs = Prefs::load();
     let size = prefs.window.unwrap_or([1440.0, 900.0]);
     let mut options = eframe::NativeOptions {
         viewport: egui::ViewportBuilder::default()
             .with_title(crate::core::APP_NAME)
             .with_app_id(DIRS.dir_name)
+            .with_icon(ui::brand::window_icon(crate::core::EMBLEM))
             .with_inner_size(size)
             .with_min_inner_size([960.0, 600.0])
             .with_drag_and_drop(true),

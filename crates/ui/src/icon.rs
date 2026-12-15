@@ -319,11 +319,6 @@ pub fn icon_button(ui: &mut egui::Ui, icon: Icon, tooltip: &str) -> egui::Respon
     icon_face(ui, icon, Vec2::splat(24.0), false, Face::Quiet, tooltip)
 }
 
-/// An icon button with the normal button fill, for icon-only actions beside text buttons.
-pub fn icon_button_raised(ui: &mut egui::Ui, icon: Icon, tooltip: &str) -> egui::Response {
-    icon_face(ui, icon, Vec2::splat(24.0), false, Face::Raised, tooltip)
-}
-
 /// An icon button that stays lit while `selected`.
 pub fn icon_toggle(ui: &mut egui::Ui, selected: bool, icon: Icon, tooltip: &str) -> egui::Response {
     icon_face(ui, icon, Vec2::splat(24.0), selected, Face::Quiet, tooltip)

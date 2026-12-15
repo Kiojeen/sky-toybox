@@ -47,6 +47,14 @@ sudo pacman -S nasm alsa-lib gtk3 wayland libxkbcommon
 sudo apt install nasm libasound2-dev libgtk-3-dev libwayland-dev libxkbcommon-dev
 ```
 
+To have it in the launcher on Linux, with its icon:
+
+```
+cargo install --path .
+install -Dm644 assets/icon.png ~/.local/share/icons/hicolor/256x256/apps/sky-toybox.png
+install -Dm644 assets/sky-toybox.desktop ~/.local/share/applications/sky-toybox.desktop
+```
+
 Projects are saved as `.skytoy` files. Scenes from the older Sky Kid Studio open as well.
 
 ## The code

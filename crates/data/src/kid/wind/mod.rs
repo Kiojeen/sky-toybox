@@ -184,11 +184,6 @@ impl WindSettings {
         self.gustiness = preset.gustiness();
     }
 
-    /// Seconds after which the wind repeats exactly.
-    pub fn loop_period(&self) -> f32 {
-        WindParams::from_settings(self).period
-    }
-
     /// The evaluated parameters with the user's values and no fading.
     pub fn params(&self) -> WindParams {
         WindParams::from_settings(self)
@@ -667,11 +662,6 @@ pub fn set_frame(frame: Option<WindFrame>) {
 
 pub fn current_frame() -> Option<WindFrame> {
     FRAME.with(|f| *f.borrow())
-}
-
-/// Forget every part's springs (a new scene, or the wind switched off).
-pub fn reset_springs() {
-    SPRINGS.with(|s| s.borrow_mut().clear());
 }
 
 /// Forget one kid's springs, so that its cape starts at rest.

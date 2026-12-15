@@ -130,9 +130,6 @@ impl BankGroup {
         Category::from_bank_name(&self.name)
     }
 
-    pub fn total_size(&self) -> u64 {
-        self.files.iter().map(|f| f.size).sum()
-    }
 }
 
 /// Every bank under an install's `data/assets` folder, grouped by name, in pack order.

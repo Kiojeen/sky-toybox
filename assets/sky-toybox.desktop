@@ -1,0 +1,8 @@
+[Desktop Entry]
+Type=Application
+Name=Sky Toybox
+Comment=Dress kids, explore levels, make short films and print figures
+Exec=sky-toybox %f
+Icon=sky-toybox
+Categories=Graphics;3DGraphics;
+StartupWMClass=sky-toybox

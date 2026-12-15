@@ -11,13 +11,6 @@ pub enum ScaleSpec {
 }
 
 impl ScaleSpec {
-    #[allow(dead_code)]
-    pub fn max_or_one(self) -> f32 {
-        match self {
-            ScaleSpec::Uniform(v) => v,
-            ScaleSpec::Vec3(a) => a[0].max(a[1]).max(a[2]),
-        }
-    }
 
     pub fn as_vec3(self) -> [f32; 3] {
         match self {

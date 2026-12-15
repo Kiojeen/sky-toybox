@@ -1,5 +1,4 @@
-//! App emblem: the window icon and the in-UI brand mark next to the app name.
-//! Each app passes its own PNG (usually `include_bytes!`).
+//! The app's emblem, from a PNG: the window icon and the mark beside its name.
 
 use egui::{ColorImage, Context, IconData, TextureHandle, TextureOptions};
 use std::sync::Arc;
@@ -30,15 +29,4 @@ pub fn ui_texture(ctx: &Context, png: &'static [u8]) -> TextureHandle {
     let handle = ctx.load_texture("brand_icon", image, TextureOptions::LINEAR);
     ctx.data_mut(|d| d.insert_temp(key, handle.clone()));
     handle
-}
-
-/// The emblem and the app title in a horizontal strip.
-pub fn title_row(ui: &mut egui::Ui, png: &'static [u8], title: &str, size: f32) {
-    let tex = ui_texture(ui.ctx(), png);
-    let icon_px = (size + 4.0).clamp(16.0, 28.0);
-    ui.horizontal(|ui| {
-        ui.spacing_mut().item_spacing.x = 6.0;
-        ui.add(egui::Image::new((tex.id(), egui::vec2(icon_px, icon_px))).corner_radius(4.0));
-        ui.label(egui::RichText::new(title).strong().size(size));
-    });
 }

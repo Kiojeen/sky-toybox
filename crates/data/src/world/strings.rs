@@ -255,11 +255,6 @@ impl Strings {
         self.plain(&format!("name_{npc}"))
     }
 
-    /// Name of a realm by its constellation key: `name_rain` is "Hidden Forest".
-    pub fn realm_name(&self, key: &str) -> Option<String> {
-        self.plain(key)
-    }
-
     /// Name of a season (`season_07`) or event edition (`mischief_25`).
     pub fn season_name(&self, key: &str) -> Option<String> {
         if let Some(n) = key.strip_prefix("season_") {

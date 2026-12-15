@@ -286,11 +286,6 @@ impl ChannelStats {
         self.has_alpha() && self.histogram[3][1..255].iter().all(|&k| k == 0)
     }
 
-    /// Channel `c` holds one value everywhere.
-    pub fn is_constant(&self, c: Channel) -> bool {
-        self.min[c.index()] == self.max[c.index()]
-    }
-
     /// Looks like a tangent-space normal map in RG: X and Y centred on 0.5, nearly
     /// every pixel a valid unit vector, and not flat grey.
     pub fn looks_like_normal_map(&self) -> bool {

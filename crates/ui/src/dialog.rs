@@ -22,11 +22,6 @@ pub fn pick_folder(start: &Path, title: &str) -> Option<PathBuf> {
     rfd::FileDialog::new().set_title(title).set_directory(dialog_start_dir(start)).pick_folder()
 }
 
-/// Asks for the Sky install (or its `data` / `data/assets` folder).
-pub fn pick_sky_folder(start: &Path) -> Option<PathBuf> {
-    pick_folder(start, "Choose your Sky install folder")
-}
-
 pub fn pick_open_file(start_dir: &Path, title: &str, filter: Option<(&str, &[&str])>) -> Option<PathBuf> {
     let mut d = rfd::FileDialog::new().set_title(title).set_directory(dialog_start_dir(start_dir));
     if let Some((name, exts)) = filter {

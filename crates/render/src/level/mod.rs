@@ -144,11 +144,6 @@ impl LevelRenderer {
         }
     }
 
-    /// Whether a level is uploaded.
-    pub fn has_scene(&self) -> bool {
-        self.scene.is_some()
-    }
-
     /// Drops the uploaded level (and its GPU memory).
     pub fn clear_scene(&mut self) {
         self.scene = None;

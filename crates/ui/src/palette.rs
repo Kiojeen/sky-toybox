@@ -212,25 +212,6 @@ impl Palette {
         }
     }
 
-    pub fn chrome_icon_muted_rgb(self) -> [u8; 3] {
-        let c = self.text_weak;
-        [c.r(), c.g(), c.b()]
-    }
-
-    /// Alternating / open-folder wash that stays readable on light and dark.
-    pub fn row_wash(self) -> egui::Color32 {
-        if self.is_light() {
-            egui::Color32::from_rgba_unmultiplied(
-                self.header.r(),
-                self.header.g(),
-                self.header.b(),
-                160,
-            )
-        } else {
-            egui::Color32::from_rgba_unmultiplied(40, 48, 62, 70)
-        }
-    }
-
     pub fn tile_bg(self, selected: bool, hovered: bool) -> egui::Color32 {
         if selected {
             self.select_bg

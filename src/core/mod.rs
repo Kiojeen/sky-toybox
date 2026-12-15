@@ -7,9 +7,11 @@
 //! * [`jobs`]: long work with progress and cancel. [`soon`]: a value that is still being made.
 //! * [`pick`]: file dialogs that do not stop the window.
 //! * [`audio`]: the one sound output and the film's mix.
+//! * [`crash`]: what went wrong when the app stopped on an error.
 //! * [`icons`], [`prefs`], [`pixels`].
 
 pub mod audio;
+pub mod crash;
 pub mod cx;
 pub mod icons;
 pub mod jobs;
@@ -35,6 +37,8 @@ pub use soon::Soon;
 use data::paths::AppDirs;
 
 pub const APP_NAME: &str = "Sky Toybox";
+/// The emblem, drawn in `assets/icon.svg`.
+pub const EMBLEM: &[u8] = include_bytes!("../../assets/icon.png");
 #[cfg(not(test))]
 pub const DIRS: AppDirs = AppDirs::new("sky-toybox", APP_NAME);
 /// Tests keep their preferences and projects away from the user's: a full path replaces the

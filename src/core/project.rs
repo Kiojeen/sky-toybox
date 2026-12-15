@@ -307,18 +307,6 @@ impl Outfit {
         out
     }
 
-    pub fn from_indices(
-        slots: &std::collections::HashMap<OutfitSlot, usize>,
-        catalog: &AssetCatalog,
-        primary: &std::collections::HashMap<OutfitSlot, [f32; 3]>,
-        secondary: &std::collections::HashMap<OutfitSlot, [f32; 3]>,
-    ) -> Self {
-        Self {
-            items: slots.iter().filter_map(|(s, i)| Some((*s, catalog.items.get(*i)?.name.clone()))).collect(),
-            primary: primary.iter().map(|(s, c)| (*s, *c)).collect(),
-            secondary: secondary.iter().map(|(s, c)| (*s, *c)).collect(),
-        }
-    }
 }
 
 /// The emote or stance a kid plays.
