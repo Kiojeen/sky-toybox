@@ -83,6 +83,17 @@ pub fn config_base() -> Option<PathBuf> {
     }
 }
 
+/// Where files live that can be made again.
+pub fn cache_base() -> Option<PathBuf> {
+    if cfg!(windows) {
+        env_path("LOCALAPPDATA")
+    } else if cfg!(target_os = "macos") {
+        home_dir().map(|h| h.join("Library/Caches"))
+    } else {
+        env_path("XDG_CACHE_HOME").or_else(|| home_dir().map(|h| h.join(".cache")))
+    }
+}
+
 pub fn data_base() -> Option<PathBuf> {
     if cfg!(windows) {
         env_path("APPDATA")
