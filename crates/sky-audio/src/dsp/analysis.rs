@@ -189,7 +189,7 @@ pub struct Spectrogram {
 }
 
 pub fn spectrogram(pcm: &Pcm, width: usize, height: usize) -> Spectrogram {
-    const N: usize = 1024;
+    const N: usize = 2048;
     let frames = pcm.frames();
     let ch = usize::from(pcm.channels.max(1));
     let width = width.max(1);
@@ -197,8 +197,9 @@ pub fn spectrogram(pcm: &Pcm, width: usize, height: usize) -> Spectrogram {
     let sr = pcm.sample_rate.max(1) as f32;
     let fmin = 30.0f32;
     let fmax = sr / 2.0;
-    // Which FFT bins each row covers.
-    let rows: Vec<(usize, usize)> = (0..height)
+    // Which FFT bins each row covers, and where its middle is. Low rows are narrower than a bin:
+    // they blend the two around them, or they would show as steps.
+    let rows: Vec<(usize, usize, f32)> = (0..height)
         .map(|r| {
             let t0 = 1.0 - (r + 1) as f32 / height as f32;
             let t1 = 1.0 - r as f32 / height as f32;
@@ -206,7 +207,9 @@ pub fn spectrogram(pcm: &Pcm, width: usize, height: usize) -> Spectrogram {
             let f1 = fmin * (fmax / fmin).powf(t1);
             let b0 = ((f0 / sr * N as f32) as usize).clamp(1, N / 2 - 1);
             let b1 = ((f1 / sr * N as f32).ceil() as usize).clamp(b0 + 1, N / 2);
-            (b0, b1)
+            let narrow = (f1 - f0) / sr * N as f32;
+            let at = if narrow < 1.0 { ((f0 + f1) * 0.5 / sr * N as f32).clamp(1.0, (N / 2 - 1) as f32) } else { 0.0 };
+            (b0, b1, at)
         })
         .collect();
     let mut data = vec![0.0f32; width * height];
@@ -224,9 +227,15 @@ pub fn spectrogram(pcm: &Pcm, width: usize, height: usize) -> Spectrogram {
             };
         }
         let spec = magnitude_spectrum(&buf, &window);
-        for (r, &(b0, b1)) in rows.iter().enumerate() {
-            let m = spec[b0..b1].iter().fold(0.0f32, |a, &v| a.max(v));
-            data[r * width + col] = 20.0 * m.max(1e-9).log10();
+        let db = |m: f32| 20.0 * m.max(1e-9).log10();
+        for (r, &(b0, b1, at)) in rows.iter().enumerate() {
+            data[r * width + col] = if at > 0.0 {
+                let b = at as usize;
+                let next = db(spec[(b + 1).min(spec.len() - 1)]);
+                db(spec[b]) + (next - db(spec[b])) * at.fract()
+            } else {
+                db(spec[b0..b1].iter().fold(0.0f32, |a, &v| a.max(v)))
+            };
         }
     }
     // Relative to the loudest cell, so quiet sounds still show: an 84 dB range → 0..1.

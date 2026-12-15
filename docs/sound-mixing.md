@@ -115,3 +115,18 @@ optional effects, and whether it loops. A `Sound` has `pcm`, `peaks` and `loop_p
 
 Files of the user's own: WAV, Ogg Vorbis and MP3 (`files::EXTENSIONS`, `files::is_sound`). FLAC,
 Opus and M4A are refused with a message that says what to do.
+
+## The Audio section
+
+`sections/audio/` uses `player.sound` and nothing of the mix. What others may want from it:
+
+- `list::List` is the whole sound browser (search, filters, realm tree, arrow keys, drag to the
+  film). `show` draws it into any `Ui` and returns an `Ask` when a sound is picked.
+- `names::Names` turns sounds into titles and says which emotes, spirits and levels use them. It is
+  built once on a worker; `Names::pick` makes a `SoundPick`.
+- `wave::Wave` draws a sound with its ruler, selection and playhead.
+
+Leaving the section lets the sound play to its end but not go round again; coming back restores the
+loop. "Add to film" sends the selection with the current effects. A sound that had effects applied
+is no longer the game's, so it is written to a WAV in the app's data folder (`sounds/`) and the film
+refers to that file.

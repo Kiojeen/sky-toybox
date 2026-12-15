@@ -68,8 +68,7 @@ impl Coefs {
         Self { b0: b0 / a0, b1: b1 / a0, b2: b2 / a0, a1: a1 / a0, a2: a2 / a0 }
     }
 
-    /// Magnitude response at `freq`.
-    #[cfg(test)]
+    /// How much louder a tone of `freq` gets, as a factor. For drawing curves.
     pub fn magnitude(&self, sr: f32, freq: f32) -> f32 {
         let w = 2.0 * PI * freq / sr;
         let (s1, c1) = w.sin_cos();

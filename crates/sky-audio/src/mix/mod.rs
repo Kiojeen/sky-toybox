@@ -91,7 +91,7 @@ impl Placed {
         if have == 0 || !(1..=MAX_RATE).contains(&sr) || len <= 0 || !c.gain.is_finite() || c.gain <= 0.0 {
             return None;
         }
-        let trim = (c.trim.max(0.0).min(86_400.0) * f64::from(sr)).round() as i64;
+        let trim = (c.trim.clamp(0.0, 86_400.0) * f64::from(sr)).round() as i64;
         let looped = c.looping.then(|| match c.loop_points {
             Some((a, b)) if a < b && i64::from(a) < have => (i64::from(a), i64::from(b).min(have)),
             _ => (0, have),
