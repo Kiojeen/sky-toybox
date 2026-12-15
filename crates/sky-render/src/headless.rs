@@ -34,8 +34,14 @@ pub fn device_descriptor(adapter: &wgpu::Adapter) -> wgpu::DeviceDescriptor<'sta
     }
 }
 
-/// `None` when the machine has no adapter.
+/// The process-wide headless GPU; `None` when the machine has no adapter. Shared, because some
+/// drivers crash when many devices are created at once (as parallel tests would).
 pub fn gpu() -> Option<egui_wgpu::RenderState> {
+    static GPU: std::sync::OnceLock<Option<egui_wgpu::RenderState>> = std::sync::OnceLock::new();
+    GPU.get_or_init(open).clone()
+}
+
+fn open() -> Option<egui_wgpu::RenderState> {
     let instance = wgpu::Instance::new(wgpu::InstanceDescriptor::new_without_display_handle());
     let adapter = block_on(instance.request_adapter(&wgpu::RequestAdapterOptions {
         power_preference: wgpu::PowerPreference::HighPerformance,
