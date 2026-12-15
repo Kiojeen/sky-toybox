@@ -243,6 +243,8 @@ pub struct Source<'a> {
     /// As [`Shader::blocks`] lists them.
     pub blocks: &'a [&'a [u8]],
     pub place: &'a Place,
+    /// Colours are what the shader makes of them.
+    pub sparks: bool,
 }
 
 impl Source<'_> {
@@ -284,9 +286,11 @@ impl Source<'_> {
             let at = names.iter().find_map(|n| self.about.vertex.output(n))?;
             self.shader.outputs().iter().position(|o| o.location == at)
         };
-        let (normal_at, pairs) = (output(&["v_norm", "v_normal"]), [output(&["v_uv01", "v_uv0", "v_uv"]), output(&["v_uv23"])]);
+        let (normal_at, pairs) = (output(&["v_norm", "v_normal"]), [output(&["v_uv01", "v_uvPair", "v_texUv", "v_uv0", "v_uv", "v_vertPos"]), output(&["v_uv23"])]);
         let raw_pairs = [raw(Meaning::Uv(0)), raw(Meaning::Uv(1))];
         let colour = raw(Meaning::Colour);
+        // Sparks fade with their age, which only the shader knows.
+        let faded = output(&["v_color"]).filter(|_| self.sparks);
         let light = [raw(Meaning::Light(0)), raw(Meaning::Light(1)), raw(Meaning::Light(2))];
 
         let mut positions = Vec::with_capacity(total);
@@ -330,7 +334,11 @@ impl Source<'_> {
                         uv[i * 2].push(Vec2::new(pair[0], pair[1]));
                         uv[i * 2 + 1].push(Vec2::new(pair[2], pair[3]));
                     }
-                    colors.push(colour.map_or(DEFAULT_COLOR, |s| bytes(s.read(if s.per_instance { copy } else { v }))));
+                    if let Some(o) = faded {
+                        colors.push(machine.output(o, lane).map(|f| (f.clamp(0.0, 1.0) * 255.0).round() as u8));
+                    } else {
+                        colors.push(colour.map_or(DEFAULT_COLOR, |s| bytes(s.read(if s.per_instance { copy } else { v }))));
+                    }
                     if let [Some(a), Some(b), Some(c)] = light {
                         let mut all = [0; 12];
                         for (to, s) in all.as_chunks_mut::<4>().0.iter_mut().zip([a, b, c]) {

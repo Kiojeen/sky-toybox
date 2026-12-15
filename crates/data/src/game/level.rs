@@ -61,8 +61,55 @@ impl ShaderFamily {
     }
 }
 
+/// What the game works out in a shader of its own instead of painting a surface. A level's files
+/// never say this; it is for things seen in the running game.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum Special {
+    /// Skin, hair and clothes, with their dyes.
+    Kid(Dyes),
+    /// The column of light over a place to go to.
+    Beam,
+    /// A flame's outer and inner colour.
+    Flame { outer: Vec3, inner: Vec3 },
+    /// The ring of light around a candle.
+    Aura,
+    /// A window to another place: how bright it is, and its edge.
+    Portal { glow: f32, edge: f32 },
+    /// The light a star or a flying kid leaves behind.
+    Trail,
+    Ember,
+}
+
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct Dyes {
+    /// Colour, and how much of it.
+    pub first: Vec4,
+    pub second: Vec4,
+    /// Added where each dye goes.
+    pub shine: Vec2,
+    /// 1 is grey.
+    pub grey: f32,
+    pub emission: f32,
+    /// Where the light in the chest is, and how strong.
+    pub heart: Vec4,
+    /// Its attribute texture is there.
+    pub attributes: bool,
+}
+
+/// How a colour goes onto the picture. `Ready` ones have their opacity in them already.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Blend {
+    Over,
+    ReadyOver,
+    Add,
+    ReadyAdd,
+}
+
 #[derive(Clone, Debug, Default)]
 pub struct MaterialParams {
+    pub special: Option<Special>,
+    /// As the game blends it, where that is known.
+    pub blend: Option<Blend>,
     pub diffuse1: Option<String>,
     pub diffuse2: Option<String>,
     /// `u_normTex`: the game's `...Sh` maps (normal xy, sun occlusion z, roughness w).

@@ -57,6 +57,26 @@ The app carries the layer, built by `crates/live/build.rs`. "Install the add-on"
 5. The rest goes to the level renderer as guests (`render::level::guests`) and is drawn in the
    level's own passes. The light is the level's, changed as the game has changed it.
 
+Kids, light beams, flames, auras, portals, trails and embers have looks of their own in the game, so
+`world::material` knows them by the name of their shader and `render` has a small shader of its own
+for each. How a thing is laid over what is behind it (covering or adding light) comes from the
+blend factors of its pipeline, which the layer reports since version 2 of the messages. Things that
+are blended but whose picture is not known are left out: they would be white squares. So are the
+skirts the game lays under objects to soften where they meet the ground, as they flicker against it.
+
+Known differences: flames and auras are cards turned to the game's camera, not to the user's. The
+small lights near a kid are guessed. Single effects that have no shader here look plainer.
+
+## What it costs the game
+
+A look is short, but the app draws a second world, and on a computer with one graphics chip both
+share it. "Go easy on the game" (on at first) draws at 0.7 of the size, without screen reflections,
+and `share` spaces the pictures by what one costs, so the app has the card under a third of the
+time, if a picture takes no more than about 35 ms.
+
+A copy of the layer from before version 2 is not understood by a newer app, and the reverse: the
+section then offers to update the add-on, and the game has to be started again.
+
 ## Trying it without the game
 
 `crates/layer/tests/watching.rs` draws with the layer on and off and compares the pictures.

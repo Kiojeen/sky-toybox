@@ -6,7 +6,7 @@ use glam::{Mat4, UVec3, Vec3, Vec4};
 use std::collections::HashMap;
 use std::ops::Range;
 
-use data::game::level::{PlacedObject, ShaderFamily};
+use data::game::level::{Blend, MaterialParams, PlacedObject, ShaderFamily, Special};
 use data::game::terrain::{self, TerrainKind};
 
 use super::LevelRenderer;
@@ -377,7 +377,7 @@ fn material(placed: &PlacedObject, masks: u32) -> (ObjectGpu, ShaderFamily) {
         s if blends && see_through => 2 + u32::from(s.ends_with("Dual")),
         _ => 0,
     };
-    let object = ObjectGpu {
+    let mut object = ObjectGpu {
         model: placed.transform.to_cols_array_2d(),
         params: [p.diffuse1_scale, p.normal_scale, p.diffuse2_offset.x, p.diffuse2_offset.y],
         tint: tint.to_array(),
@@ -391,7 +391,46 @@ fn material(placed: &PlacedObject, masks: u32) -> (ObjectGpu, ShaderFamily) {
         uv: [1.0 + p.uv_scale.x, 1.0 + p.uv_scale.y, p.uv_offset.x, p.uv_offset.y],
         uv2: [p.uv_offset2.x, p.uv_offset2.y, p.uv_scroll2.x, p.uv_scroll2.y],
     };
-    (object, if unlit_alpha { ShaderFamily::Translucent } else { placed.family })
+    let family = if unlit_alpha { ShaderFamily::Translucent } else { placed.family };
+    let family = special(&mut object, p, family);
+    (object, family)
+}
+
+/// `info.y` of an object whose colour has its opacity in it.
+const FLAG_READY: u32 = 2;
+
+/// What only the running game says about a thing: an effect of its own, and how it blends.
+fn special(o: &mut ObjectGpu, p: &MaterialParams, family: ShaderFamily) -> ShaderFamily {
+    // The numbers are those of `mesh.wgsl`.
+    let kind = match p.special {
+        None => None,
+        Some(Special::Kid(d)) => {
+            (o.glow, o.uv, o.fade) = (d.first.to_array(), d.second.to_array(), d.heart.to_array());
+            o.uv2 = [d.shine.x, d.shine.y, d.grey, d.emission];
+            o.anim[3] = f32::from(u8::from(d.attributes));
+            Some(8)
+        }
+        Some(Special::Beam) => Some(9),
+        Some(Special::Flame { outer, inner }) => {
+            (o.glow, o.uv) = (outer.extend(0.0).to_array(), inner.extend(0.0).to_array());
+            Some(10)
+        }
+        Some(Special::Aura) => Some(11),
+        Some(Special::Portal { glow, edge }) => {
+            (o.glow, o.fade) = ([glow, edge, 0.0, 0.0], [0.0; 4]);
+            Some(12)
+        }
+        Some(Special::Trail) => Some(13),
+        Some(Special::Ember) => Some(14),
+    };
+    if let Some(k) = kind {
+        o.info[2] = k;
+    }
+    let Some(blend) = p.blend else { return family };
+    if matches!(blend, Blend::ReadyOver | Blend::ReadyAdd) {
+        o.info[1] |= FLAG_READY;
+    }
+    if matches!(blend, Blend::Over | Blend::ReadyOver) { ShaderFamily::Translucent } else { ShaderFamily::Glow }
 }
 
 /// For exports: the colour and opacity an object is drawn with, whether it is unlit, and the

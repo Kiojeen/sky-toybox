@@ -24,6 +24,17 @@ impl Values<'_> {
         v.iter().all(|f| f.is_finite()).then_some(v)
     }
 
+    /// One colour of a list; each takes four floats.
+    pub fn element(&self, name: &str, i: usize) -> Option<Vec3> {
+        let (binding, m) = self.stage.member(name)?;
+        if binding != self.binding || m.floats < 3 || i >= m.count as usize {
+            return None;
+        }
+        let part = self.bytes.get(m.offset as usize + i * 16..)?.get(..12)?;
+        let v = Vec3::from_array(std::array::from_fn(|i| f32::from_le_bytes([part[i * 4], part[i * 4 + 1], part[i * 4 + 2], part[i * 4 + 3]])));
+        v.is_finite().then_some(v)
+    }
+
     pub fn float(&self, name: &str) -> Option<f32> {
         self.floats::<1>(name).map(|v| v[0])
     }

@@ -17,6 +17,7 @@ mod link;
 mod panels;
 pub mod prefs;
 mod setup;
+mod share;
 mod shown;
 #[cfg(test)]
 mod tests;
@@ -226,7 +227,7 @@ impl Live {
 
 impl Pane for Live {
     fn show(&mut self, ui: &mut egui::Ui, cx: &mut Cx, stage: &mut Stage) {
-        if self.link.follow(cx) {
+        if self.link.follow(cx, self.flight.riding) {
             self.shown.clear(cx.gpu);
         }
         self.travel(cx);

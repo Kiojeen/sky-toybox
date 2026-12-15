@@ -124,6 +124,7 @@ pub struct Pipeline {
     pub fragment: u64,
     pub topology: u8,
     pub blends: bool,
+    pub factors: [u8; 2],
     pub depth_test: bool,
     pub depth_write: bool,
     pub bindings: Vec<VertexBinding>,
@@ -143,7 +144,9 @@ impl Pipeline {
         if !part.attributes.is_empty() {
             (self.topology, self.bindings, self.attributes) = (part.topology, part.bindings.clone(), part.attributes.clone());
         }
-        self.blends |= part.blends;
+        if part.blends {
+            (self.blends, self.factors) = (true, part.factors);
+        }
     }
 
     pub fn described(&self) -> capture::Pipeline {
@@ -152,6 +155,7 @@ impl Pipeline {
             fragment: self.fragment,
             topology: self.topology,
             blends: self.blends,
+            factors: self.factors,
             depth_test: self.depth_test,
             depth_write: self.depth_write,
             bindings: self.bindings.clone(),

@@ -52,7 +52,7 @@ fn start(how: &str, layer: bool, channel: &Path) -> Child {
     let mut c = Command::new(std::env::current_exe().unwrap());
     c.args(["--exact", "the_program", "--nocapture"]).env(CHILD, how).env(capture::CHANNEL_OVERRIDE, channel);
     if layer {
-        c.env("VK_ADD_LAYER_PATH", layer_folder()).env("VK_INSTANCE_LAYERS", "VK_LAYER_TOYBOX_live");
+        c.env("VK_ADD_LAYER_PATH", layer_folder()).env("VK_IMPLICIT_LAYER_PATH", layer_folder().join("none")).env("VK_INSTANCE_LAYERS", "VK_LAYER_TOYBOX_live");
     }
     c.stdin(Stdio::piped()).stdout(Stdio::piped()).spawn().unwrap()
 }

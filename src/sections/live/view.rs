@@ -53,13 +53,15 @@ impl Live {
                 moving = true;
             }
         }
-        let eye = Eye::new(self.flight.now, cx.prefs.live.fov, rect);
+        // Along with the game the opening is the game's too, or the two pictures would not match.
+        let fov = game.filter(|_| self.flight.riding).map_or(cx.prefs.live.fov, |v| v.camera.fov().to_degrees());
+        let eye = Eye::new(self.flight.now, fov, rect);
         let lamp = self.shown.loaded().map(|l| match &game {
             Some(v) if cx.prefs.live.game_light => Lamp::now(&l.level, eye.fly.eye, v),
             _ => Lamp::at(&l.level, eye.fly.eye),
         });
         let texture = match lamp {
-            Some(lamp) => self.shown.draw(cx, &eye, &lamp, &cx.prefs.live.clone(), game.is_some()),
+            Some(lamp) => self.shown.draw(cx, &eye, &lamp, &cx.prefs.live.clone(), game.is_some(), self.link.tie() != Tie::Off),
             None => self.shown.texture,
         };
         if let Some(t) = texture {
@@ -90,6 +92,11 @@ impl Live {
     /// nobody flies, the card is left to the game.
     fn repaint(&self, cx: &Cx, moving: bool) {
         let focused = cx.ctx.input(|i| i.focused);
+        if cx.prefs.live.gentle && self.link.tie() != Tie::Off {
+            let gap = self.shown.share.gap();
+            cx.ctx.request_repaint_after(Duration::from_secs_f64(if moving { gap } else { gap.max(0.1) }));
+            return;
+        }
         match (focused, moving) {
             (true, true) => cx.ctx.request_repaint(),
             (true, false) => cx.ctx.request_repaint_after(Duration::from_millis(30)),

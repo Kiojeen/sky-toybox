@@ -7,6 +7,7 @@
 use super::fly::Eye;
 use super::light::Lamp;
 use super::prefs::LivePrefs;
+use super::share::Share;
 use crate::core::Cx;
 use crate::core::jobs::Job;
 use data::game::ktx::Upload;
@@ -27,6 +28,8 @@ use std::sync::mpsc::{Receiver, channel};
 const COLOUR: wgpu::TextureFormat = wgpu::TextureFormat::Rgba8Unorm;
 /// Looks without it, while the game looks its way, before something switched on counts as gone.
 const PATIENCE: u8 = 4;
+/// Side of the picture while the game runs on the same card, as a part of the full one.
+const COARSE: f32 = 0.7;
 /// Beyond this many metres the game leaves out small things of its own accord.
 const CLEAR: f32 = 40.0;
 
@@ -72,6 +75,8 @@ enum Stands {
 
 struct Target {
     size: [u32; 2],
+    /// The same on the screen.
+    points: egui::Vec2,
     colour: wgpu::TextureView,
     depth: wgpu::TextureView,
 }
@@ -99,6 +104,9 @@ pub struct Shown {
     textures: HashSet<String>,
     building: Option<Building>,
     time: f32,
+    /// When the last picture was drawn, in the app's seconds.
+    drawn_at: f64,
+    pub share: Share,
     /// A picture has been drawn of the level that stands.
     pub pictured: bool,
 }
@@ -297,13 +305,20 @@ impl Shown {
     }
 
     /// Draws the world. `None` while there is nothing to draw.
-    pub fn draw(&mut self, cx: &Cx, eye: &Eye, lamp: &Lamp, prefs: &LivePrefs, live: bool) -> Option<egui::TextureId> {
+    pub fn draw(&mut self, cx: &Cx, eye: &Eye, lamp: &Lamp, prefs: &LivePrefs, live: bool, shared: bool) -> Option<egui::TextureId> {
         let (Stands::Ready(l), Some(renderer)) = (&self.stands, &mut self.renderer) else { return self.texture };
-        let ppp = cx.ctx.pixels_per_point();
+        let gentle = prefs.gentle && shared;
+        // Every move of the mouse repaints the window; the world need not be drawn each time.
+        if gentle && self.pictured && self.target.as_ref().is_some_and(|t| t.points == eye.rect.size()) && cx.now - self.drawn_at < self.share.gap() * 0.9 {
+            return self.texture;
+        }
+        let dt = if self.pictured { (cx.now - self.drawn_at).clamp(0.0, 0.2) as f32 } else { cx.dt };
+        self.drawn_at = cx.now;
+        let ppp = cx.ctx.pixels_per_point() * if gentle { COARSE } else { 1.0 };
         let size = [(eye.rect.width() * ppp).round() as u32, (eye.rect.height() * ppp).round() as u32].map(|v| v.clamp(16, 4096));
         let device = &cx.gpu.device;
         if self.target.as_ref().is_none_or(|t| t.size != size) {
-            let t = Target::new(device, size);
+            let t = Target::new(device, size, eye.rect.size());
             let mut r = cx.gpu.renderer.write();
             match self.texture {
                 Some(id) => r.update_egui_texture_from_wgpu_texture(device, &t.colour, wgpu::FilterMode::Linear, id),
@@ -315,7 +330,7 @@ impl Shown {
         for ((h, o), drawn) in self.hidden.iter_mut().zip(&l.objects).zip(&self.drawn) {
             *h = if live && prefs.only_drawn { !drawn } else { !o.enabled && o.seen == 0 };
         }
-        self.time += cx.dt;
+        self.time += dt;
         let input = FrameInput {
             view: eye.view,
             proj: eye.proj,
@@ -327,11 +342,11 @@ impl Shown {
             fog_density: lamp.fog_density,
             fog_height: lamp.fog_height,
             time: self.time,
-            dt: cx.dt,
+            dt,
             mode: FrameMode::Live,
             auto_exposure: true,
             taa: true,
-            screen_reflections: true,
+            screen_reflections: !gentle,
             undulation: lamp.undulation,
             exposure: lamp.exposure,
             fog: prefs.fog,
@@ -362,6 +377,9 @@ impl Shown {
         if renderer.render_into(device, &cx.gpu.queue, &mut encoder, &input, &host) {
             cx.gpu.queue.submit([encoder.finish()]);
             self.pictured = true;
+            if gentle {
+                self.share.measure(cx.gpu, cx.now);
+            }
         }
         self.texture
     }
@@ -383,7 +401,7 @@ pub fn wanted(s: Sort, p: &LivePrefs) -> bool {
 }
 
 impl Target {
-    fn new(device: &wgpu::Device, [width, height]: [u32; 2]) -> Self {
+    fn new(device: &wgpu::Device, [width, height]: [u32; 2], points: egui::Vec2) -> Self {
         let make = |label, format, usage| {
             let t = device.create_texture(&wgpu::TextureDescriptor {
                 label: Some(label),
@@ -399,6 +417,7 @@ impl Target {
         };
         Self {
             size: [width, height],
+            points,
             colour: make("live", COLOUR, wgpu::TextureUsages::TEXTURE_BINDING),
             depth: make("live depth", DEPTH_FORMAT, wgpu::TextureUsages::empty()),
         }

@@ -7,7 +7,7 @@ use crate::core::project::{LevelRef, Scene};
 use crate::stage::exchange::{IMPORT_PREFIX, TEXTURE};
 use crate::stage::place::pretty_name;
 use crate::stage::saved_camera;
-use data::game::level::{Level, ShaderFamily};
+use data::game::level::{Level, ShaderFamily, Special};
 use data::game::{GameInstall, Progress, ktx};
 use data::level_look::LevelLook;
 use data::scene::{MapMeshPlacement, level_to_studio};
@@ -109,6 +109,10 @@ impl Ask {
         let mut by: Vec<(How, Vec<ExportMesh>)> = Vec::new();
         for &i in &f.parts {
             let g = &moment.guests[i];
+            // Flames and beams are worked out as they are drawn, which a model file cannot hold.
+            if g.params.special.is_some_and(|s| !matches!(s, Special::Kid(_))) {
+                continue;
+            }
             let (tint, family) = render::level::guests::look(&g.shader, g.family, &g.params);
             let how = match family {
                 ShaderFamily::Lit | ShaderFamily::Unlit | ShaderFamily::Hidden => How::Solid,

@@ -35,7 +35,7 @@ use crate::session::Level;
 use crate::shaders::{Library, Role};
 use crate::spirv::Where;
 use eye::Place;
-use material::{Kind, block};
+use material::{Effect, Kind, block};
 use shape::Source;
 use store::Store;
 
@@ -118,6 +118,8 @@ enum Made {
 
 struct Entry {
     made: Made,
+    /// See [`alike`].
+    alike: u64,
     /// The answer it was last drawn in, and in how many it was.
     last: u32,
     seen: u32,
@@ -133,7 +135,7 @@ const GONE: u32 = 4;
 /// Answers for which something unused is remembered, to spare the game sending it again.
 const KEPT: u32 = 200;
 /// Answers for which draws that do not fit the level are put down to a change of level.
-const PUZZLED: u32 = 20;
+const PUZZLED: u32 = 5;
 /// Vertices worked out per answer; the rest follows with the next.
 const PER_ANSWER: usize = 600_000;
 /// Triangles of all guests.
@@ -202,6 +204,8 @@ impl Bytes {
 /// A draw that is not known to be the level's.
 struct Candidate {
     key: u64,
+    /// See [`alike`].
+    alike: u64,
     /// Its number in the scene.
     draw: usize,
     kind: Arc<Kind>,
@@ -308,11 +312,11 @@ impl Reader {
             }
             out.counts.draws += 1;
             let known = self.known();
-            if known.is_some() && (kind.plant || kind.role != Role::Object) {
+            if known.is_some() && (kind.plant || kind.skirt || kind.role != Role::Object) {
                 out.counts.level += 1;
                 continue;
             }
-            if kind.role == Role::Water || kind.plant {
+            if kind.role == Role::Water || kind.plant || kind.skirt {
                 // Without the level there is nothing to draw them with.
                 continue;
             }
@@ -323,22 +327,28 @@ impl Reader {
                     out.counts.level += 1;
                     out.drawn.push(object);
                 }
-                None => candidates.push(Candidate { key, draw: i, kind: kind.clone(), model }),
+                None => candidates.push(Candidate { key, alike: alike(scene, d), draw: i, kind: kind.clone(), model }),
             }
         }
         // While the game changes levels, the app's level and the game's differ for a moment. All of
         // the new one would be fetched for nothing.
         let strange = matches!(self.level, Level::Known(_)) && candidates.len() > 60 && candidates.len() > out.drawn.len() * 2;
         self.strange = if strange { self.strange + 1 } else { 0 };
-        if matches!(self.level, Level::Loading) || (strange && self.strange < PUZZLED) {
+        if matches!(self.level, Level::Loading) {
             out.counts.waiting = candidates.len();
             (out.drawn, out.counts.level) = (Vec::new(), 0);
             return out;
         }
+        if strange && self.strange < PUZZLED {
+            // People are people in any level.
+            candidates.retain(|c| c.kind.effect == Some(Effect::Kid));
+            (out.drawn, out.counts.level) = (Vec::new(), 0);
+        }
         self.find_moved(scene, &mut candidates, &mut out);
         let made = self.make(scene, &place, &candidates, &mut out.counts);
         for (key, shape) in made {
-            let entry = Entry { made: self.without_level(scene, &candidates, key, shape), last: 0, seen: 0, missed: 0, guest: None };
+            let alike = candidates.iter().find(|c| c.key == key).map_or(0, |c| c.alike);
+            let entry = Entry { alike, made: self.without_level(scene, &candidates, key, shape), last: 0, seen: 0, missed: 0, guest: None };
             self.entries.insert(key, entry);
         }
         self.gather(scene, &frame.camera, &candidates, &mut out);
@@ -397,6 +407,7 @@ impl Reader {
                 vertices: &vertices,
                 blocks: &blocks,
                 place,
+                sparks: j.kind.effect == Some(Effect::Ember),
             };
             source.shape().ok()
         };
@@ -499,6 +510,7 @@ impl Reader {
     /// Puts the guests together: those just drawn, and the still ones seen before.
     fn gather(&mut self, scene: &Scene, camera: &Camera, candidates: &[Candidate], out: &mut Moment) {
         let answer = self.answer;
+        let coming: HashSet<u64> = candidates.iter().filter(|c| !self.entries.contains_key(&c.key)).map(|c| c.alike).collect();
         for Candidate { key, draw, kind, .. } in candidates {
             let d = &scene.draws[*draw];
             let pictures = self.pictures_of(&kind.images(scene, d));
@@ -510,12 +522,13 @@ impl Reader {
                 Made::Shape(shape, level) => {
                     out.counts.level += usize::from(shape.is_none());
                     out.drawn.extend(level);
-                    e.guest = shape.as_ref().map(|shape| Guest {
+                    let there = pictures.each_ref().map(|p| *p != Picture::None);
+                    e.guest = shape.as_ref().filter(|_| kind.shows(there[0])).map(|shape| Guest {
                         key: *key,
                         shape: shape.clone(),
                         shader: kind.name.clone(),
                         family: kind.family,
-                        params: kind.params(scene, d),
+                        params: kind.params(scene, d, &shape.mesh, there),
                         pictures,
                         still: e.seen >= STILL,
                         drawn: true,
@@ -530,6 +543,10 @@ impl Reader {
             // What moved on leaves at once, what was still stays until the game looks there and
             // does not draw it.
             let Some(g) = &mut e.guest else { return answer - e.last < KEPT };
+            if coming.contains(&e.alike) && answer - e.last < GONE {
+                // The same thing a moment later is on its way: better late than gone.
+                return true;
+            }
             g.drawn = false;
             let m = &g.shape.mesh;
             if camera.sees((m.bbox_min + m.bbox_max) * 0.5) {
@@ -618,6 +635,18 @@ fn camera(scene: &Scene, kinds: &[Option<Arc<Kind>>]) -> Option<(Frame, Mat4)> {
     }
     let (m, _, d, k) = found.into_iter().max_by_key(|f| f.1)?;
     Some((Frame::read(&k.vertex(scene, d, "u_viewProj")?)?, m))
+}
+
+/// Names a draw by its mesh and shaders alone: the same for a thing however it moves.
+fn alike(scene: &Scene, d: &Draw) -> u64 {
+    let p = &scene.pipelines[d.pipeline as usize];
+    let mut h = Hash::new();
+    for v in [p.vertex, p.fragment, u64::from(d.count), u64::from(d.first), d.vertex_offset as u64] {
+        h.add(v);
+    }
+    d.indices.iter().for_each(|(s, _)| [s.buffer, s.offset].iter().for_each(|v| h.add(*v)));
+    d.bound.iter().for_each(|b| if let Resource::Image(i) = &b.what { h.add(scene.images[*i as usize].image) });
+    h.0
 }
 
 /// Names a draw by everything that decides what it looks like in the world, but not by the
