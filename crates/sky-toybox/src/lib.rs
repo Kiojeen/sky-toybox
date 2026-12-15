@@ -2,3 +2,4 @@
 //! playing with sounds and printing figures.
 
 pub mod core;
+pub mod stage;

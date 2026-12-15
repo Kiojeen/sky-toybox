@@ -6,6 +6,7 @@
 
 use super::DIRS;
 use super::icons::Icons;
+use crate::stage::play::Gaits;
 use sky_data::cache::Cache;
 use sky_data::game::{GameInstall, LevelInfo};
 use sky_data::kid::anim::{AnimEntryMeta, AnimLibrary};
@@ -28,6 +29,8 @@ pub struct Library {
     pub styles: Option<Arc<StyleIndex>>,
     pub anims: Option<AnimLibrary>,
     clips: HashMap<ClipRef, Arc<AnimEntryMeta>>,
+    /// Clips for standing, walking and flying.
+    pub gaits: Gaits,
     pub stage_meshes: Arc<Vec<StageMeshEntry>>,
     /// Texture of each world mesh, as the levels use it.
     pub world_textures: Arc<HashMap<String, String>>,
@@ -154,6 +157,7 @@ impl Library {
                         .iter()
                         .map(|e| (ClipRef { pack: e.pack_name.clone(), name: e.name.clone() }, Arc::new(e.clone())))
                         .collect();
+                    self.gaits = Gaits::find(&lib.all_entries);
                     self.anims = Some(*lib);
                 }
                 Piece::Levels(l) => self.levels = Arc::new(l),

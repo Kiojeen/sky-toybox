@@ -1,0 +1,557 @@
+//! The 3D view: draws the stage into a part of the window and lets the user steer it.
+
+use super::gizmo::{Drag, Lens};
+use super::place::{Dragged, closet_prop, scenery};
+use super::pose_gizmo::PoseDrag;
+use super::{Selection, Show, Stage};
+use crate::core::{Action, Cx};
+use crate::core::prefs::Keys;
+use egui::{Align2, Color32, CursorIcon, PointerButton, Rect, Response, Sense, Stroke, pos2, vec2};
+use glam::Vec3;
+use sky_render::camera::{CameraPreset, FOV_RANGE_DEG, focal_mm_to_fov, fov_to_focal_mm};
+use sky_ui::icon::{icon_toggle, paint_icon};
+use sky_ui::theme::{Type, space};
+use sky_ui::widgets::{centered_card, empty_state, floating_frame, hint, key_hint, progress_bar, slider_row, toggle_row};
+use sky_ui::{Icon, palette};
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Default)]
+pub enum Tool {
+    #[default]
+    Select,
+    Move,
+    Turn,
+    Size,
+}
+
+impl Tool {
+    pub const ALL: [Tool; 4] = [Self::Select, Self::Move, Self::Turn, Self::Size];
+
+    fn icon(self) -> Icon {
+        match self {
+            Self::Select => Icon::Select,
+            Self::Move => Icon::Move,
+            Self::Turn => Icon::Rotate,
+            Self::Size => Icon::Scale,
+        }
+    }
+
+    fn label(self) -> &'static str {
+        match self {
+            Self::Select => "Select",
+            Self::Move => "Move",
+            Self::Turn => "Turn",
+            Self::Size => "Size",
+        }
+    }
+
+    fn key(self, k: &Keys) -> &str {
+        match self {
+            Self::Select => &k.select,
+            Self::Move => &k.move_tool,
+            Self::Turn => &k.turn,
+            Self::Size => &k.size,
+        }
+    }
+}
+
+#[derive(Default)]
+pub(super) struct ViewState {
+    pub(super) drag: Option<Drag>,
+    pub(super) pose_drag: Option<PoseDrag>,
+    /// The size the picture was last drawn at, in pixels.
+    pixels: [u32; 2],
+}
+
+/// What a section wants from the view this frame.
+pub struct ViewOpts {
+    /// Tool strip, handles and picking.
+    pub tools: bool,
+    /// Joints instead of handles.
+    pub pose: bool,
+    /// The user may move the camera.
+    pub steer: bool,
+    /// A frame to draw instead of the live scene.
+    pub show: Option<(u64, Show)>,
+}
+
+impl Default for ViewOpts {
+    fn default() -> Self {
+        Self { tools: true, pose: false, steer: true, show: None }
+    }
+}
+
+pub struct ViewOut {
+    pub rect: Rect,
+    pub response: Response,
+    /// The camera was moved by hand this frame.
+    pub steered: bool,
+    /// What the live view showed, for capturing the same moment.
+    pub show: Option<Show>,
+}
+
+impl Stage {
+    /// Fills the space left in `ui` with the stage.
+    pub fn view(&mut self, ui: &mut egui::Ui, cx: &mut Cx, opts: ViewOpts) -> ViewOut {
+        let size = ui.available_size().max(vec2(64.0, 64.0));
+        let (rect, response) = ui.allocate_exact_size(size, Sense::click_and_drag());
+        let mut out = ViewOut { rect, response, steered: false, show: None };
+        if cx.lib.outfits.is_none() {
+            self.waiting(ui, rect, cx);
+            return out;
+        }
+        self.follow(&cx.session.project);
+        let ctx = ui.ctx().clone();
+
+        // The camera moves before the frame is drawn, so the picture never trails the hand.
+        let holding = self.view.drag.is_some() || self.view.pose_drag.is_some();
+        if opts.steer && !holding {
+            out.steered = self.steer(ui, &out.response);
+        }
+        if opts.steer && opts.show.is_none() {
+            let before = self.camera.target;
+            self.step_moves(&mut cx.session.project, cx.lib, &ctx, cx.dt);
+            out.steered |= before != self.camera.target;
+        }
+
+        let ppp = ctx.pixels_per_point();
+        self.view.pixels = [
+            ((rect.width() * ppp).round() as u32).clamp(64, 3840),
+            ((rect.height() * ppp).round() as u32).clamp(64, 2400),
+        ];
+        self.render.ensure_size(cx.gpu, self.view.pixels);
+        let project = &cx.session.project;
+        let live = opts.show.is_none();
+        let (scene, show) = match opts.show {
+            Some((id, show)) => (project.scene_by_id(id).unwrap_or(project.scene()), show),
+            None => {
+                let scene = project.scene();
+                (scene, self.live(scene, cx.lib, cx.dt))
+            }
+        };
+        self.draw(cx.gpu, cx.lib, project, scene, &show, &ctx, cx.jobs);
+        if live && self.is_moving(scene) {
+            ctx.request_repaint();
+        }
+        let painter = ui.painter_at(rect);
+        painter.image(self.render.texture_id, rect, Rect::from_min_max(pos2(0.0, 0.0), pos2(1.0, 1.0)), Color32::WHITE);
+
+        if live && self.set.is_ready() {
+            cx.session.record();
+            if self.settle_level(&mut cx.session.project) {
+                cx.session.absorb();
+                ctx.request_repaint();
+            }
+        }
+
+        if live {
+            self.take_drop(ui, &out.response, rect, cx);
+        }
+        if opts.tools && self.walk.is_none() {
+            let lens = Lens::new(&self.camera, rect, ui, out.response.contains_pointer(), holding);
+            let held = if !self.overlays {
+                false
+            } else if opts.pose {
+                self.pose_handles(&painter, &lens, &mut cx.session.project)
+            } else {
+                self.handles(&painter, &lens, &mut cx.session.project)
+            };
+            if !held && out.response.clicked() && !opts.pose
+                && let Some(p) = out.response.interact_pointer_pos()
+            {
+                self.pick_at(&lens, p, &mut cx.session.project);
+            }
+            if out.response.double_clicked() {
+                self.frame_selection(cx.session.project.scene());
+            }
+        }
+        if opts.tools {
+            self.tool_strip(ui, rect, cx);
+            self.compass(ui, rect);
+            if self.walk.is_some() {
+                self.walk_hint(ui, rect, cx);
+            }
+        }
+        self.level_card(ui, rect, cx);
+        out.show = live.then_some(show);
+        out
+    }
+
+    /// Drag turns, right or middle drag slides, the wheel zooms.
+    fn steer(&mut self, ui: &egui::Ui, r: &Response) -> bool {
+        let mut moved = false;
+        let delta = ui.input(|i| i.pointer.delta());
+        if delta != egui::Vec2::ZERO {
+            let slide = r.dragged_by(PointerButton::Secondary)
+                || r.dragged_by(PointerButton::Middle)
+                || (r.dragged_by(PointerButton::Primary) && ui.input(|i| i.modifiers.shift));
+            if slide && self.walk.is_none() {
+                // Keeps the point under the pointer there, whatever the view's height.
+                let k = 900.0 / r.rect.height().max(1.0);
+                self.camera.pan(delta.x * k, delta.y * k);
+                moved = true;
+            } else if r.dragged_by(PointerButton::Primary) || slide {
+                self.camera.auto_rotate = false;
+                self.camera.orbit(delta.x, delta.y);
+                moved = true;
+            }
+        }
+        if r.dragged() {
+            ui.ctx().set_cursor_icon(CursorIcon::Grabbing);
+        }
+        if r.contains_pointer() {
+            let (scroll, pinch) = ui.input(|i| (i.smooth_scroll_delta.y, i.zoom_delta()));
+            if scroll.abs() > 0.01 {
+                self.camera.zoom(scroll * 1.15);
+                moved = true;
+            }
+            if pinch != 1.0 {
+                self.camera.distance = (self.camera.distance / pinch).clamp(2.5, 600.0);
+                moved = true;
+            }
+        }
+        moved
+    }
+
+    /// The ground under a point of the view, at the height of the selected kid.
+    pub fn ground_at(&self, lens: &Lens, p: egui::Pos2, y: f32) -> [f32; 3] {
+        let (from, dir) = lens.ray(p);
+        // What the pointer is on, when that is something to stand on.
+        if let Some((_, t)) = self.render.pick(from, dir) {
+            let hit = from + dir * t;
+            if let Some(fy) = self.floor(hit.x, hit.z, hit.y + 1.0).filter(|fy| (fy - hit.y).abs() < 2.0) {
+                return [hit.x, fy, hit.z];
+            }
+        }
+        let hit = lens.on_ground(p, y).filter(|h| h.distance(self.camera.target) < 400.0).unwrap_or(self.camera.target);
+        [hit.x, self.floor(hit.x, hit.z, y + 12.0).unwrap_or(y), hit.z]
+    }
+
+    /// Follows something dragged from a list, and takes it when it is let go.
+    fn take_drop(&mut self, ui: &egui::Ui, r: &Response, rect: Rect, cx: &mut Cx) {
+        let over = r.dnd_hover_payload::<Dragged>();
+        let dropped = r.dnd_release_payload::<Dragged>();
+        self.ghost = None;
+        let Some(what) = dropped.clone().or(over) else { return };
+        let Some(p) = ui.input(|i| i.pointer.latest_pos()) else { return };
+        let lens = Lens::new(&self.camera, rect, ui, true, false);
+        let y = cx.session.project.kid().map_or(0.0, |k| k.at.offset[1]);
+        let at = self.ground_at(&lens, p, y);
+        if dropped.is_some() {
+            match &*what {
+                Dragged::Scenery(n) | Dragged::Prop(n) => {
+                    self.add_prop(&mut cx.session.project, cx.lib, n, Some(at));
+                }
+                Dragged::Kid { copy } => {
+                    self.add_kid(&mut cx.session.project, *copy, Some(at));
+                }
+                Dragged::Item(n) => {
+                    self.pick_kid(&lens, p, cx);
+                    cx.act(Action::Wear(n.clone()));
+                }
+                Dragged::Emote { label, clips } => {
+                    self.pick_kid(&lens, p, cx);
+                    cx.act(Action::Emote { label: label.clone(), clips: clips.clone() });
+                }
+                Dragged::Level(id) => cx.act(Action::UseLevel(id.clone())),
+                Dragged::Texture(_) | Dragged::Sound { .. } => {}
+            }
+            return;
+        }
+        let takes = !matches!(&*what, Dragged::Texture(_) | Dragged::Sound { .. });
+        ui.ctx().set_cursor_icon(if takes { CursorIcon::Grabbing } else { CursorIcon::NoDrop });
+        let on_ground = matches!(&*what, Dragged::Scenery(_) | Dragged::Prop(_) | Dragged::Kid { .. });
+        if on_ground {
+            self.ghost = match &*what {
+                Dragged::Scenery(n) => cx.lib.stage_meshes.iter().find(|m| m.name == *n).map(|e| scenery(e, &cx.lib.world_textures, at)),
+                Dragged::Prop(n) => cx.lib.outfits.as_ref().and_then(|c| closet_prop(n, c, at)),
+                _ => None,
+            };
+            let painter = ui.painter_at(rect);
+            let pts = super::gizmo::ring(&lens, Vec3::from(at) + Vec3::Y * 0.05, Vec3::Y, 2.6);
+            super::gizmo::draw_ring(&painter, &pts, palette().accent);
+        }
+        ui.ctx().request_repaint();
+    }
+
+    /// Makes the kid under the pointer the selected one.
+    fn pick_kid(&mut self, lens: &Lens, p: egui::Pos2, cx: &mut Cx) {
+        let before = cx.session.project.scene().active;
+        self.pick_at(lens, p, &mut cx.session.project);
+        if self.selection != Selection::Kid {
+            self.selection = Selection::Kid;
+            cx.session.project.scene_mut().active = before;
+        }
+    }
+
+    fn tool_strip(&mut self, ui: &mut egui::Ui, rect: Rect, cx: &mut Cx) {
+        let keys = cx.prefs.keys.clone();
+        let mut walk = false;
+        egui::Area::new(egui::Id::unique("stage-tools"))
+            .order(egui::Order::Middle)
+            .fixed_pos(rect.left_top() + vec2(space::S, space::S))
+            .constrain_to(rect)
+            .show(ui.ctx(), |ui| {
+                floating_frame().show(ui, |ui| {
+                    ui.horizontal(|ui| {
+                        ui.spacing_mut().item_spacing.x = 2.0;
+                        for t in Tool::ALL {
+                            let on = self.tool == t && !self.fly && self.walk.is_none();
+                            if icon_toggle(ui, on, t.icon(), &format!("{} ({})", t.label(), t.key(&keys))).clicked() {
+                                self.tool = t;
+                                self.fly = false;
+                            }
+                        }
+                        ui.separator();
+                        if icon_toggle(ui, self.walk.is_some(), Icon::Walk, &format!("Walk and fly as the kid ({})", keys.walk)).clicked() {
+                            walk = true;
+                        }
+                        if icon_toggle(ui, self.fly, Icon::Fly, &format!("Fly the camera with W A S D, Q and E ({})", keys.fly)).clicked() {
+                            self.fly = !self.fly;
+                        }
+                        ui.separator();
+                        if icon_toggle(ui, false, Icon::Focus, &format!("Frame the selection ({})", keys.frame)).clicked() {
+                            self.frame_selection(cx.session.project.scene());
+                        }
+                        let camera = icon_toggle(ui, false, Icon::Camera, "Camera angles and lens");
+                        egui::Popup::menu(&camera)
+                            .close_behavior(egui::PopupCloseBehavior::CloseOnClickOutside)
+                            .show(|ui| self.camera_menu(ui, cx));
+                        if icon_toggle(ui, self.overlays, Icon::Select, "Show handles and marks").clicked() {
+                            self.overlays = !self.overlays;
+                        }
+                    });
+                });
+            });
+        if walk {
+            self.toggle_walk(&mut cx.session.project);
+        }
+    }
+
+    fn camera_menu(&mut self, ui: &mut egui::Ui, cx: &mut Cx) {
+        ui.set_width(236.0);
+        hint(ui, "Look at the kid from");
+        ui.columns(2, |cols| {
+            for (i, p) in CameraPreset::ALL.into_iter().enumerate() {
+                if cols[i % 2].button(preset_label(p)).clicked() {
+                    self.use_angle(p, cx.session.project.scene());
+                }
+            }
+        });
+        ui.add_space(space::S);
+        self.lens_rows(ui);
+        toggle_row(ui, "Turn slowly by itself", &mut self.camera.auto_rotate);
+    }
+
+    /// Focal length and tilt of the live camera.
+    pub fn lens_rows(&mut self, ui: &mut egui::Ui) {
+        let mut mm = fov_to_focal_mm(self.camera.fov_deg);
+        let widest = fov_to_focal_mm(*FOV_RANGE_DEG.end()).ceil();
+        let longest = fov_to_focal_mm(*FOV_RANGE_DEG.start()).floor();
+        if slider_row(ui, "Lens", &mut mm, widest..=longest, 35.0, sky_ui::widgets::ValueFormat::unit(0, " mm")) {
+            // The subject keeps its size, so a long lens flattens instead of zooming in.
+            self.camera.set_fov(focal_mm_to_fov(mm), true);
+        }
+        slider_row(ui, "Tilt", &mut self.camera.roll_deg, -45.0..=45.0, 0.0, sky_ui::widgets::ValueFormat::unit(0, "°"));
+    }
+
+    /// One of the ready-made angles, around the selected kid and turned with it.
+    pub fn use_angle(&mut self, p: CameraPreset, scene: &crate::core::project::Scene) {
+        self.camera.auto_rotate = false;
+        self.camera.apply_preset(p);
+        if let Some(k) = scene.active_kid() {
+            let turn = glam::Quat::from_rotation_y(k.at.yaw_deg.to_radians());
+            self.camera.target = Vec3::from(k.at.offset) + turn * self.camera.target * k.at.scale;
+            self.camera.yaw -= k.at.yaw_deg.to_radians();
+            self.camera.distance *= k.at.scale.max(0.3);
+        }
+    }
+
+    /// The axes at the top right: click one to look along it, drag to turn.
+    fn compass(&mut self, ui: &mut egui::Ui, rect: Rect) {
+        const SIZE: f32 = 68.0;
+        let area = Rect::from_min_size(pos2(rect.right() - SIZE - space::M, rect.top() + space::M), vec2(SIZE, SIZE));
+        let r = ui.interact(area, ui.scope_id().with("compass"), Sense::click_and_drag());
+        let painter = ui.painter_at(area);
+        let c = area.center();
+        if r.hovered() || r.dragged() {
+            painter.circle_filled(c, SIZE * 0.5, Color32::from_black_alpha(90));
+        }
+        if r.dragged() {
+            let d = ui.input(|i| i.pointer.delta());
+            self.camera.orbit(d.x, d.y);
+        }
+        let (right, up, back) = self.camera.basis();
+        let mut ends: Vec<(Vec3, usize, bool)> =
+            super::gizmo::AXES.iter().enumerate().flat_map(|(i, (a, _))| [(*a, i, true), (-*a, i, false)]).collect();
+        ends.sort_by(|a, b| a.0.dot(back).total_cmp(&b.0.dot(back)));
+        let pointer = ui.input(|i| i.pointer.hover_pos()).filter(|_| r.hovered());
+        let mut over = None;
+        for (dir, axis, plus) in ends {
+            let p = c + vec2(dir.dot(right), -dir.dot(up)) * SIZE * 0.36;
+            let depth = 0.6 + 0.4 * (dir.dot(back) * 0.5 + 0.5);
+            let color = super::gizmo::AXES[axis].1.gamma_multiply(if plus { depth } else { depth * 0.55 });
+            let radius = if plus { 7.0 } else { 4.0 };
+            if pointer.is_some_and(|q| q.distance(p) < radius + 3.0) {
+                over = Some(dir);
+            }
+            if plus {
+                painter.line_segment([c, p], Stroke::new(1.5, color));
+            }
+            painter.circle_filled(p, radius, if over == Some(dir) { Color32::WHITE } else { color });
+            if plus {
+                painter.text(p, Align2::CENTER_CENTER, ["X", "Y", "Z"][axis], Type::Caption.font(), Color32::from_black_alpha(220));
+            }
+        }
+        if r.clicked()
+            && let Some(dir) = over
+        {
+            self.camera.snap_to_axis(dir);
+        }
+        r.on_hover_text("Click an axis to look along it, drag to turn");
+    }
+
+    fn walk_hint(&mut self, ui: &mut egui::Ui, rect: Rect, cx: &Cx) {
+        let Some(w) = &self.walk else { return };
+        let (left, most) = (w.wing_energy, w.max_wing_energy);
+        egui::Area::new(egui::Id::unique("walk-keys"))
+            .order(egui::Order::Middle)
+            .pivot(Align2::CENTER_BOTTOM)
+            .fixed_pos(rect.center_bottom() - vec2(0.0, space::M))
+            .constrain_to(rect)
+            .show(ui.ctx(), |ui| {
+                floating_frame().show(ui, |ui| {
+                    ui.horizontal(|ui| {
+                        for (keys, what) in
+                            [("W A S D", "walk"), ("Shift", "run"), ("Space", "jump, then flap"), ("F", "glide"), ("C", "dive"), (cx.prefs.keys.walk.as_str(), "stop")]
+                        {
+                            key_hint(ui, keys);
+                            ui.label(Type::Caption.weak(what));
+                        }
+                        ui.separator();
+                        // The cape's light: one mark per flap left.
+                        let p = palette();
+                        for i in 0..most as usize {
+                            let (r, _) = ui.allocate_exact_size(vec2(8.0, 8.0), Sense::hover());
+                            let full = (left - i as f32).clamp(0.0, 1.0);
+                            ui.painter().circle_filled(r.center(), 3.5, p.widget.lerp_to_gamma(p.accent, full));
+                        }
+                    });
+                });
+            });
+    }
+
+    /// Progress while a level loads, or why it did not.
+    fn level_card(&mut self, ui: &mut egui::Ui, rect: Rect, cx: &mut Cx) {
+        if let Some((at, doing)) = self.set.loading() {
+            let title = cx.session.project.scene().level.as_ref().and_then(|l| cx.lib.level(&l.id)).map_or("the level".to_owned(), |l| l.title.clone());
+            centered_card(ui, rect, "level-loading", |ui| {
+                ui.set_width(280.0);
+                ui.label(Type::Strong.text(format!("Loading {title}")));
+                ui.add_space(space::S);
+                progress_bar(ui, 280.0, (at > 0.0).then_some(at));
+                ui.add_space(space::XS);
+                ui.horizontal(|ui| {
+                    hint(ui, if doing.is_empty() { "Starting".to_owned() } else { doing });
+                    ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                        if ui.button("Stop").clicked() {
+                            self.set.cancel_loading();
+                        }
+                    });
+                });
+            });
+        } else if let Some(why) = self.set.failed().map(str::to_owned) {
+            centered_card(ui, rect, "level-failed", |ui| {
+                ui.set_width(300.0);
+                ui.label(Type::Strong.text("The level is not loaded"));
+                ui.add_space(space::XS);
+                ui.label(Type::Body.weak(why));
+                ui.add_space(space::S);
+                ui.horizontal(|ui| {
+                    if ui.button("Try again").clicked() {
+                        self.retry_level();
+                    }
+                    if ui.button("Go without it").clicked() {
+                        cx.session.project.scene_mut().level = None;
+                    }
+                });
+            });
+        }
+    }
+
+    /// Before the game's files are in.
+    fn waiting(&mut self, ui: &mut egui::Ui, rect: Rect, cx: &mut Cx) {
+        ui.painter().rect_filled(rect, 0.0, palette().window);
+        let mut child = ui.new_child(egui::UiBuilder::new().max_rect(rect));
+        if let Some(e) = &cx.lib.error {
+            if empty_state(&mut child, Icon::Warning, "Sky's files could not be read", e, Some("Choose the game's folder")) {
+                cx.act(Action::CheckGameFolder);
+            }
+        } else if cx.lib.root.is_none() {
+            if empty_state(
+                &mut child,
+                Icon::Folder,
+                "Where is Sky installed?",
+                "Outfits, levels, textures and sounds are read from your own copy of the game.",
+                Some("Choose the game's folder"),
+            ) {
+                cx.act(Action::CheckGameFolder);
+            }
+        } else {
+            let p = palette();
+            let t = ui.input(|i| i.time) as f32;
+            let c = rect.center();
+            paint_icon(ui.painter(), Rect::from_center_size(c - vec2(0.0, 16.0), vec2(28.0, 28.0)), Icon::Kid, p.text_weak.gamma_multiply(0.55 + 0.35 * (t * 2.2).sin()));
+            ui.painter().text(c + vec2(0.0, 14.0), Align2::CENTER_TOP, "Opening the closet", Type::Body.font(), p.text_weak);
+            ui.ctx().request_repaint();
+        }
+    }
+
+    /// Single keys of the view.
+    pub fn keys(&mut self, cx: &mut Cx) {
+        let k = cx.prefs.keys.clone();
+        let ctx = cx.ctx;
+        if Keys::hit(ctx, &k.walk) {
+            self.toggle_walk(&mut cx.session.project);
+        }
+        if ctx.input(|i| i.key_pressed(egui::Key::Escape)) && self.walk.is_some() {
+            self.stop_walk(&mut cx.session.project);
+        }
+        if self.walk.is_some() {
+            return;
+        }
+        if Keys::hit(ctx, &k.fly) {
+            self.fly = !self.fly;
+        }
+        // Flying uses letters that are tools otherwise.
+        if !self.fly {
+            for t in Tool::ALL {
+                if Keys::hit(ctx, t.key(&k)) {
+                    self.tool = t;
+                }
+            }
+        }
+        if Keys::hit(ctx, &k.frame) {
+            self.frame_selection(cx.session.project.scene());
+        }
+        if Keys::hit(ctx, "Delete") {
+            self.delete_selection(&mut cx.session.project);
+        }
+        if !ctx.egui_wants_keyboard_input() && ctx.input_mut(|i| i.consume_key(egui::Modifiers::COMMAND, egui::Key::D)) {
+            self.duplicate_selection(&mut cx.session.project);
+        }
+    }
+}
+
+pub fn preset_label(p: CameraPreset) -> &'static str {
+    match p {
+        CameraPreset::FullFront => "Front",
+        CameraPreset::ThreeQuarter => "Three-quarter",
+        CameraPreset::BackCape => "Back and cape",
+        CameraPreset::FaceCloseup => "Face",
+        CameraPreset::LowHero => "From below",
+        CameraPreset::HighTop => "From above",
+        CameraPreset::SideProfile => "Side",
+        CameraPreset::WideEstablishing => "Wide",
+        CameraPreset::OverShoulder => "Over the shoulder",
+    }
+}

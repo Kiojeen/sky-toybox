@@ -1,0 +1,135 @@
+//! The stage against the real game. Skipped without an install or a graphics device.
+
+use super::capture::Picture;
+use super::*;
+use crate::core::project::LevelRef;
+use crate::core::{Jobs, Library};
+use sky_data::cache::Cache;
+
+pub(crate) struct Bench {
+    pub gpu: RenderState,
+    pub lib: Library,
+    pub jobs: Jobs,
+    pub stage: Stage,
+    pub project: Project,
+    pub ctx: egui::Context,
+}
+
+pub(crate) fn bench(name: &str) -> Option<Bench> {
+    let root = sky_data::testing::sky_root(name)?;
+    let gpu = sky_render::headless::gpu()?;
+    let ctx = egui::Context::default();
+    let mut lib = Library::open_with(&root, &ctx, Cache::none());
+    lib.wait();
+    Some(Bench { stage: Stage::new(&gpu), gpu, lib, jobs: Jobs::default(), project: Project::starter(), ctx })
+}
+
+impl Bench {
+    pub fn frame(&mut self, dt: f32) -> Show {
+        self.stage.follow(&self.project);
+        let show = self.stage.live(self.project.scene(), &mut self.lib, dt);
+        self.stage.render.ensure_size(&self.gpu, [320, 320]);
+        self.stage.draw(&self.gpu, &mut self.lib, &self.project, self.project.scene(), &show, &self.ctx, &mut self.jobs);
+        show
+    }
+
+    pub fn shot(&mut self, show: &Show, name: &str) -> Vec<u8> {
+        let p = self.stage.picture(&self.gpu, &mut self.lib, &self.project, self.project.scene(), show, Picture::new(480, 360)).unwrap();
+        if let Some(dir) = std::env::var_os("SKY_SHOT_DIR") {
+            let path = std::path::Path::new(&dir).join(format!("{name}.png"));
+            sky_data::image::write_png(&path, 480, 360, &p).unwrap();
+        }
+        p
+    }
+
+    fn load_level(&mut self, id: &str) {
+        self.project.scene_mut().level = Some(LevelRef::new(id));
+        let start = std::time::Instant::now();
+        while !self.stage.set().is_ready() {
+            self.frame(0.016);
+            assert!(self.stage.set().failed().is_none(), "{:?}", self.stage.set().failed());
+            assert!(start.elapsed().as_secs() < 120);
+            std::thread::sleep(std::time::Duration::from_millis(5));
+        }
+        self.frame(0.016);
+        assert!(self.stage.settle_level(&mut self.project));
+        self.frame(0.016);
+    }
+}
+
+#[test]
+fn a_level_loads_with_the_kid_on_its_ground_and_undo_takes_it_away() {
+    let Some(mut b) = bench("stage level") else { return };
+    b.frame(0.016);
+    let before = b.project.clone();
+    b.load_level("CandleSpace");
+    let kid = b.project.kid().unwrap().at.offset;
+    let floor = b.stage.floor(kid[0], kid[2], kid[1] + 1.0).expect("ground under the kid");
+    assert!((floor - kid[1]).abs() < 0.2, "{floor} {kid:?}");
+    assert!(b.project.scene().level.as_ref().unwrap().origin.is_some());
+    let show = b.frame(0.016);
+    b.shot(&show, "level");
+    // Hiding a piece keeps the rest; taking the level away empties the set.
+    let n = b.stage.set().pieces().len();
+    assert!(n > 10);
+    b.project.scene_mut().level.as_mut().unwrap().hidden.insert(0);
+    b.frame(0.016);
+    assert_eq!(b.stage.set().composed().iter().filter(|p| p.visible).count(), n - 1);
+    b.project = before;
+    b.frame(0.016);
+    assert!(b.stage.set().composed().is_empty() && !b.stage.render.level.is_loaded());
+}
+
+#[test]
+fn scenes_swap_without_loading_again() {
+    let Some(mut b) = bench("stage swap") else { return };
+    b.project.scene_mut().stage = "studio".into();
+    let first = b.project.open;
+    b.frame(0.016);
+    b.load_level("CandleSpace");
+    let mut other = Scene { id: b.project.new_id(), name: "Other".into(), ..Scene::default() };
+    let kid = b.project.new_kid("B");
+    other.active = kid.id;
+    other.kids.push(kid);
+    b.project.open = other.id;
+    b.project.scenes.push(other);
+    b.frame(0.016);
+    assert!(!b.stage.set().is_ready());
+    b.project.open = first;
+    let t = std::time::Instant::now();
+    b.frame(0.016);
+    assert!(b.stage.set().is_ready(), "the level stayed on the graphics card");
+    assert!(t.elapsed().as_millis() < 1500, "{:?}", t.elapsed());
+}
+
+#[test]
+fn walking_moves_the_kid_and_stopping_returns_the_camera() {
+    let Some(mut b) = bench("stage walk") else { return };
+    b.frame(0.016);
+    let cam = b.stage.camera.clone();
+    b.stage.toggle_walk(&mut b.project);
+    let go = play::Input { forward: 1.0, sprint: true, ..Default::default() };
+    for _ in 0..90 {
+        b.stage.step_walk(&mut b.project, &b.lib, &go, 1.0 / 60.0);
+        b.frame(1.0 / 60.0);
+    }
+    let at = Vec3::from(b.project.kid().unwrap().at.offset);
+    assert!(at.length() > 5.0, "{at}");
+    b.stage.stop_walk(&mut b.project);
+    assert!((b.stage.camera.target - cam.target - at).length() < 0.5);
+    assert_eq!(b.stage.camera.distance, cam.distance);
+}
+
+#[test]
+fn pictures_repeat_exactly_and_can_be_see_through() {
+    let Some(mut b) = bench("stage pictures") else { return };
+    let mut show = b.frame(0.2);
+    show.kids[0].wind = None;
+    let a = b.shot(&show, "studio");
+    assert_eq!(a, b.shot(&show, "studio"));
+    show.transparent = true;
+    show.bare = true;
+    let p = b.shot(&show, "cutout");
+    assert_eq!(p[3], 0, "the corner is empty");
+    assert!(p.chunks(4).filter(|p| p[3] == 255).count() > 2000, "the kid is there");
+}

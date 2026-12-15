@@ -11,12 +11,13 @@ pub mod cx;
 pub mod icons;
 pub mod jobs;
 pub mod library;
+pub mod pixels;
 pub mod prefs;
 pub mod project;
 pub mod session;
 
 pub use cx::{Action, Cx, Section};
-pub use jobs::Job;
+pub use jobs::{Job, Jobs};
 pub use library::Library;
 pub use prefs::Prefs;
 pub use project::{Kid, Outfit, Play, Project, Scene};

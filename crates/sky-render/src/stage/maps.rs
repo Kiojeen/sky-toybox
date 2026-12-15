@@ -660,8 +660,9 @@ pub fn load_sky_level(
     tex_index: &HashMap<String, String>,
     origin: LevelOrigin,
     bc_supported: bool,
+    progress: &Progress,
 ) -> anyhow::Result<LoadedLevel> {
-    let scene = level_scene::load(install, info, bc_supported, &Progress::default())?;
+    let scene = level_scene::load(install, info, bc_supported, progress)?;
     let level = &scene.level;
 
     // Placed objects, the ones the renderer draws, in world space for now.
@@ -940,7 +941,7 @@ mod tests {
         let tex_index = HashMap::new();
         for id in ["Dawn", "Prairie_ButterflyFields", "CandleSpace"] {
             let info = levels.iter().find(|l| l.id == id).expect(id);
-            let lvl = load_sky_level(&install, info, &catalog, &tex_index, LevelOrigin::Spawn, false).expect(id);
+            let lvl = load_sky_level(&install, info, &catalog, &tex_index, LevelOrigin::Spawn, false, &Progress::default()).expect(id);
             let terrain_parts = lvl.placements.iter().take_while(|p| p.mesh_name.starts_with("terrain:")).count();
             assert!(terrain_parts > 0, "{id} has terrain");
             assert_eq!(lvl.spawn, Some([0.0; 3]), "{id} is centred on its spawn point");
@@ -974,11 +975,11 @@ mod tests {
             assert!(near_ground, "{id}: terrain under the spawn point");
             // A scene saved with this origin loads the level in the same place.
             let again =
-                load_sky_level(&install, info, &catalog, &tex_index, LevelOrigin::At(lvl.origin), false).expect(id);
+                load_sky_level(&install, info, &catalog, &tex_index, LevelOrigin::At(lvl.origin), false, &Progress::default()).expect(id);
             assert_eq!(again.placements, lvl.placements);
         }
         let home = levels.iter().find(|l| l.id == "CandleSpace").unwrap();
-        let legacy = load_sky_level(&install, home, &catalog, &tex_index, LevelOrigin::LegacyHub, false).unwrap();
+        let legacy = load_sky_level(&install, home, &catalog, &tex_index, LevelOrigin::LegacyHub, false, &Progress::default()).unwrap();
         assert!(legacy.placements.len() > 120);
     }
 

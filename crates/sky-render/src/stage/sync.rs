@@ -457,7 +457,22 @@ impl AvatarRenderState {
         self.avatars[slot_idx].outfit_fx = out_fx;
     }
 
-    /// Synchronize real Sky Realm 3D backdrop and custom added `.mesh` stages.
+    /// Puts a level read on a worker on the stage: its renderer and the CPU side of its pieces.
+    /// Follow with [`Self::sync_map`].
+    pub fn adopt_level(&mut self, level: PreparedLevel) {
+        self.level = level.layer;
+        self.map_parts.retain(|p| p.geom_key.level_piece.is_none());
+        self.map_parts.extend(level.parts);
+        for (path, mesh) in level.meshes {
+            self.insert_mesh_file(&path, mesh);
+        }
+        for (name, mesh) in level.generated {
+            self.insert_generated_mesh(&name, mesh);
+        }
+        self.last_map_sig = Default::default();
+    }
+
+    /// Puts the built-in set `preset` and the user's placements on the stage.
     pub fn sync_map(
         &mut self,
         device: &wgpu::Device,
@@ -485,6 +500,13 @@ impl AvatarRenderState {
         // rewrites the model matrix in the part's uniform buffer.
         let mut old: Vec<Option<GpuMapPart>> =
             std::mem::take(&mut self.map_parts).into_iter().map(Some).collect();
+        // Old parts by mesh, for placements that are not where they were in the list.
+        let mut by_mesh: HashMap<String, Vec<usize>> = HashMap::new();
+        for (i, p) in old.iter().enumerate().rev() {
+            if let Some(p) = p {
+                by_mesh.entry(p.geom_key.mesh_name.clone()).or_default().push(i);
+            }
+        }
         let preset_len = preset.meshes.len();
         let mut new_parts = Vec::with_capacity(preset_len + custom_meshes.len());
         for (placed_idx, placement) in preset.meshes.iter().chain(custom_meshes.iter()).enumerate() {
@@ -505,8 +527,9 @@ impl AvatarRenderState {
             {
                 Some(pos)
             } else {
-                old.iter()
-                    .position(|o| o.as_ref().is_some_and(|p| p.geom_key == key))
+                by_mesh.get(&key.mesh_name).and_then(|at| {
+                    at.iter().rev().copied().find(|&i| old[i].as_ref().is_some_and(|p| p.geom_key == key))
+                })
             };
             // A reused part's buffer holds its last model; a new part's holds the placement's.
             let reused = reuse_idx.and_then(|i| old[i].take());
@@ -610,41 +633,8 @@ impl AvatarRenderState {
                 return None;
             }
 
-            let model = map_placement_model(&mesh, placement);
-            let (w_min, w_max) = world_bbox_of(&mesh, model);
-
-            let lin_tint = srgb_to_linear3(placement.tint);
-            let tex_lower = placement.diffuse_tex.to_ascii_lowercase();
-            let mesh_lower = placement.mesh_name.to_ascii_lowercase();
-            let map_alpha_mode = if let Some(surface) = placement.surface {
-                match surface {
-                    MapSurface::Opaque => 0.0,
-                    MapSurface::Cutout => 1.0,
-                    MapSurface::Blended => 4.0,
-                }
-            } else if mesh_lower.contains("skydome") || mesh_lower.contains("skybox") {
-                0.0
-            } else if mesh_lower.contains("foliage")
-                || mesh_lower.contains("leaf")
-                || mesh_lower.contains("bush")
-                || mesh_lower.contains("grass")
-                || mesh_lower.contains("flower")
-                || tex_lower.contains("leaves")
-                || tex_lower.contains("grass")
-                || tex_lower.contains("wisteria")
-                || tex_lower.contains("petal")
-            {
-                1.0
-            } else if mesh_lower.contains("cloud") || tex_lower.contains("cloud") {
-                4.0
-            } else {
-                0.0
-            };
-            let map_diff_name = if let Some(ref it) = outfit_item_opt {
-                it.raw.diffuse_tex.clone()
-            } else {
-                placement.diffuse_tex.clone()
-            };
+            let mut part = cpu_part(placement, mesh.clone(), outfit_item_opt.as_ref(), custom_layer_idx);
+            let (model, lin_tint, map_alpha_mode) = (part.world_model, part.tint_linear, part.alpha_mode);
             let gpu = gpu.then(|| {
                 let (diffuse, mask_tex, attrib_tex, flags) = if let Some(ref it) = outfit_item_opt {
                     let diff = if !it.raw.diffuse_tex.is_empty() {
@@ -763,37 +753,30 @@ impl AvatarRenderState {
                     bind_group,
                 }
             });
-            Some(GpuMapPart {
-                geom_key: map_geometry_key(placement),
-                name: placement
-                    .mesh_name
-                    .strip_prefix("outfit:")
-                    .unwrap_or(&placement.mesh_name)
-                    .to_string(),
-                custom_layer_idx,
-                world_bbox: (w_min, w_max),
-                mesh: mesh.clone(),
-                world_model: model,
-                stage_clearance: None,
-                diffuse_tex_name: map_diff_name,
-                tint_linear: lin_tint,
-                gpu,
-                blended: map_alpha_mode > 3.5,
-                alpha_mode: map_alpha_mode,
-                floor_grid: None,
-            })
-            .map(|mut part| {
-                if !part.blended {
-                    part.floor_grid = FloorGrid::build(&part.mesh, part.world_model);
-                }
-                part
-            })
+            part.gpu = gpu;
+            Some(part)
     }
 
     /// Makes a mesh that has no file (level terrain) available to map placements whose
     /// `mesh_name` is `name` and that have no `custom_path`.
     pub fn insert_generated_mesh(&mut self, name: &str, mesh: Arc<SkyMesh>) {
         self.mesh_cache.insert(name.to_string(), Some(mesh));
+    }
+
+    /// Puts a mesh read elsewhere (a worker thread) where `custom_path` placements find it.
+    pub fn insert_mesh_file(&mut self, path: &std::path::Path, mesh: Arc<SkyMesh>) {
+        self.mesh_cache.insert(format!("path:{}", path.display()), Some(mesh));
+    }
+
+    /// Forgets a level's generated meshes and the files only it used.
+    pub fn forget_meshes(&mut self, gone: impl Fn(&str) -> bool) {
+        self.mesh_cache.retain(|k, _| !gone(k));
+    }
+
+    /// Looks for the placements' meshes again at the next `sync_map`: one that was missing has
+    /// arrived.
+    pub fn map_changed(&mut self) {
+        self.last_map_sig = Default::default();
     }
 
     /// Makes an sRGB texture that has no game file (an imported model's) available under
@@ -918,3 +901,56 @@ impl AvatarRenderState {
 }
 
 
+
+/// A placement ready for picking, floors and export; what the studio draws it with is separate.
+pub(super) fn cpu_part(
+    placement: &MapMeshPlacement,
+    mesh: Arc<SkyMesh>,
+    outfit: Option<&OutfitItem>,
+    custom_layer_idx: Option<usize>,
+) -> GpuMapPart {
+    let model = map_placement_model(&mesh, placement);
+    let world_bbox = world_bbox_of(&mesh, model);
+    let alpha_mode = placement_alpha_mode(placement);
+    let blended = alpha_mode > 3.5;
+    GpuMapPart {
+        geom_key: map_geometry_key(placement),
+        name: placement.mesh_name.strip_prefix("outfit:").unwrap_or(&placement.mesh_name).to_string(),
+        custom_layer_idx,
+        world_bbox,
+        floor_grid: if blended { None } else { FloorGrid::build(&mesh, model) },
+        mesh,
+        world_model: model,
+        stage_clearance: None,
+        diffuse_tex_name: outfit.map_or(&placement.diffuse_tex, |it| &it.raw.diffuse_tex).clone(),
+        tint_linear: srgb_to_linear3(placement.tint),
+        gpu: None,
+        blended,
+        alpha_mode,
+    }
+}
+
+/// The shader's alpha mode: 0 opaque, 1 cutout, 4 blended. Guessed from the names when the
+/// placement does not say.
+fn placement_alpha_mode(placement: &MapMeshPlacement) -> f32 {
+    if let Some(surface) = placement.surface {
+        return match surface {
+            MapSurface::Opaque => 0.0,
+            MapSurface::Cutout => 1.0,
+            MapSurface::Blended => 4.0,
+        };
+    }
+    let mesh = placement.mesh_name.to_ascii_lowercase();
+    let tex = placement.diffuse_tex.to_ascii_lowercase();
+    if mesh.contains("skydome") || mesh.contains("skybox") {
+        0.0
+    } else if ["foliage", "leaf", "bush", "grass", "flower"].iter().any(|w| mesh.contains(w))
+        || ["leaves", "grass", "wisteria", "petal"].iter().any(|w| tex.contains(w))
+    {
+        1.0
+    } else if mesh.contains("cloud") || tex.contains("cloud") {
+        4.0
+    } else {
+        0.0
+    }
+}

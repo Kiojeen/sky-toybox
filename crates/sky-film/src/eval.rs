@@ -211,19 +211,30 @@ pub struct ClipTime<'a> {
     pub last: bool,
 }
 
+/// Finds the clip playing `secs` into `clips` played one after the other. `lengths` gives each
+/// clip's duration at normal speed.
+pub fn clip_at(clips: &[ClipRef], secs: f32, lengths: impl Fn(&ClipRef) -> f32) -> Option<ClipTime<'_>> {
+    let mut left = secs.max(0.0);
+    let n = clips.len();
+    for (i, clip) in clips.iter().enumerate() {
+        let len = lengths(clip).max(1e-3);
+        if i + 1 == n || left < len {
+            return Some(ClipTime { clip, secs: left, last: i + 1 == n });
+        }
+        left -= len;
+    }
+    None
+}
+
 impl Act {
+    /// Seconds of clip time played when the shot is `shot_t` in.
+    pub fn played(&self, shot_t: f32) -> f32 {
+        (shot_t - self.start).max(0.0) * self.speed.max(0.05)
+    }
+
     /// `lengths` gives each clip's duration at normal speed.
     pub fn clip_at(&self, shot_t: f32, lengths: impl Fn(&ClipRef) -> f32) -> Option<ClipTime<'_>> {
-        let mut left = (shot_t - self.start).max(0.0) * self.speed.max(0.05);
-        let n = self.clips.len();
-        for (i, clip) in self.clips.iter().enumerate() {
-            let len = lengths(clip).max(1e-3);
-            if i + 1 == n || left < len {
-                return Some(ClipTime { clip, secs: left, last: i + 1 == n });
-            }
-            left -= len;
-        }
-        None
+        clip_at(&self.clips, self.played(shot_t), lengths)
     }
 }
 
