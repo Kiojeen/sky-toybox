@@ -71,3 +71,17 @@ Left out: the waves a kid makes, the swell within 40 m, and the glints of lamps.
 They are drawn from far to near. Some levels have a see-through floor of 2 km around the origin;
 by its middle it is nearer than anything behind the middle, and it then covers light beams that stand on
 it. What is on the far side of such a floor goes before it and what is on the near side after it.
+
+## Events
+
+A `ScheduledEvent` has a name and up to three lists. `clump` is there while it runs, `onActive` is set
+off when it begins and `onInactive` when it is over. Setting off a thing (a mesh, a candle, an `EnvNode`)
+switches it on. Setting off a step does its work: `Enable` switches its objects on or off, `Delay` goes
+on after a while, `IfEnabled` takes one of two ways by whether some things are there, `SetFlame` lights
+and puts out, and `SetMeshShaderParam` on `alphaFade` fades meshes in and out. `data::game::events`
+follows all of these to their end, ring shaped chains included. Many events do nothing but start
+quests and timers; the app does not list them.
+
+Not followed: spirits and visitors, particles (`Emitter`), cut scenes (`Timeline`), things that move
+(`TransformObject`), water and flower beds that an event brings, and whatever waits for a player to come
+near or to have a quest.

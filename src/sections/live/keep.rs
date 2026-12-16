@@ -244,7 +244,7 @@ pub fn look(level: &Level, on: &HashSet<usize>, sun: Option<Vec3>, p: Vec3) -> L
     };
     look.events = level.events.iter().filter(|e| runs(&e.show)).map(|e| e.name.clone()).collect();
     if let Some(s) = sun {
-        let own = data::game::env::environment_at(&level.env, &level.env_zones, p);
+        let own = data::game::env::environment_at(&level.env, &data::game::events::areas(&level.env_zones, &level.events, |e| look.is_running(e)), p);
         // Two degrees are not worth overruling the level for.
         if own.to_sun().dot(s) < 0.9994 {
             look.sun_height = Some(s.y.clamp(-1.0, 1.0).asin().to_degrees());

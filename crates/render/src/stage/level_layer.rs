@@ -14,7 +14,7 @@ use crate::camera::OrbitCamera;
 use glam::{Mat4, Vec3};
 use data::game::env::{EnvZone, Environment};
 use data::game::flames;
-use data::game::level::LevelEvent;
+use data::game::events::{self, LevelEvent};
 use data::game::terrain::TerrainKind;
 use crate::level::scene::{SceneData, event_state};
 use crate::level::{FrameInput, FrameMode, HostTarget, LevelRenderer};
@@ -71,6 +71,7 @@ struct Loaded {
     zones: Vec<EnvZone>,
     presets: Vec<(String, Environment)>,
     events: Vec<LevelEvent>,
+    places: Vec<Option<EventPlace>>,
     /// Per scene object: its index in the level and whether the level starts with it.
     starts: Vec<(usize, bool)>,
     /// Objects of the level, drawn or not.
@@ -101,11 +102,20 @@ pub struct LevelChoices<'a> {
     /// The distinct ones, by name.
     pub presets: &'a [(String, Environment)],
     pub events: &'a [LevelEvent],
+    /// For each event, where most of what it changes is.
+    pub places: &'a [Option<EventPlace>],
+}
+
+/// Where an event is to be seen, in studio space.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct EventPlace {
+    pub min: Vec3,
+    pub max: Vec3,
 }
 
 impl Loaded {
     fn light_at(&self, look: &LevelLook, p: Vec3) -> Environment {
-        look.environment(&self.env, &self.zones, &self.presets, p)
+        look.environment(&self.env, &events::areas(&self.zones, &self.events, |e| look.is_running(e)), &self.presets, p)
     }
 
     /// Per scene object: what the user hid, then what the running events bring and take away.
@@ -167,6 +177,7 @@ impl LevelLayer {
             zones: scene.level.env_zones.clone(),
             presets: scene.level.env_presets.clone(),
             events: scene.level.events.clone(),
+            places: scene.level.events.iter().map(|e| place_of(scene, e, to_studio)).collect(),
             starts: scene.objects.iter().map(|o| (o.object, scene.level.objects[o.object].enabled)).collect(),
             level_objects: scene.level.objects.len(),
             to_level: to_studio.inverse(),
@@ -276,7 +287,7 @@ impl LevelLayer {
     /// What the loaded level offers to choose from.
     pub fn choices(&self) -> Option<LevelChoices<'_>> {
         let l = self.level.as_ref()?;
-        Some(LevelChoices { areas: l.zones.iter().filter(|z| z.enabled).count(), presets: &l.presets, events: &l.events })
+        Some(LevelChoices { areas: l.zones.iter().filter(|z| z.enabled).count(), presets: &l.presets, events: &l.events, places: &l.places })
     }
 
     /// Height and direction of the sun at the studio point `at`, degrees.
@@ -403,6 +414,31 @@ fn srgb_capped(c: Vec3, max: f32) -> [f32; 3] {
         let v = v.clamp(0.0, 1.0);
         if v <= 0.003_130_8 { v * 12.92 } else { 1.055 * v.powf(1.0 / 2.4) - 0.055 }
     })
+}
+
+/// The box around the things an event changes. They can be all over the level: then it is that of the
+/// ones nearest to the middle one of them.
+fn place_of(scene: &SceneData, e: &LevelEvent, to_studio: Mat4) -> Option<EventPlace> {
+    const NEAR: f32 = 25.0;
+    let changed = |o: usize| if scene.level.objects[o].enabled { e.hide.binary_search(&o) } else { e.show.binary_search(&o) }.is_ok();
+    let mut boxes: Vec<(Vec3, Vec3)> = scene.objects.iter().filter(|o| changed(o.object)).map(|o| (o.world_min, o.world_max)).collect();
+    if boxes.is_empty() {
+        let areas = e.light.iter().chain(&e.unlight).filter_map(|a| scene.level.env_zones.get(*a));
+        boxes = areas.map(|z| z.to_local.inverse().w_axis.truncate()).map(|m| (m - Vec3::splat(10.0), m + Vec3::splat(10.0))).collect();
+    }
+    let middle = |b: &(Vec3, Vec3)| (b.0 + b.1) * 0.5;
+    let centre = |axis: usize| {
+        let mut all: Vec<f32> = boxes.iter().map(|b| middle(b)[axis]).collect();
+        all.sort_by(f32::total_cmp);
+        all.get(all.len() / 2).copied()
+    };
+    let typical = Vec3::new(centre(0)?, centre(1)?, centre(2)?);
+    let far = |a: &&(Vec3, Vec3), b: &&(Vec3, Vec3)| middle(a).distance(typical).total_cmp(&middle(b).distance(typical));
+    let at = middle(boxes.iter().min_by(far)?);
+    let around = boxes.iter().filter(|b| middle(b).distance(at) < NEAR);
+    let (lo, hi) = around.fold((at, at), |(lo, hi), b| (lo.min(b.0.max(at - NEAR)), hi.max(b.1.min(at + NEAR))));
+    let (a, b) = (to_studio.transform_point3(lo), to_studio.transform_point3(hi));
+    Some(EventPlace { min: a.min(b), max: a.max(b) })
 }
 
 fn flames_of(scene: &SceneData) -> Vec<(usize, Option<usize>)> {

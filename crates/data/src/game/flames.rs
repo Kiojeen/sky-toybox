@@ -55,7 +55,8 @@ fn plain() -> MaterialParams {
     MaterialParams { diffuse1_scale: 1.0, normal_scale: 1.0, uv_scale: Vec2::ZERO, ..Default::default() }
 }
 
-/// What a `Flame` or `CandleObject` node puts into the level; nothing for a flame that is out.
+/// What a `Flame` or `CandleObject` node puts into the level. A flame that is out comes switched off:
+/// an event can light it.
 pub fn placed(class: &str, f: &Fields) -> Vec<PlacedObject> {
     let Some(transform) = f.mat4("transform").filter(|t| t.is_finite()) else { return Vec::new() };
     let on = |key: &str, other: bool| f.bool(key).unwrap_or(other);
@@ -65,8 +66,7 @@ pub fn placed(class: &str, f: &Fields) -> Vec<PlacedObject> {
     }
     let (enabled, at) = (on("enabled", true), transform.w_axis.truncate());
     if class == "Flame" {
-        let burns = on("lit", true) && on("shouldRender", true);
-        return if burns { vec![flame(at, size, enabled)] } else { Vec::new() };
+        return if on("shouldRender", true) { vec![flame(at, size, enabled && on("lit", true))] } else { Vec::new() };
     }
     let (mesh, wick) = candle_mesh(f.u32("meshType").unwrap_or(0));
     let mut out = vec![PlacedObject {
@@ -81,9 +81,7 @@ pub fn placed(class: &str, f: &Fields) -> Vec<PlacedObject> {
         terrain_material: None,
         beamo: false,
     }];
-    if on("lit", false) {
-        out.push(flame(transform.transform_point3(Vec3::Y * wick), size * CANDLE_FLAME, enabled));
-    }
+    out.push(flame(transform.transform_point3(Vec3::Y * wick), size * CANDLE_FLAME, enabled && on("lit", false)));
     out
 }
 
@@ -105,13 +103,14 @@ mod tests {
         let lit = placed("CandleObject", &node(2.0, &[("lit", 1)]));
         assert_eq!(lit.len(), 2);
         assert!((lit[1].transform.w_axis.truncate() - Vec3::new(1.0, 2.62, 3.0)).length() < 1e-4);
-        assert_eq!(placed("CandleObject", &node(2.0, &[("lit", 0)])).len(), 1);
+        assert!(lit[1].enabled && !placed("CandleObject", &node(2.0, &[("lit", 0)]))[1].enabled);
     }
 
     #[test]
     fn flames_that_are_out_are_left_out() {
         assert_eq!(placed("Flame", &node(0.5, &[("lit", 1), ("shouldRender", 1)])).len(), 1);
-        assert!(placed("Flame", &node(0.5, &[("lit", 0)])).is_empty());
+        assert!(!placed("Flame", &node(0.5, &[("lit", 0)]))[0].enabled);
+        assert!(placed("Flame", &node(0.5, &[("shouldRender", 0)])).is_empty());
         assert!(placed("Flame", &node(0.0, &[("lit", 1)])).is_empty());
     }
 }

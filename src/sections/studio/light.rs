@@ -4,9 +4,10 @@ use super::tiles::{colour, swatch};
 use crate::core::Cx;
 use crate::stage::Stage;
 use data::kid::wind::WindPreset;
-use data::game::level::event_title;
+use data::game::events::{LevelEvent, event_title};
 use data::level_look::{LevelLight, LevelLook};
 use data::look::{BackgroundMode, LightRig, LightingPreset};
+use ui::icon::{Icon, icon_button};
 use ui::theme::{Type, space};
 use ui::widgets::{ValueFormat, fold, hint, property_with, scroll_body, segmented, slider_row, toggle_row};
 
@@ -83,7 +84,7 @@ pub fn show(ui: &mut egui::Ui, cx: &mut Cx, stage: &mut Stage) {
 }
 
 /// What a level can change about itself: its light, what is shown, and its events.
-fn level_folds(ui: &mut egui::Ui, look: &mut LevelLook, stage: &Stage) {
+fn level_folds(ui: &mut egui::Ui, look: &mut LevelLook, stage: &mut Stage) {
     fold(ui, "Level light", true, |ui| level_light(ui, look, stage));
     fold(ui, "Shown in the level", true, |ui| {
         toggle_row(ui, "Ground", &mut look.terrain);
@@ -152,11 +153,12 @@ fn wrapped(deg: f32) -> f32 {
     (deg + 180.0).rem_euclid(360.0) - 180.0
 }
 
-fn events(ui: &mut egui::Ui, look: &mut LevelLook, stage: &Stage) {
+fn events(ui: &mut egui::Ui, look: &mut LevelLook, stage: &mut Stage) {
     let Some(choices) = stage.render.is_ready().then(|| stage.render.level.choices()).flatten() else {
         hint(ui, "The choices appear when the level has loaded.");
         return;
     };
+    let mut go = None;
     if choices.events.is_empty() {
         hint(ui, "No event changes this level.");
     } else {
@@ -167,21 +169,60 @@ fn events(ui: &mut egui::Ui, look: &mut LevelLook, stage: &Stage) {
                 look.events.clear();
             }
         });
-        for e in choices.events {
-            let mut on = look.is_running(&e.name);
-            let count = |n: usize, what: &str| format!("{what} {n} thing{}", if n == 1 { "" } else { "s" });
-            let tip = match (e.show.len(), e.hide.len()) {
-                (s, 0) => count(s, "Adds"),
-                (0, h) => count(h, "Takes away"),
-                (s, h) => format!("{}, takes away {h}", count(s, "Adds")),
-            };
-            if ui.checkbox(&mut on, event_title(&e.name)).on_hover_text(tip).changed() {
-                look.set_running(&e.name, on);
-            }
+        // Those that change the most first: many switch a single sign.
+        let mut order: Vec<usize> = (0..choices.events.len()).collect();
+        order.sort_by_key(|i| std::cmp::Reverse(weight(&choices.events[*i])));
+        for (e, place) in order.into_iter().map(|i| (&choices.events[i], choices.places[i])) {
+            ui.horizontal(|ui| {
+                let mut on = look.is_running(&e.name);
+                let side = ui.spacing().interact_size.y;
+                let room = ui.available_width() - side - ui.spacing().item_spacing.x;
+                let row = ui.allocate_ui_with_layout(egui::vec2(room, side), egui::Layout::left_to_right(egui::Align::Center), |ui| {
+                    ui.set_min_width(room);
+                    ui.style_mut().wrap_mode = Some(egui::TextWrapMode::Truncate);
+                    ui.checkbox(&mut on, event_title(&e.name))
+                });
+                if row.inner.on_hover_text(changes(e)).changed() {
+                    look.set_running(&e.name, on);
+                    if on {
+                        go = place.filter(|p| !in_view(stage, (p.min + p.max) * 0.5));
+                    }
+                }
+                if let Some(p) = place
+                    && icon_button(ui, Icon::Focus, "Look at where it happens").clicked()
+                {
+                    go = Some(p);
+                }
+            });
         }
     }
     toggle_row(ui, "Everything at once", &mut look.every_event);
     hint(ui, "Shows all the game keeps back until an event, season or quest.");
+    if let Some(p) = go {
+        stage.frame(p.min, p.max);
+    }
+}
+
+/// Whether the camera has a point in its picture, and not as a speck in the distance.
+fn in_view(stage: &Stage, at: glam::Vec3) -> bool {
+    let c = stage.camera.view_proj(16.0 / 9.0) * at.extend(1.0);
+    c.w > 0.0 && c.w < 600.0 && c.x.abs() < c.w && c.y.abs() < c.w
+}
+
+fn weight(e: &LevelEvent) -> usize {
+    e.show.len() + e.hide.len() + 10 * (e.light.len() + e.unlight.len())
+}
+
+/// "Adds 12 things, takes away 1 and changes the light".
+fn changes(e: &LevelEvent) -> String {
+    let count = |n: usize, what: &str| (n > 0).then(|| format!("{what} {n} thing{}", if n == 1 { "" } else { "s" }));
+    let light = (e.light.len() + e.unlight.len() > 0).then(|| "changes the light".to_owned());
+    let all: Vec<String> = [count(e.show.len(), "adds"), count(e.hide.len(), "takes away"), light].into_iter().flatten().collect();
+    let text = match all.as_slice() {
+        [rest @ .., last] if !rest.is_empty() => format!("{} and {last}", rest.join(", ")),
+        _ => all.concat(),
+    };
+    text[..1].to_uppercase() + &text[1..]
 }
 
 pub fn mood(l: LightingPreset) -> &'static str {
@@ -255,5 +296,46 @@ fn background(ui: &mut egui::Ui, b: &mut BackgroundMode) {
             hint(ui, "Pictures and PNG, GIF and ProRes 4444 recordings keep the see-through background.");
         }
         BackgroundMode::Environment => {}
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use crate::core::{Action, Section};
+    use crate::core::project::LevelRef;
+    use crate::dev::Window;
+
+    /// Days of Bloom in the Crab Fields: found in the list, switched on, and looked at.
+    #[test]
+    fn an_event_is_switched_on_and_shown() {
+        for (tag, size) in [("s", [1280.0, 720.0]), ("m", [1600.0, 900.0]), ("l", [2560.0, 1440.0])] {
+            let Some(mut w) = Window::open("events", size) else { return };
+            w.app.actions.push(Action::Go(Section::World));
+            w.settle();
+            w.app.session.project.scene_mut().level = Some(LevelRef::new("Dusk_CrabField"));
+            w.settle();
+            w.tab("Light");
+            w.frames(3);
+            w.app.stage.render.level.antialias = false;
+            let (event, title) = {
+                let c = w.app.stage.render.level.choices().expect("a level");
+                let e = c.events.iter().max_by_key(|e| e.show.len()).expect("events");
+                (e.name.clone(), super::event_title(&e.name))
+            };
+            let before = w.app.stage.camera.target;
+            for _ in 0..40 {
+                if w.find(&title).is_some_and(|p| p.y < size[1] - 60.0) {
+                    break;
+                }
+                let at = egui::pos2(size[0] - 14.0, size[1] * 0.5);
+                w.point(at);
+                w.wheel(-90.0);
+            }
+            w.hit(&title);
+            w.frames(40);
+            assert!(w.app.session.project.scene().level_look.is_running(&event), "{title}");
+            assert_ne!(w.app.stage.camera.target, before, "the camera goes there");
+            w.shot(&format!("world-event-{tag}"));
+        }
     }
 }

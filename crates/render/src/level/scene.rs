@@ -6,7 +6,8 @@ use std::ops::Range;
 
 use data::game::baked::{self, TerrainVertex};
 use data::game::ktx::Upload;
-use data::game::level::{Level, LevelEvent};
+use data::game::events::LevelEvent;
+use data::game::level::Level;
 use data::game::mesh;
 use data::game::terrain::TerrainMaterialDef;
 

@@ -481,6 +481,11 @@ impl Stage {
                 all
             }
         };
+        self.frame(lo, hi);
+    }
+
+    /// Brings a box into view.
+    pub fn frame(&mut self, lo: Vec3, hi: Vec3) {
         self.camera.target = (lo + hi) * 0.5;
         self.camera.distance = ((hi - lo).length() * 1.1).clamp(6.0, 600.0);
     }
