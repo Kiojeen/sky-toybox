@@ -1,7 +1,7 @@
 //! The first screen: go on with a project, start one, or see what each section is for.
 
 use super::Pane;
-use crate::core::session::lost_work;
+use crate::core::recovery::lost_work;
 use super::spaces::prefs::Mode;
 use crate::core::thumbs::{self, Thumbs, level_key};
 use crate::core::{Action, Cx, EMBLEM, Section, crash};

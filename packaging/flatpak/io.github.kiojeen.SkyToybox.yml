@@ -1,0 +1,47 @@
+# Packs the finished program from the Linux archive, which packaging/flatpak/package.sh unpacks
+# beside a copy of this file.
+id: io.github.kiojeen.SkyToybox
+runtime: org.freedesktop.Platform
+runtime-version: '26.08'
+sdk: org.freedesktop.Sdk
+command: sky-toybox
+rename-desktop-file: sky-toybox.desktop
+rename-icon: sky-toybox
+rename-mime-file: sky-toybox.xml
+
+finish-args:
+  - --socket=wayland
+  - --socket=fallback-x11
+  - --share=ipc
+  - --device=dri
+  # Sound, and with it ALSA's devices, where MIDI keyboards are.
+  - --socket=pulseaudio
+  # Only for Spaces, and only when asked to: see the README.
+  - --share=network
+  # The game, to read: Steam's own folder, Steam from Flatpak, and libraries on other drives.
+  - --filesystem=~/.local/share/Steam:ro
+  - --filesystem=~/.steam:ro
+  - --filesystem=~/.var/app/com.valvesoftware.Steam:ro
+  - --filesystem=/mnt:ro
+  - --filesystem=/media:ro
+  - --filesystem=/run/media:ro
+  # Projects keep models and textures beside them, so a single file from a dialog is not enough.
+  - --filesystem=xdg-desktop
+  - --filesystem=xdg-documents
+  - --filesystem=xdg-download
+  - --filesystem=xdg-music
+  - --filesystem=xdg-pictures
+  - --filesystem=xdg-videos
+
+modules:
+  - name: sky-toybox
+    buildsystem: simple
+    build-options:
+      no-debuginfo: true
+      strip: false
+    build-commands:
+      - cp -r bin share /app
+      - install -Dm644 io.github.kiojeen.SkyToybox.metainfo.xml -t /app/share/metainfo
+    sources:
+      - type: dir
+        path: files

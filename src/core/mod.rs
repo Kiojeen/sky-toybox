@@ -20,6 +20,7 @@ pub mod pick;
 pub mod pixels;
 pub mod prefs;
 pub mod project;
+pub mod recovery;
 pub mod session;
 pub mod soon;
 pub mod thumbs;

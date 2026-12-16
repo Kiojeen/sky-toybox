@@ -174,13 +174,14 @@ fn preferences(app: &mut App, ui: &mut egui::Ui) {
 
 /// How an AI agent is told about this program, so that it can make films with it.
 fn agents(app: &mut App, ui: &mut egui::Ui) {
-    let exe = std::env::current_exe().map_or_else(|_| "sky-toybox".into(), |p| p.display().to_string());
+    let (program, args) = command();
+    let line: Vec<String> = std::iter::once(&program).chain(&args).map(|w| quoted(w)).collect();
     section_label(ui, "Films by an agent");
     ui.label("An AI agent that speaks MCP, such as Claude Code, can make films here for you: it chooses levels, dresses and directs kids, moves the camera, adds music, looks at the result and saves the video.");
     hint(ui, "It works beside this window, on films of its own, and reads your install like the app does. What it sees of your game goes to the agent's maker.");
     for (title, about, text) in [
-        ("Claude Code", "Run this once in a terminal, then ask for a film.", format!("claude mcp add --scope user sky-toybox -- {} mcp", quoted(&exe))),
-        ("Other agents", "Add this to the agent's list of MCP servers.", serde_json::json!({"mcpServers": {"sky-toybox": {"command": exe, "args": ["mcp"]}}}).to_string()),
+        ("Claude Code", "Run this once in a terminal, then ask for a film.", format!("claude mcp add --scope user sky-toybox -- {}", line.join(" "))),
+        ("Other agents", "Add this to the agent's list of MCP servers.", serde_json::json!({"mcpServers": {"sky-toybox": {"command": program, "args": args}}}).to_string()),
     ] {
         section_label(ui, title);
         ui.label(about);
@@ -192,6 +193,16 @@ fn agents(app: &mut App, ui: &mut egui::Ui) {
     }
     section_label(ui, "Then");
     ui.label("Say what the film is about, how long it should be and how it should feel. Saved films open here like any project, so you can go on by hand.");
+}
+
+/// The program and its words that start the server for agents, from outside the app.
+fn command() -> (String, Vec<String>) {
+    if let Some(id) = data::paths::flatpak_id() {
+        return ("flatpak".into(), ["run", &id, "mcp"].map(str::to_owned).into());
+    }
+    // An AppImage runs from a folder that is gone when it closes, and tells where its file is.
+    let exe = std::env::var_os("APPIMAGE").map(std::path::PathBuf::from).or_else(|| std::env::current_exe().ok());
+    (exe.map_or_else(|| "sky-toybox".into(), |p| p.display().to_string()), vec!["mcp".into()])
 }
 
 /// A path as one word of a command line.

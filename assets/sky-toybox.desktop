@@ -5,4 +5,5 @@ Comment=Dress kids, explore levels, make short films and print figures
 Exec=sky-toybox %f
 Icon=sky-toybox
 Categories=Graphics;3DGraphics;
+MimeType=application/x-sky-toybox;
 StartupWMClass=sky-toybox

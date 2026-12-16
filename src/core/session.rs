@@ -45,7 +45,7 @@ impl Session {
             generation: 0,
             autosaved: None,
             last_autosave: Instant::now(),
-            recovery_file: recovery_dir().join(format!("{}.{EXTENSION}", std::process::id())),
+            recovery_file: super::recovery::own().to_path_buf(),
         }
     }
 
@@ -199,44 +199,12 @@ impl Session {
 
     /// Call when the app closes normally: the recovery copy is not needed.
     pub fn close(&mut self) {
-        let _ = std::fs::remove_file(&self.recovery_file);
+        super::recovery::finish();
     }
 
     pub fn title(&self) -> String {
         if self.path.is_none() && self.project.name == "Untitled" { "Untitled".into() } else { self.project.name.clone() }
     }
-}
-
-fn recovery_dir() -> PathBuf {
-    DIRS.data_dir().join("recovery")
-}
-
-/// Unsaved work left behind by a run that did not close normally, newest first.
-pub fn lost_work() -> Vec<(PathBuf, std::time::SystemTime)> {
-    let mut v: Vec<_> = std::fs::read_dir(recovery_dir())
-        .into_iter()
-        .flatten()
-        .flatten()
-        .filter(|e| e.path().extension().is_some_and(|x| x == EXTENSION))
-        .filter(|e| {
-            // Not the file of another copy of the app that is still running.
-            let pid = e.path().file_stem().and_then(|s| s.to_str()).and_then(|s| s.parse::<u32>().ok());
-            pid.is_none_or(|p| !is_running(p))
-        })
-        .filter_map(|e| Some((e.path(), e.metadata().ok()?.modified().ok()?)))
-        .collect();
-    v.sort_by_key(|(_, t)| std::cmp::Reverse(*t));
-    v
-}
-
-fn is_running(pid: u32) -> bool {
-    if pid == std::process::id() {
-        return true;
-    }
-    if cfg!(target_os = "linux") {
-        return std::fs::read_to_string(format!("/proc/{pid}/comm")).is_ok_and(|n| n.trim().starts_with("sky-toybox"));
-    }
-    false
 }
 
 pub fn projects_dir(prefs: &Prefs) -> PathBuf {

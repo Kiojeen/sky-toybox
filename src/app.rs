@@ -512,15 +512,15 @@ impl eframe::App for App {
     }
 }
 
-/// Opens the window and runs until it closes.
-pub fn run() -> eframe::Result {
+/// Opens the window and runs until it closes. `file` is a project to open first.
+pub fn run(file: Option<PathBuf>) -> eframe::Result {
     crate::core::crash::install();
     let prefs = Prefs::load();
     let size = prefs.window.unwrap_or([1440.0, 900.0]);
     let mut options = eframe::NativeOptions {
         viewport: egui::ViewportBuilder::default()
             .with_title(crate::core::APP_NAME)
-            .with_app_id(DIRS.dir_name)
+            .with_app_id(data::paths::flatpak_id().unwrap_or_else(|| DIRS.dir_name.to_owned()))
             .with_icon(ui::brand::window_icon(crate::core::EMBLEM))
             .with_inner_size(size)
             .with_min_inner_size([960.0, 600.0])
@@ -534,6 +534,10 @@ pub fn run() -> eframe::Result {
     eframe::run_native(
         crate::core::APP_NAME,
         options,
-        Box::new(|cc| Ok(Box::new(App::new(cc).ok_or("Sky Toybox needs a graphics card that wgpu can use")?))),
+        Box::new(|cc| {
+            let mut app = App::new(cc).ok_or("Sky Toybox needs a graphics card that wgpu can use")?;
+            app.actions.extend(file.map(Action::Open));
+            Ok(Box::new(app))
+        }),
     )
 }

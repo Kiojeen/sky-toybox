@@ -16,6 +16,7 @@
 | egui, wgpu and the other Rust crates | Interface, graphics and the rest | MIT, Apache 2.0, BSD, Zlib, ISC or similar |
 
 Every crate with its version is in `Cargo.lock`; `cargo metadata` prints the licence of each.
+Downloads have all the texts in `LICENCES.txt`, gathered by `packaging/licences.py`.
 
 OpenH264 is built from source here. Cisco pays the H.264 patent fees only for the binaries it hands
 out itself, so anyone who distributes this app commercially has to look into those fees. The

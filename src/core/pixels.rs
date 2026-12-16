@@ -1,6 +1,5 @@
 //! Pixel work behind pictures and films: framing, cutting a large picture into tiles, PNG files,
 //! the clipboard, and drawing into an image.
-use std::io::Write;
 use std::path::{Path, PathBuf};
 
 /// Largest render target edge used for one tile of a capture (memory stays bounded at any size).
@@ -209,6 +208,7 @@ fn program_exists(name: &str) -> bool {
 /// Pipes `bytes` into a clipboard helper program.
 #[cfg(all(unix, not(target_os = "macos")))]
 fn pipe_to(program: &str, args: &[&str], bytes: &[u8]) -> anyhow::Result<()> {
+    use std::io::Write;
     use std::process::{Command, Stdio};
     let mut child = Command::new(program)
         .args(args)

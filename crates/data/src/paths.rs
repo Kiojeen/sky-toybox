@@ -68,6 +68,12 @@ pub fn home_dir() -> Option<PathBuf> {
     env_path("HOME").or_else(|| env_path("USERPROFILE"))
 }
 
+/// The app's id if Flatpak runs it. Its sandbox shows no other programs, and only the folders its
+/// manifest names.
+pub fn flatpak_id() -> Option<String> {
+    Path::new("/.flatpak-info").exists().then(|| std::env::var("FLATPAK_ID").ok()).flatten()
+}
+
 /// An environment variable holding an absolute path.
 fn env_path(key: &str) -> Option<PathBuf> {
     std::env::var_os(key).map(PathBuf::from).filter(|p| p.is_absolute())

@@ -144,6 +144,11 @@ const BETWEEN: Duration = Duration::from_secs(1);
 impl Watch {
     /// `wake` is called from the thread when something has changed.
     pub fn start(root: &Path, wake: impl Fn() + Send + 'static) -> Self {
+        if data::paths::flatpak_id().is_some() {
+            // The sandbox hides other programs. The game's log is the next best sign.
+            let log = log_path(root);
+            return Self::with(root, move || written_lately(&log), wake);
+        }
         Self::with(root, game_runs, wake)
     }
 
@@ -201,6 +206,13 @@ impl Drop for Watch {
 
 fn lock<T>(m: &Mutex<T>) -> MutexGuard<'_, T> {
     m.lock().unwrap_or_else(|e| e.into_inner())
+}
+
+/// Whether the game wrote into its log in the last minutes.
+fn written_lately(log: &Path) -> bool {
+    const QUIET: Duration = Duration::from_secs(300);
+    let at = log.metadata().and_then(|m| m.modified());
+    at.is_ok_and(|t| t.elapsed().map_or(true, |e| e < QUIET))
 }
 
 /// Whether the game runs, by the names of the running programs and nothing else about them.
@@ -326,6 +338,18 @@ mod tests {
         until("the end", &|s| !s.runs);
         assert!(woken.load(Ordering::Relaxed) >= 3);
         drop(watch);
+        std::fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[test]
+    fn a_fresh_log_is_a_sign_of_the_game() {
+        let dir = folder("fresh");
+        let log = log_path(&dir);
+        assert!(!written_lately(&log));
+        std::fs::write(&log, b"Level load: Dawn\n").unwrap();
+        assert!(written_lately(&log));
+        File::options().write(true).open(&log).unwrap().set_modified(SystemTime::now() - Duration::from_secs(3600)).unwrap();
+        assert!(!written_lately(&log));
         std::fs::remove_dir_all(dir).unwrap();
     }
 

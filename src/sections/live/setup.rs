@@ -30,6 +30,9 @@ impl Live {
                 (Some(Obstacle::Sandbox), _) => {
                     ui.label("Your Steam runs in a sandbox (Flatpak or Snap) with a home folder of its own, where the add-on cannot reach. Following the game works all the same.");
                 }
+                (Some(Obstacle::OwnSandbox), _) => {
+                    ui.label("This copy of the app runs in Flatpak's sandbox, from where it cannot put the add-on in place. Following the game works all the same. For the add-on, use the AppImage or the plain download instead.");
+                }
                 (None, Tie::Live(c)) => self.connected(ui, cx, &c),
                 (None, _) => self.steps(ui, cx),
             }

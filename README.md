@@ -37,6 +37,9 @@ controls.
 
 ## Running it
 
+Downloads for Windows, macOS and Linux are under [Releases](https://github.com/Kiojeen/sky-toybox/releases),
+each with a line on how to start it. [docs/releases.md](docs/releases.md) says how they are made.
+
 You need the game installed (the Steam version is found by itself; for another place, choose the
 folder in the preferences or set `SKY_PATH`) and a graphics card with Vulkan, Metal or DirectX 12.
 The game's folder is only read, never written to.
@@ -65,6 +68,7 @@ To have it in the launcher on Linux, with its icon:
 cargo install --path .
 install -Dm644 assets/icon.png ~/.local/share/icons/hicolor/256x256/apps/sky-toybox.png
 install -Dm644 assets/sky-toybox.desktop ~/.local/share/applications/sky-toybox.desktop
+install -Dm644 packaging/linux/sky-toybox.xml ~/.local/share/mime/packages/sky-toybox.xml
 ```
 
 Projects are saved as `.skytoy` files. Scenes from the older Sky Kid Studio open as well.

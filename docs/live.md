@@ -40,6 +40,7 @@ The app carries the layer, built by `crates/live/build.rs`. "Install the add-on"
 | :-- | :-- | :-- |
 | Linux, Steam from a package | yes | yes |
 | Linux, Steam from Flatpak or Snap | yes | no: the sandbox has a home folder of its own |
+| Linux, the app itself from Flatpak | yes, going by when the log last grew | no: the loader does not look into the app's sandbox |
 | Windows | yes | yes |
 | macOS | yes | no: the game draws with Metal, and the system keeps others out of a signed program |
 
