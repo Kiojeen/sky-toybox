@@ -156,6 +156,46 @@ impl From<Mesh> for GameMesh {
     }
 }
 
+impl GameMesh {
+    /// Adds the same again, mirrored left to right.
+    pub fn add_mirror_image(&mut self) {
+        let n = self.positions.len();
+        let across = |v: Vec3| Vec3::new(-v.x, v.y, v.z);
+        self.positions.extend_from_within(..);
+        self.positions[n..].iter_mut().for_each(|p| *p = across(*p));
+        let normals = self.normals.len();
+        self.normals.extend_from_within(..);
+        self.normals[normals..].iter_mut().for_each(|n| *n = across(*n));
+        self.ao.extend_from_within(..);
+        for uv in [&mut self.uv0, &mut self.uv1, &mut self.uv2, &mut self.uv3] {
+            uv.extend_from_within(..);
+        }
+        let other: Vec<u8> = (0..self.bones.len().min(usize::from(NO_BONE))).map(|i| self.other_side(i)).collect();
+        let slots = self.bone_indices.len();
+        self.bone_indices.extend_from_within(..);
+        for slot in self.bone_indices[slots..].iter_mut().flatten() {
+            *slot = other.get(usize::from(*slot)).copied().unwrap_or(*slot);
+        }
+        self.bone_weights.extend_from_within(..);
+        // A mirrored triangle turns the other way round.
+        let turned: Vec<u32> = self.indices.as_chunks::<3>().0.iter().flat_map(|t| [t[0], t[2], t[1]].map(|i| i + n as u32)).collect();
+        self.indices.extend(turned);
+        let reach = self.bbox_min.x.abs().max(self.bbox_max.x.abs());
+        (self.bbox_min.x, self.bbox_max.x) = (-reach, reach);
+    }
+
+    /// The bone on the other side of the body, or the bone itself when it is in the middle.
+    fn other_side(&self, bone: usize) -> u8 {
+        let name = &self.bones[bone].name;
+        let other = match name.split_at_checked(2) {
+            Some(("L_", rest)) => format!("R_{rest}"),
+            Some(("R_", rest)) => format!("L_{rest}"),
+            _ => return bone as u8,
+        };
+        self.bones.iter().position(|b| b.name == other).unwrap_or(bone) as u8
+    }
+}
+
 /// Bounds-checked little-endian reads.
 struct Buf<'a>(&'a [u8]);
 
@@ -637,6 +677,21 @@ mod tests {
         let p = [Vec3::ZERO, Vec3::Z, Vec3::X];
         let n = smooth_normals(&p, &[0, 1, 2]);
         assert!(n.iter().all(|n| n.abs_diff_eq(Vec3::Y, 1e-6)));
+    }
+
+    #[test]
+    fn a_mirror_image_is_the_other_side_facing_out() {
+        let mut m = GameMesh::from(parse(&wrap_lod(&triangle_lod(true), true, &skeleton_tail(&[("Root", 0)]))).unwrap());
+        m.positions[0].x = 3.0;
+        let (n, tris) = (m.positions.len(), m.indices.len());
+        let before = m.clone();
+        m.add_mirror_image();
+        assert_eq!((m.positions.len(), m.indices.len()), (2 * n, 2 * tris));
+        assert_eq!(m.positions[n], before.positions[0] * Vec3::new(-1.0, 1.0, 1.0));
+        assert_eq!(m.indices[tris + 1], before.indices[2] + n as u32);
+        for len in [m.normals.len(), m.uv0.len(), m.bone_indices.len(), m.bone_weights.len(), m.ao.len()] {
+            assert_eq!(len, 2 * n);
+        }
     }
 
     /// Buildings of the coliseum and the towns set the flag beside the one for bones.
