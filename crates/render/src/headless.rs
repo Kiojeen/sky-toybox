@@ -13,6 +13,31 @@ fn block_on<F: std::future::Future>(fut: F) -> F::Output {
     }
 }
 
+/// The graphics APIs to try, for the window and for headless use. `WGPU_BACKEND` wins.
+///
+/// On Windows it is DirectX 12 alone whenever a graphics card answers to it, so Vulkan is never
+/// loaded: some older Intel drivers crash inside their Vulkan part, before anything can be caught.
+pub fn backends() -> wgpu::Backends {
+    static CHOSEN: std::sync::OnceLock<wgpu::Backends> = std::sync::OnceLock::new();
+    *CHOSEN.get_or_init(|| match wgpu::Backends::from_env() {
+        Some(asked) => asked,
+        None if cfg!(windows) && has_dx12_card() => wgpu::Backends::DX12,
+        None => wgpu::Backends::PRIMARY | wgpu::Backends::GL,
+    })
+}
+
+/// Whether DirectX 12 reaches real hardware. Windows also offers a software renderer through
+/// it, which must not be preferred over a card that only Vulkan or OpenGL reaches.
+fn has_dx12_card() -> bool {
+    let instance = instance(wgpu::Backends::DX12);
+    let adapters = block_on(instance.enumerate_adapters(wgpu::Backends::DX12));
+    adapters.iter().any(|a| a.get_info().device_type != wgpu::DeviceType::Cpu)
+}
+
+fn instance(backends: wgpu::Backends) -> wgpu::Instance {
+    wgpu::Instance::new(wgpu::InstanceDescriptor { backends, ..wgpu::InstanceDescriptor::new_without_display_handle().with_env() })
+}
+
 /// The optional GPU features the app turns on when the adapter has them.
 pub fn wanted_features() -> wgpu::Features {
     wgpu::Features::TEXTURE_COMPRESSION_BC
@@ -42,7 +67,7 @@ pub fn gpu() -> Option<egui_wgpu::RenderState> {
 }
 
 fn open() -> Option<egui_wgpu::RenderState> {
-    let instance = wgpu::Instance::new(wgpu::InstanceDescriptor::new_without_display_handle());
+    let instance = instance(backends());
     let adapter = block_on(instance.request_adapter(&wgpu::RequestAdapterOptions {
         power_preference: wgpu::PowerPreference::HighPerformance,
         ..Default::default()

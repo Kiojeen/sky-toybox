@@ -4,7 +4,9 @@
 //! project is plain data that loads without the game and keeps pieces it does not know.
 
 use serde::{Deserialize, Serialize};
+use data::kid::anim::{own_clip, own_id};
 use data::kid::catalog::{AssetCatalog, OutfitSlot};
+use data::kid::motion::Motion;
 use data::kid::pose::CustomPoseState;
 use data::kid::wind::WindSettings;
 use data::level_look::LevelLook;
@@ -37,7 +39,9 @@ pub struct Project {
     pub repaints: BTreeMap<String, PathBuf>,
     /// Sheets of music that belong to this project.
     pub sheets: Vec<ProjectSheet>,
-    /// The next scene, kid or sheet id.
+    /// The user's own animations. Kids and films play them by [`own_play`].
+    pub animations: Vec<Motion>,
+    /// The next scene, kid, sheet or animation id.
     pub next_id: u64,
 }
 
@@ -61,6 +65,7 @@ impl Default for Project {
             messages: Vec::new(),
             repaints: BTreeMap::new(),
             sheets: Vec::new(),
+            animations: Vec::new(),
             next_id: 2,
         }
     }
@@ -84,6 +89,33 @@ impl Project {
 
     pub fn new_kid(&mut self, name: impl Into<String>) -> Kid {
         Kid { id: self.new_id(), name: name.into(), ..Kid::default() }
+    }
+
+    pub fn animation(&self, id: u64) -> Option<&Motion> {
+        self.animations.iter().find(|a| a.id == id)
+    }
+
+    pub fn animation_mut(&mut self, id: u64) -> Option<&mut Motion> {
+        self.animations.iter_mut().find(|a| a.id == id)
+    }
+
+    /// Keeps an animation under a name no other one has, and returns its id.
+    pub fn add_animation(&mut self, mut m: Motion) -> u64 {
+        m.id = self.new_id();
+        let name = m.name.trim().to_owned();
+        let name = if name.is_empty() { "Animation".to_owned() } else { name };
+        let taken = |n: &str| self.animations.iter().any(|a| a.name == n);
+        m.name = if taken(&name) { (2..).map(|i| format!("{name} {i}")).find(|n| !taken(n)).unwrap_or(name) } else { name };
+        let id = m.id;
+        self.animations.push(m);
+        id
+    }
+
+    /// How many kids and parts of the film play an animation.
+    pub fn uses_of(&self, id: u64) -> usize {
+        let plays = |clips: &[ClipRef]| clips.iter().any(|c| own_id(&c.pack) == Some(id));
+        self.scenes.iter().flat_map(|s| &s.kids).filter(|k| plays(&k.play.clips)).count()
+            + self.film.shots.iter().flat_map(|s| &s.roles).flat_map(|r| &r.acts).filter(|a| plays(&a.clips)).count()
     }
 
     pub fn open_index(&self) -> usize {
@@ -122,7 +154,7 @@ impl Project {
         if self.scenes.is_empty() {
             self.scenes.push(Scene { id: 0, name: "Studio".into(), ..Scene::default() });
         }
-        let top = self.scenes.iter().map(|s| s.id).chain(self.scenes.iter().flat_map(|s| s.kids.iter().map(|k| k.id))).chain(self.sheets.iter().map(|s| s.id)).max();
+        let top = self.scenes.iter().map(|s| s.id).chain(self.scenes.iter().flat_map(|s| s.kids.iter().map(|k| k.id))).chain(self.sheets.iter().map(|s| s.id)).chain(self.animations.iter().map(|a| a.id)).max();
         self.next_id = self.next_id.max(top.unwrap_or(0) + 1).max(1);
         let mut seen = BTreeSet::new();
         for i in 0..self.scenes.len() {
@@ -150,6 +182,13 @@ impl Project {
                 seen.insert(self.sheets[i].id);
             }
             self.sheets[i].sheet.settle();
+        }
+        for i in 0..self.animations.len() {
+            if self.animations[i].id == 0 || !seen.insert(self.animations[i].id) {
+                self.animations[i].id = self.new_id();
+                seen.insert(self.animations[i].id);
+            }
+            self.animations[i].settle();
         }
         if !self.scenes.iter().any(|s| s.id == self.open) {
             self.open = self.scenes[0].id;
@@ -365,6 +404,12 @@ impl Outfit {
         out
     }
 
+}
+
+/// The clips that play an animation of the user's.
+pub fn own_play(id: u64) -> Vec<ClipRef> {
+    let c = own_clip(id);
+    vec![ClipRef { pack: c.pack, name: c.name }]
 }
 
 /// The emote or stance a kid plays.

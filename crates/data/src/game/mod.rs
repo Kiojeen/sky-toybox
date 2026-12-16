@@ -16,6 +16,8 @@
 
 pub mod baked;
 pub mod env;
+pub mod events;
+pub mod flames;
 pub mod install;
 pub mod ktx;
 pub mod level;

@@ -12,8 +12,9 @@ use audio::bank::AudioIndex;
 use data::cache::Cache;
 use data::game::texture::catalog::TextureCatalog;
 use data::game::{GameInstall, LevelInfo, Progress};
-use data::kid::anim::{AnimEntryMeta, AnimLibrary};
-use data::kid::catalog::AssetCatalog;
+use data::kid::anim::{AnimEntryMeta, AnimLibrary, own_clip, own_id};
+use data::kid::catalog::{AssetCatalog, OutfitSlot};
+use data::kid::motion::{Motion, Rest};
 use data::scene::StageMeshEntry;
 use data::world::World;
 use film::ClipRef;
@@ -33,6 +34,8 @@ pub struct Library {
     pub styles: Option<Arc<StyleIndex>>,
     pub anims: Option<AnimLibrary>,
     clips: HashMap<ClipRef, Arc<AnimEntryMeta>>,
+    /// The user's animations as they were made into clips last.
+    own: Vec<Motion>,
     /// Clips for standing, walking and flying.
     pub gaits: Gaits,
     pub stage_meshes: Arc<Vec<StageMeshEntry>>,
@@ -241,6 +244,39 @@ impl Library {
         any
     }
 
+    /// Makes the project's animations clips that anything can play. Cheap when none changed.
+    pub fn follow_animations(&mut self, motions: &[Motion]) {
+        let Some(anims) = self.anims.as_mut() else { return };
+        if anims.rest().is_none()
+            && let Some(c) = &self.outfits
+            && let Some(rest) = rest_of(c)
+        {
+            anims.set_rest(Arc::new(rest));
+            self.own.clear();
+        }
+        if self.own == motions {
+            return;
+        }
+        for gone in self.own.iter().filter(|m| !motions.iter().any(|n| n.id == m.id)) {
+            anims.forget_own(gone.id);
+        }
+        self.clips.retain(|k, _| own_id(&k.pack).is_none_or(|id| motions.iter().any(|m| m.id == id)));
+        for m in motions.iter().filter(|m| !self.own.contains(m)) {
+            if let Some(e) = anims.set_own(m) {
+                self.clips.insert(ClipRef { pack: e.pack_name.clone(), name: e.name.clone() }, Arc::new(e));
+            }
+        }
+        self.own = motions.to_vec();
+    }
+
+    /// The user's animations: names and clips, in the order of the project.
+    pub fn own(&self) -> impl Iterator<Item = (&str, ClipRef)> {
+        self.own.iter().map(|m| {
+            let c = own_clip(m.id);
+            (m.name.as_str(), ClipRef { pack: c.pack, name: c.name })
+        })
+    }
+
     fn set_outfits(&mut self, c: Arc<AssetCatalog>) {
         self.icons.set_catalog(&c);
         self.outfits = Some(c);
@@ -281,6 +317,13 @@ impl Library {
     pub fn level(&self, id: &str) -> Option<&LevelInfo> {
         self.levels.iter().find(|l| l.id == id)
     }
+}
+
+/// The T-pose of the kid, from the body every outfit starts with.
+fn rest_of(c: &AssetCatalog) -> Option<Rest> {
+    let body = c.items.get(*c.default_equipped().get(&OutfitSlot::Body)?)?;
+    let mesh = data::game::mesh::load_mesh_file(c.resolve_mesh_path(&body.raw.mesh)?).ok()?;
+    Rest::new(mesh.bones)
 }
 
 #[cfg(test)]

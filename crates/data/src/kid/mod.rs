@@ -2,5 +2,6 @@
 
 pub mod anim;
 pub mod catalog;
+pub mod motion;
 pub mod pose;
 pub mod wind;

@@ -4,7 +4,9 @@ use super::build::fresh;
 use super::gizmo::{Drag, Lens, Spot};
 use super::place::{Dragged, closet_prop, scenery};
 use super::pose_gizmo::PoseDrag;
+use super::clips::Playing;
 use super::{Selection, Show, Stage};
+use data::kid::pose::CustomPoseState;
 use crate::core::{Action, Cx};
 use crate::core::prefs::Keys;
 use egui::{Align2, Color32, CursorIcon, PointerButton, Rect, Response, Sense, Stroke, pos2, vec2};
@@ -73,14 +75,23 @@ pub struct ViewOpts {
     pub pose: bool,
     /// The user may move the camera.
     pub steer: bool,
+    /// The selected kid acts this instead of what the project has it do.
+    pub actor: Option<Actor>,
     /// A frame to draw instead of the live scene.
     pub show: Option<(u64, Show)>,
 }
 
 impl Default for ViewOpts {
     fn default() -> Self {
-        Self { tools: true, pose: false, steer: true, show: None }
+        Self { tools: true, pose: false, steer: true, actor: None, show: None }
     }
+}
+
+/// A kid at a moment of an animation that is being made.
+pub struct Actor {
+    pub clip: Option<Playing>,
+    /// The pose its joints are worked on in, when they are shown.
+    pub joints: Option<CustomPoseState>,
 }
 
 pub struct ViewOut {
@@ -90,6 +101,8 @@ pub struct ViewOut {
     pub steered: bool,
     /// What the live view showed, for capturing the same moment.
     pub show: Option<Show>,
+    /// The actor's pose after this frame, and whether a joint is held.
+    pub joints: Option<(CustomPoseState, bool)>,
 }
 
 /// Drag turns, right or middle drag slides, the wheel zooms.
@@ -133,7 +146,7 @@ impl Stage {
     pub fn view(&mut self, ui: &mut egui::Ui, cx: &mut Cx, opts: ViewOpts) -> ViewOut {
         let size = ui.available_size().max(vec2(64.0, 64.0));
         let (rect, response) = ui.allocate_exact_size(size, Sense::click_and_drag());
-        let mut out = ViewOut { rect, response, steered: false, show: None };
+        let mut out = ViewOut { rect, response, steered: false, show: None, joints: None };
         if cx.lib.outfits.is_none() || !self.render.is_ready() {
             self.waiting(ui, rect, cx);
             return out;
@@ -164,7 +177,15 @@ impl Stage {
             Some((id, show)) => (project.scene_by_id(id).unwrap_or(project.scene()), show),
             None => {
                 let scene = project.scene();
-                (scene, self.live(scene, cx.lib, cx.dt))
+                let mut show = self.live(scene, cx.lib, cx.dt);
+                if let Some(a) = &opts.actor
+                    && let Some(kid) = show.kids.get_mut(show.active)
+                {
+                    (kid.visible, kid.clip, kid.fade) = (true, a.clip.clone(), None);
+                    let in_hand = scene.active_kid().is_some_and(|k| k.pose.prop_in_hand);
+                    kid.pose = Some(CustomPoseState { prop_in_hand: in_hand, ..Default::default() });
+                }
+                (scene, show)
             }
         };
         self.draw(cx.gpu, cx.lib, project, scene, &show, &ctx, cx.jobs);
@@ -185,16 +206,25 @@ impl Stage {
         if live {
             self.take_drop(ui, &out.response, rect, cx);
         }
+        let acting = opts.actor.is_some();
+        let posing = opts.pose || acting;
         if opts.tools && self.walk.is_none() {
             let lens = Lens::new(&self.camera, rect, ui, out.response.contains_pointer(), holding);
             let held = if !self.overlays {
                 false
+            } else if let Some(a) = opts.actor {
+                let at = cx.session.project.kid().map(|k| k.at).unwrap_or_default();
+                a.joints.is_some_and(|mut pose| {
+                    let held = self.pose_handles(&painter, &lens, &mut pose, at);
+                    out.joints = Some((pose, held));
+                    held
+                })
             } else if opts.pose {
-                self.pose_handles(&painter, &lens, &mut cx.session.project)
+                cx.session.project.kid_mut().is_some_and(|k| self.pose_handles(&painter, &lens, &mut k.pose, k.at))
             } else {
                 self.handles(&painter, &lens, &mut cx.session.project)
             };
-            if !held && out.response.clicked() && !opts.pose
+            if !held && out.response.clicked() && !posing
                 && let Some(p) = out.response.interact_pointer_pos()
             {
                 self.pick_at(&lens, p, &mut cx.session.project);
@@ -204,7 +234,7 @@ impl Stage {
             }
         }
         if opts.tools {
-            self.tool_strip(ui, rect, cx);
+            self.tool_strip(ui, rect, cx, !acting);
             self.compass(ui, rect);
             if self.walk.is_some() {
                 self.walk_hint(ui, rect, cx);
@@ -310,7 +340,7 @@ impl Stage {
         }
     }
 
-    fn tool_strip(&mut self, ui: &mut egui::Ui, rect: Rect, cx: &mut Cx) {
+    fn tool_strip(&mut self, ui: &mut egui::Ui, rect: Rect, cx: &mut Cx, may_go: bool) {
         let keys = cx.prefs.keys.clone();
         let mut walk = false;
         egui::Area::new(egui::Id::unique("stage-tools"))
@@ -322,8 +352,8 @@ impl Stage {
                     ui.horizontal(|ui| {
                         ui.spacing_mut().item_spacing.x = 2.0;
                         for t in Tool::ALL {
-                            // Items of a shared space have one size.
-                            if t == Tool::Size && self.build.is_some() {
+                            // Items of a shared space have one size, and so have joints.
+                            if t == Tool::Size && (self.build.is_some() || !may_go) {
                                 continue;
                             }
                             let on = self.tool == t && !self.fly && self.walk.is_none();
@@ -333,13 +363,15 @@ impl Stage {
                             }
                         }
                         ui.separator();
-                        if icon_toggle(ui, self.walk.is_some(), Icon::Walk, &format!("Walk and fly as the kid ({})", keys.walk)).clicked() {
-                            walk = true;
+                        if may_go {
+                            if icon_toggle(ui, self.walk.is_some(), Icon::Walk, &format!("Walk and fly as the kid ({})", keys.walk)).clicked() {
+                                walk = true;
+                            }
+                            if icon_toggle(ui, self.fly, Icon::Fly, &format!("Fly the camera with W A S D, Q and E ({})", keys.fly)).clicked() {
+                                self.fly = !self.fly;
+                            }
+                            ui.separator();
                         }
-                        if icon_toggle(ui, self.fly, Icon::Fly, &format!("Fly the camera with W A S D, Q and E ({})", keys.fly)).clicked() {
-                            self.fly = !self.fly;
-                        }
-                        ui.separator();
                         if icon_toggle(ui, false, Icon::Focus, &format!("Frame the selection ({})", keys.frame)).clicked() {
                             self.frame_selection(cx.session.project.scene());
                         }

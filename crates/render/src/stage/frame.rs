@@ -50,6 +50,7 @@ impl AvatarRenderState {
         let level_atmo = self.level_atmosphere(lighting, camera);
         let setup = lighting.setup(level_atmo.as_ref().unwrap_or(map_atmo));
         let rig = self.light_rig;
+        let in_level = level_atmo.is_some() && self.level.is_shown();
         let key_dir = if rig.custom_direction {
             rig.direction()
         } else {
@@ -83,11 +84,12 @@ impl AvatarRenderState {
             eye_pos: [eye.x, eye.y, eye.z, 1.0],
             sun_dir: key_dir.extend(0.0).to_array(),
             // The spare w channels carry the viewport light rig: exposure and fill.
-            sun_color: [sun[0], sun[1], sun[2], (rig.exposure * setup.exposure).clamp(0.1, 4.0)],
+            // In a level its own picture has both already.
+            sun_color: [sun[0], sun[1], sun[2], (if in_level { 1.0 } else { rig.exposure } * setup.exposure).clamp(0.1, 4.0)],
             // sky_top.w / bg_bottom.w: height and top of this frame within the whole image.
             sky_top: [sky_top[0], sky_top[1], sky_top[2], self.screen_window[3]],
             sky_horizon: [sky_hor[0], sky_hor[1], sky_hor[2], 1.0],
-            ground_color: [ground[0], ground[1], ground[2], rig.fill.clamp(0.0, 4.0)],
+            ground_color: [ground[0], ground[1], ground[2], if in_level { 1.0 } else { rig.fill.clamp(0.0, 4.0) }],
             style_params: [render_style.id() as f32, time_sec, 65.0, 320.0],
             point_light_pos: [0.0; 4],
             point_light_color: [0.0; 4],
@@ -130,6 +132,9 @@ impl AvatarRenderState {
         let mut alpha_pi = Vec::<u32>::new();
         let mut add_pv = Vec::<ParticleVertexGpu>::new();
         let mut add_pi = Vec::<u32>::new();
+        let to_level = self.level.to_level();
+        let mut casters = Vec::new();
+        let mut hearts = vec![glam::Vec4::ZERO; self.avatars.len()];
         let mut pt_pos = [0.0f32; 4];
         let mut pt_col = [0.0f32; 4];
 
@@ -143,6 +148,12 @@ impl AvatarRenderState {
                 let base = pv.len() as u32;
                 pv.extend(v);
                 pi.extend(ix.into_iter().map(|i| i + base));
+            }
+            if let Some(rig) = slot.ref_mesh.as_ref().filter(|_| self.level.is_shown()) {
+                let cape = slot.parts.iter().any(|p| p.slot == OutfitSlot::Wing);
+                let caster = in_level::caster_of(&rig.bones, &posed.joints, cape, to_level);
+                hearts[i] = caster.map_or(glam::Vec4::ZERO, |c| c.heart());
+                casters.extend(caster);
             }
             if posed.light_color[3] > pt_col[3] {
                 (pt_pos, pt_col) = (posed.light_pos, posed.light_color);
@@ -208,6 +219,7 @@ impl AvatarRenderState {
             }
         }
 
+        let places = self.bind_places(device, queue, kids, &hearts, in_level);
         let painted = render_style.painted_in_strokes();
         if painted {
             self.prepare_strokes(device, queue);
@@ -274,6 +286,7 @@ impl AvatarRenderState {
                     frozen: capturing,
                     transparent_sky: transparent,
                     exposure: rig.exposure.clamp(0.1, 4.0),
+                    casters: &casters,
                 },
             )
         };
@@ -301,14 +314,16 @@ impl AvatarRenderState {
             }
             pass.set_pipeline(&pl.opaque);
             pass.set_bind_group(0, &self.frame_bind_group, &[]);
-            for mp in self
+            for (i, mp) in self
                 .map_parts
                 .iter()
                 .chain(self.ghost_part.iter().map(|(_, part, _)| part))
+                .enumerate()
             {
                 let Some(g) = mp.gpu.as_ref().filter(|_| !mp.blended) else {
                     continue;
                 };
+                places.prop(pass, i);
                 pass.set_bind_group(1, &g.bind_group, &[]);
                 pass.set_vertex_buffer(0, g.vertex_buffer.slice(..));
                 pass.set_index_buffer(g.index_buffer.slice(..), wgpu::IndexFormat::Uint32);
@@ -316,6 +331,10 @@ impl AvatarRenderState {
             }
         };
         let draw_pedestal = |pass: &mut wgpu::RenderPass<'_>| {
+            match active < self.avatars.len() {
+                true => places.kid(pass, active),
+                false => places.studio(pass),
+            }
             pass.set_bind_group(1, &self.pedestal_bg, &[]);
             pass.set_vertex_buffer(0, self.pedestal_vb.slice(..));
             pass.set_index_buffer(self.pedestal_ib.slice(..), wgpu::IndexFormat::Uint32);
@@ -408,7 +427,8 @@ impl AvatarRenderState {
             pass.set_pipeline(&pl.opaque);
             pass.set_bind_group(0, &self.frame_bind_group, &[]);
 
-            for av_slot in self.avatars.iter().filter(|a| a.visible) {
+            for (i, av_slot) in self.avatars.iter().enumerate().filter(|(_, a)| a.visible) {
+                places.kid(&mut pass, i);
                 let mut opaque: Vec<&GpuPart> = av_slot
                     .parts
                     .iter()
@@ -450,14 +470,16 @@ impl AvatarRenderState {
             pass.set_pipeline(&pl.blend);
             pass.set_bind_group(0, &self.frame_bind_group, &[]);
 
-            for mp in self
+            for (i, mp) in self
                 .map_parts
                 .iter()
                 .chain(self.ghost_part.iter().map(|(_, part, _)| part))
+                .enumerate()
             {
                 let Some(g) = mp.gpu.as_ref().filter(|_| mp.blended) else {
                     continue;
                 };
+                places.prop(&mut pass, i);
                 pass.set_bind_group(1, &g.bind_group, &[]);
                 pass.set_vertex_buffer(0, g.vertex_buffer.slice(..));
                 pass.set_index_buffer(g.index_buffer.slice(..), wgpu::IndexFormat::Uint32);
@@ -468,7 +490,8 @@ impl AvatarRenderState {
                 draw_pedestal(&mut pass);
             }
 
-            for av_slot in self.avatars.iter().filter(|a| a.visible) {
+            for (i, av_slot) in self.avatars.iter().enumerate().filter(|(_, a)| a.visible) {
+                places.kid(&mut pass, i);
                 for part in &av_slot.parts {
                     if part.alpha_mode == ShaderAlphaMode::Blended {
                         pass.set_bind_group(1, &part.bind_group, &[]);

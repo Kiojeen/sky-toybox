@@ -318,9 +318,7 @@ impl Film {
             if icon_text_button(ui, Icon::Help, "Show me how").on_hover_text("A tutorial, step by step").clicked() {
                 cx.act(Action::Guide("film"));
             }
-            if icon_text_button(ui, Icon::Film, "Open the example film").on_hover_text("A short film to play, take apart and change").clicked() {
-                cx.act(Action::ExampleFilm);
-            }
+            super::example::menu(ui, &mut |a| cx.act(a));
             let now = ui.min_rect().right() - start;
             ui.data_mut(|d| d.insert_temp(id, now));
         };

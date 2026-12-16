@@ -52,6 +52,8 @@ pub struct LivePrefs {
     pub fog: bool,
     /// Light as the game has it now, not as the level starts.
     pub game_light: bool,
+    /// Draw less often and less finely while the game runs: both share one graphics card.
+    pub gentle: bool,
     /// Metres per second.
     pub speed: f32,
     /// Vertical opening in degrees.
@@ -71,6 +73,7 @@ impl Default for LivePrefs {
             marks: true,
             fog: true,
             game_light: true,
+            gentle: true,
             speed: 8.0,
             fov: 55.0,
         }

@@ -1,0 +1,205 @@
+name: Release
+run-name: ${{ inputs.what }} ${{ inputs.version }}
+
+# Started by hand: Actions, Release, Run workflow. See docs/releases.md.
+on:
+  workflow_dispatch:
+    inputs:
+      version:
+        description: "Version, such as 0.2.0. Empty: the one in Cargo.toml. Not used by \"Try\""
+        type: string
+        required: false
+      what:
+        description: "What to make"
+        type: choice
+        default: Draft release
+        options:
+          - Draft release
+          - Public release
+          - Try everything
+          - Try Linux and Flatpak
+          - Try Windows
+          - Try macOS
+
+concurrency:
+  group: release
+
+permissions:
+  contents: read
+
+env:
+  CARGO_TERM_COLOR: always
+
+jobs:
+  prepare:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    outputs:
+      commit: ${{ steps.version.outputs.commit }}
+      version: ${{ steps.version.outputs.version }}
+    steps:
+      - uses: actions/checkout@v7
+      - name: Set the version
+        id: version
+        env:
+          GH_TOKEN: ${{ github.token }}
+          WANTED: ${{ inputs.version }}
+          WHAT: ${{ inputs.what }}
+        run: |
+          case "$WHAT" in
+            *release)
+              version=${WANTED:-$(packaging/version.sh)}
+              version=${version#v}
+              if gh release view "v$version" >/dev/null 2>&1; then
+                echo "::error::There is a release or a draft of $version already. Give another version, or delete that one first."
+                exit 1
+              fi
+              packaging/version.sh "$version"
+              if ! git diff --quiet; then
+                git config user.name "github-actions[bot]"
+                git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+                git commit -qm "Version $version" Cargo.toml Cargo.lock
+                git push origin "HEAD:$GITHUB_REF"
+              fi ;;
+          esac
+          echo "version=$(packaging/version.sh)" >> "$GITHUB_OUTPUT"
+          echo "commit=$(git rev-parse HEAD)" >> "$GITHUB_OUTPUT"
+      - name: Gather the licences
+        run: python3 packaging/licences.py LICENCES.txt
+      - uses: actions/upload-artifact@v7
+        with:
+          name: licences
+          path: LICENCES.txt
+
+  linux:
+    needs: prepare
+    if: contains(inputs.what, 'release') || contains(inputs.what, 'everything') || contains(inputs.what, 'Linux')
+    runs-on: ubuntu-latest
+    # An older system than the runner's, so the program starts on older ones too.
+    container: rust:1-bookworm
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ needs.prepare.outputs.commit }}
+      - run: apt-get update && apt-get install -y nasm libasound2-dev file desktop-file-utils
+      - uses: Swatinem/rust-cache@v2
+      - run: cargo build --release --locked
+      - uses: actions/download-artifact@v8
+        with:
+          name: licences
+      - run: packaging/linux/package.sh target/release/sky-toybox LICENCES.txt dist
+      - uses: actions/upload-artifact@v7
+        with:
+          name: for-linux
+          path: dist/*
+          compression-level: 0
+
+  flatpak:
+    needs: [prepare, linux]
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ needs.prepare.outputs.commit }}
+      - uses: actions/download-artifact@v8
+        with:
+          name: for-linux
+          path: linux
+      - run: sudo apt-get update && sudo apt-get install -y flatpak flatpak-builder
+      # Flatpak builds inside a sandbox of its own, which Ubuntu does not let everyone make.
+      - run: sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0 || true
+      - run: packaging/flatpak/package.sh linux/*.tar.gz dist
+      - uses: actions/upload-artifact@v7
+        with:
+          name: for-flatpak
+          path: dist/*
+          compression-level: 0
+
+  windows:
+    needs: prepare
+    if: contains(inputs.what, 'release') || contains(inputs.what, 'everything') || contains(inputs.what, 'Windows')
+    runs-on: windows-latest
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ needs.prepare.outputs.commit }}
+      - run: |
+          choco install nasm -y --no-progress
+          "C:\Program Files\NASM" | Out-File -FilePath $env:GITHUB_PATH -Append
+      - uses: Swatinem/rust-cache@v2
+      - run: cargo build --release --locked
+        env:
+          # Nobody has to install Microsoft's runtime first.
+          RUSTFLAGS: -C target-feature=+crt-static
+      - uses: actions/download-artifact@v8
+        with:
+          name: licences
+      - run: packaging\windows\package.ps1 target\release\sky-toybox.exe LICENCES.txt dist
+      - uses: actions/upload-artifact@v7
+        with:
+          name: for-windows
+          path: dist/*
+          compression-level: 0
+
+  macos:
+    needs: prepare
+    if: contains(inputs.what, 'release') || contains(inputs.what, 'everything') || contains(inputs.what, 'macOS')
+    runs-on: macos-latest
+    timeout-minutes: 120
+    env:
+      MACOSX_DEPLOYMENT_TARGET: "14.2"
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ needs.prepare.outputs.commit }}
+      - run: brew install nasm
+      - run: rustup target add aarch64-apple-darwin x86_64-apple-darwin
+      - uses: Swatinem/rust-cache@v2
+      - run: cargo build --release --locked --target aarch64-apple-darwin --target x86_64-apple-darwin
+      - uses: actions/download-artifact@v8
+        with:
+          name: licences
+      - run: packaging/macos/package.sh LICENCES.txt dist target/aarch64-apple-darwin/release/sky-toybox target/x86_64-apple-darwin/release/sky-toybox
+      - uses: actions/upload-artifact@v7
+        with:
+          name: for-macos
+          path: dist/*
+          compression-level: 0
+
+  publish:
+    needs: [prepare, linux, flatpak, windows, macos]
+    if: contains(inputs.what, 'release')
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ needs.prepare.outputs.commit }}
+          fetch-depth: 0
+      - uses: actions/download-artifact@v8
+        with:
+          pattern: for-*
+          path: dist
+          merge-multiple: true
+      - name: Make the release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          VERSION: ${{ needs.prepare.outputs.version }}
+          COMMIT: ${{ needs.prepare.outputs.commit }}
+          WHAT: ${{ inputs.what }}
+        run: |
+          (cd dist && sha256sum -- * > SHA256SUMS.txt)
+          sed "s/@VERSION@/$VERSION/g" packaging/notes.md > notes.md
+          before=$(git describe --tags --abbrev=0 --match 'v*' 2>/dev/null || true)
+          if [ -n "$before" ]; then
+            printf '\n## Changes since %s\n\n' "${before#v}" >> notes.md
+            git log --no-merges --invert-grep --grep='^Version [0-9]' --format='- %s' "$before..HEAD" >> notes.md
+          fi
+          draft=false
+          if [ "$WHAT" = "Draft release" ]; then draft=true; fi
+          gh release create "v$VERSION" dist/* --target "$COMMIT" --title "Sky Toybox $VERSION" --notes-file notes.md "--draft=$draft"

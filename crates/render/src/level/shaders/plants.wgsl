@@ -48,7 +48,7 @@ fn vs_main(v: PlantIn, @builtin(vertex_index) vertex: u32) -> PlantOut {
     let wind = gust(v.position.xz);
     let to_sun = -frame.sun_dir.xyz;
     let light = decode_light0(v.light0, v.light1);
-    let ambient = light.rgb + frame.point_light.rgb * light.w;
+    let ambient = light.rgb + frame.point_light.rgb * light.w + flame_light(v.position, vec3f(0.0, 1.0, 0.0));
     let sun_vis = v.light1.y * v.light1.y;
     let albedo = v.color.rgb * v.color.rgb;
     // Fewer plants further out, so each one covers more.

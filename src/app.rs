@@ -2,7 +2,7 @@
 
 use crate::core::cx::Notes;
 use crate::core::session::{EXTENSION, projects_dir};
-use crate::core::{Action, Audio, Cx, DIRS, Jobs, Library, Pick, Prefs, Project, Scene, Section, Session, pick, thumbs};
+use crate::core::{Action, Audio, Cx, DIRS, Example, Jobs, Library, Pick, Prefs, Project, Scene, Section, Session, pick, thumbs};
 use crate::sections::Sections;
 use crate::shell::{self, Shell};
 use crate::stage::Stage;
@@ -16,7 +16,7 @@ pub enum Then {
     New,
     AskOpen,
     Open(PathBuf),
-    ExampleFilm,
+    ExampleFilm(Example),
     Quit,
 }
 
@@ -93,6 +93,7 @@ impl App {
         let dt = (now - self.last).as_secs_f32().min(0.1);
         self.last = now;
         self.lib.poll();
+        self.lib.follow_animations(&self.session.project.animations);
         self.dialogs(&ctx);
         self.closing(&ctx);
         let shown = self.section == Section::Textures;
@@ -210,9 +211,9 @@ impl App {
                 self.pick = Some((Asking::Open, Some(Pick::open(ctx, &dir, "Open a project", Some(filter)))));
             }
             Then::Open(path) => self.open(ctx, &path),
-            Then::ExampleFilm => {
+            Then::ExampleFilm(e) => {
                 self.stage.reset();
-                self.session.replace(crate::sections::film::example::project(&self.lib), None);
+                self.session.replace(crate::sections::film::example::open(e, &self.lib), None);
                 self.go(ctx, Section::Film);
                 self.sections.film.rewind();
             }
@@ -397,9 +398,9 @@ impl App {
                     self.go(ctx, g.section);
                 }
             }
-            Action::ExampleFilm => {
+            Action::ExampleFilm(e) => {
                 self.shell.show = None;
-                self.leave_project(ctx, Then::ExampleFilm);
+                self.leave_project(ctx, Then::ExampleFilm(e));
             }
             Action::About => self.shell.show = Some(shell::Window::About),
             Action::Palette => self.shell.search.open(),
@@ -476,7 +477,8 @@ impl App {
             a @ Action::ShowTexture(_) => self.hand_to(ctx, Section::Textures, a),
             a @ Action::ShowSound { .. } => self.hand_to(ctx, Section::Audio, a),
             a @ (Action::PlayOnPad { .. } | Action::Instrument(_) | Action::OpenSheet(_) | Action::OpenProjectSheet(_)) => self.hand_to(ctx, Section::Music, a),
-            a @ (Action::SoundToFilm { .. } | Action::ShotFromView) => self.hand_to(ctx, Section::Film, a),
+            a @ (Action::SoundToFilm { .. } | Action::ShotFromView | Action::ActInFilm { .. }) => self.hand_to(ctx, Section::Film, a),
+            a @ Action::OpenAnimation(_) => self.hand_to(ctx, Section::Animate, a),
             a @ (Action::OpenDesign(_) | Action::ShowDesigns(_)) => self.hand_to(ctx, Section::Spaces, a),
             a @ Action::PrintKid(_) => self.hand_to(ctx, Section::Print, a),
         }
@@ -512,15 +514,15 @@ impl eframe::App for App {
     }
 }
 
-/// Opens the window and runs until it closes.
-pub fn run() -> eframe::Result {
+/// Opens the window and runs until it closes. `file` is a project to open first.
+pub fn run(file: Option<PathBuf>) -> eframe::Result {
     crate::core::crash::install();
     let prefs = Prefs::load();
     let size = prefs.window.unwrap_or([1440.0, 900.0]);
     let mut options = eframe::NativeOptions {
         viewport: egui::ViewportBuilder::default()
             .with_title(crate::core::APP_NAME)
-            .with_app_id(DIRS.dir_name)
+            .with_app_id(data::paths::flatpak_id().unwrap_or_else(|| DIRS.dir_name.to_owned()))
             .with_icon(ui::brand::window_icon(crate::core::EMBLEM))
             .with_inner_size(size)
             .with_min_inner_size([960.0, 600.0])
@@ -529,11 +531,21 @@ pub fn run() -> eframe::Result {
         ..Default::default()
     };
     if let egui_wgpu::WgpuSetup::CreateNew(setup) = &mut options.wgpu_options.wgpu_setup {
+        setup.instance_descriptor.backends = render::headless::backends();
         setup.device_descriptor = std::sync::Arc::new(|adapter| render::headless::device_descriptor(adapter));
     }
-    eframe::run_native(
+    let ran = eframe::run_native(
         crate::core::APP_NAME,
         options,
-        Box::new(|cc| Ok(Box::new(App::new(cc).ok_or("Sky Toybox needs a graphics card that wgpu can use")?))),
-    )
+        Box::new(|cc| {
+            let mut app = App::new(cc).ok_or("Sky Toybox needs a graphics card that wgpu can use")?;
+            app.actions.extend(file.map(Action::Open));
+            Ok(Box::new(app))
+        }),
+    );
+    // Windows has no terminal to show this in.
+    if let Err(e) = &ran {
+        crate::core::crash::note(&format!("could not start: {e}"));
+    }
+    ran
 }

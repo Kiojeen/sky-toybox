@@ -59,7 +59,8 @@ pub fn light_level(out: &mut ExportSceneData, src: &LevelSource, blend: bool, pr
 fn light_from(out: &mut ExportSceneData, data: &SceneData, src: &LevelSource, blend: bool) {
     let to_level = level_to_studio(Vec3::from(src.origin)).inverse();
     let eye = to_level.transform_point3(Vec3::from(out.camera_eye));
-    let env = src.look.environment(&data.level.env, &data.level.env_zones, &data.level.env_presets, eye);
+    let areas = data::game::events::areas(&data.level.env_zones, &data.level.events, |e| src.look.is_running(e));
+    let env = src.look.environment(&data.level.env, &areas, &data.level.env_presets, eye);
     let d = env.derived();
     let texture = |name: &str| {
         let img = ktx::load(src.install.image_path(name)?).ok()?;
@@ -193,7 +194,7 @@ fn light_from(out: &mut ExportSceneData, data: &SceneData, src: &LevelSource, bl
     out.look.realm = Some(Arc::new(ExportRealm {
         origin: src.origin,
         derived: d,
-        exposure: 0.18 * env.exposure * src.exposure / src.luminance,
+        exposure: env.key() * env.exposure * src.exposure / src.luminance,
         env,
         textures: ground,
     }));

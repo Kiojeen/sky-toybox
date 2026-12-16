@@ -31,7 +31,7 @@ use egui_wgpu::RenderState;
 use glam::Vec3;
 use level::Set;
 use data::kid::catalog::{AssetCatalog, OutfitSlot};
-use data::kid::pose::{AvatarPose, AvatarSize};
+use data::kid::pose::{AvatarPose, AvatarSize, CustomPoseState};
 use data::kid::wind::{WindFrame, WindRuntime, WindSettings};
 use data::level_look::LevelLook;
 use data::look::{BackgroundMode, LightRig, LightingPreset, RenderStyle};
@@ -136,6 +136,8 @@ pub struct KidShow {
     pub fade: Option<(Playing, f32)>,
     pub at: AvatarSceneTransform,
     pub wind: Option<WindFrame>,
+    /// Posed like this instead of as the project has it.
+    pub pose: Option<CustomPoseState>,
 }
 
 /// One frame's instructions: made from the live view, or from a moment of a film.
@@ -261,7 +263,7 @@ impl Stage {
         for k in &scene.kids {
             let (clip, fade) = self.clocks.entry(k.id).or_default().step(&k.play, lib, dt);
             let wind = self.step_wind(k.id, &scene.wind, k.at, dt, true);
-            kids.push(KidShow { visible: k.visible, clip, fade, at: k.at, wind });
+            kids.push(KidShow { visible: k.visible, clip, fade, at: k.at, wind, pose: None });
         }
         self.clocks.retain(|id, _| scene.kids.iter().any(|k| k.id == *id) || self.parked.iter().any(|(s, _)| s.scene != scene.id));
         Show {
@@ -378,7 +380,7 @@ impl Stage {
                 clip: s.clip.as_ref().map(Playing::sample),
                 fade: s.fade.as_ref().map(|(c, left)| (c.sample(), *left)),
                 avatar_xf: s.at,
-                custom_pose: &k.pose,
+                custom_pose: s.pose.as_ref().unwrap_or(&k.pose),
                 size: size_of(k.height, k.chibi || w.tiny),
                 wind: s.wind,
             })
@@ -481,6 +483,11 @@ impl Stage {
                 all
             }
         };
+        self.frame(lo, hi);
+    }
+
+    /// Brings a box into view.
+    pub fn frame(&mut self, lo: Vec3, hi: Vec3) {
         self.camera.target = (lo + hi) * 0.5;
         self.camera.distance = ((hi - lo).length() * 1.1).clamp(6.0, 600.0);
     }

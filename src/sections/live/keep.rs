@@ -7,7 +7,7 @@ use crate::core::project::{LevelRef, Scene};
 use crate::stage::exchange::{IMPORT_PREFIX, TEXTURE};
 use crate::stage::place::pretty_name;
 use crate::stage::saved_camera;
-use data::game::level::{Level, ShaderFamily};
+use data::game::level::{Level, ShaderFamily, Special};
 use data::game::{GameInstall, Progress, ktx};
 use data::level_look::LevelLook;
 use data::scene::{MapMeshPlacement, level_to_studio};
@@ -109,6 +109,10 @@ impl Ask {
         let mut by: Vec<(How, Vec<ExportMesh>)> = Vec::new();
         for &i in &f.parts {
             let g = &moment.guests[i];
+            // Flames and beams are worked out as they are drawn, which a model file cannot hold.
+            if g.params.special.is_some_and(|s| !matches!(s, Special::Kid(_))) {
+                continue;
+            }
             let (tint, family) = render::level::guests::look(&g.shader, g.family, &g.params);
             let how = match family {
                 ShaderFamily::Lit | ShaderFamily::Unlit | ShaderFamily::Hidden => How::Solid,
@@ -240,7 +244,7 @@ pub fn look(level: &Level, on: &HashSet<usize>, sun: Option<Vec3>, p: Vec3) -> L
     };
     look.events = level.events.iter().filter(|e| runs(&e.show)).map(|e| e.name.clone()).collect();
     if let Some(s) = sun {
-        let own = data::game::env::environment_at(&level.env, &level.env_zones, p);
+        let own = data::game::env::environment_at(&level.env, &data::game::events::areas(&level.env_zones, &level.events, |e| look.is_running(e)), p);
         // Two degrees are not worth overruling the level for.
         if own.to_sun().dot(s) < 0.9994 {
             look.sun_height = Some(s.y.clamp(-1.0, 1.0).asin().to_degrees());

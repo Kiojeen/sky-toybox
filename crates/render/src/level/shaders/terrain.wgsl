@@ -85,7 +85,7 @@ fn vs_main(v: TerrainIn, @builtin(instance_index) layer: u32) -> TerrainOutInv {
 }
 
 fn ambient_light(i: TerrainOutInv) -> vec3f {
-    return i.light0.rgb + frame.point_light.rgb * i.light0.w;
+    return i.light0.rgb + frame.point_light.rgb * i.light0.w + flame_light(i.world, normalize(i.normal)) + hearts_light(i.world, normalize(i.normal));
 }
 
 fn shade_rock(i: TerrainOutInv, l: Layer) -> vec4f {
@@ -113,14 +113,18 @@ fn shade_rock(i: TerrainOutInv, l: Layer) -> vec4f {
     let v = normalize(frame.eye.xyz - i.world);
     let sun = frame.sun_color.rgb * (i.sun_vis * occ) * sun_term(albedo, metal, spec_color, n, v, rough);
     let amb = ambient_light(i) * ambient_term(albedo, metal, spec_color, n, v, i.light2, occ, rough);
-    if i.weight < 0.1 {
-        discard;
-    }
     return vec4f(sun + amb, smoothstep(0.1, 0.5, i.weight));
 }
 
-// SandSh and SnowSh: rippled normal, sun sparkle and a soft view-dependent sheen.
-fn shade_sand(i: TerrainOutInv, l: Layer, snow: bool) -> vec4f {
+// The glint of the sun on wet or icy grains, for the cosine `s` of the grain to the half vector.
+fn sun_glint(s: f32, l_dot_h: f32) -> f32 {
+    let s2 = s * s;
+    let q = 1.0 - 0.99609375 * s2;
+    return (0.00390625 / (PI * q * q + 0.001)) * (0.94 * pow(1.051 - l_dot_h, 5.0) + 0.06) / (s2 * 0.985375 + 0.015625);
+}
+
+// SandSh: rippled normal, sun sparkle and a soft view-dependent sheen.
+fn shade_sand(i: TerrainOutInv, l: Layer) -> vec4f {
     let p = i.world.xz * l.color.w;
     let m = sample_mask(l, p * 1.2 * 2.0);
     var a = 1.0;
@@ -128,11 +132,7 @@ fn shade_sand(i: TerrainOutInv, l: Layer, snow: bool) -> vec4f {
         a = pow(smoothstep(0.0, 0.65, i.weight), m.x * 4.0 + 0.75);
     }
     let n0 = normalize(i.normal);
-    var ripple_uv = p * 2.0;
-    if snow {
-        ripple_uv = p * vec2f(1.0, 0.5);
-    }
-    let nt = sample_top(l, ripple_uv).xyz * 2.0 - vec3f(1.0);
+    let nt = sample_top(l, p * 2.0).xyz * 2.0 - vec3f(1.0);
     let ripple = vec3f(nt.x, 0.0, nt.y);
     let ripple2 = ripple * 2.0;
     let to_eye = frame.eye.xyz - i.world;
@@ -141,11 +141,7 @@ fn shade_sand(i: TerrainOutInv, l: Layer, snow: bool) -> vec4f {
     let n = mix(normalize(n0 * 6.0 + ripple), n0, clamp(dist * 0.005, 0.0, 1.0));
     let l_sun = -frame.sun_dir.xyz;
     let h1 = normalize(v + l_sun * 1.025);
-    let s = max(dot(normalize(n0 * 0.4 + ripple2), h1), 0.0);
-    let s2 = s * s;
-    let q = 1.0 - 0.99609375 * s2;
-    let sparkle = (0.00390625 / (PI * q * q + 0.001)) * (0.94 * pow(1.051 - max(dot(l_sun, h1), 0.0), 5.0) + 0.06)
-        / (s2 * 0.985375 + 0.015625);
+    let sparkle = sun_glint(max(dot(normalize(n0 * 0.4 + ripple2), h1), 0.0), max(dot(l_sun, h1), 0.0));
     let sun = frame.sun_color.rgb * i.sun_vis * max(dot(n, l_sun), 0.0) * (1.0 + sparkle);
     let r = 0.3 + 0.35 * min(log2(dist / 30.0 + 1.0), 1.0);
     let r2 = r * r;
@@ -155,15 +151,52 @@ fn shade_sand(i: TerrainOutInv, l: Layer, snow: bool) -> vec4f {
     let d2 = h2s * (r2 * r2 - 1.0) + 1.0;
     let sheen = (nv + ((r2 * r2) / (PI * d2 * d2 + 0.001)) * (0.8 * pow(1.051 - nv, 5.0) + 0.2)
         / (h2s * (1.001 - r2 * 0.25) + r2 * 0.25)) / (max(dot(n0 * 5.0 + ripple, v), 0.0) * 0.2 + 0.06);
-    var color = (sun + ambient_light(i) * sheen) * l.color.rgb;
-    if snow {
-        // Soft light wrapping through the snow surface.
-        color += l.color.rgb * ambient_light(i) * 0.8 * max(1.0 - dot(v, n0), 0.0);
-    }
-    if a < 0.001 {
-        discard;
-    }
+    let color = (sun + ambient_light(i) * sheen) * l.color.rgb;
     return vec4f(color, a);
+}
+
+// SnowSh: long soft waves from the sea's map, light that comes through from below, and single
+// grains that flash where the fine noise of the place and of the screen agree.
+fn shade_snow(i: TerrainOutInv, l: Layer) -> vec4f {
+    let p = i.world.xz * l.color.w;
+    let m = sample_mask(l, p * 2.4);
+    let uv = p * vec2f(1.0, 0.5);
+    let wave = sample_side(l, uv).xy * 2.0 - vec2f(1.0);
+    let grain = sample_top(l, uv).xyz * 2.0 - vec3f(1.0);
+    let flicker = sample_top(l, i.clip.xy * frame.viewport.w * 0.5).x;
+    var a = 1.0;
+    if i.weight < 1.0 {
+        a = pow(smoothstep(0.0, 0.65, i.weight), m.x * 4.0 + 0.75);
+    }
+    let n0 = normalize(i.normal);
+    let ripple = vec3f(wave.x, 0.0, wave.y);
+    let to_eye = frame.eye.xyz - i.world;
+    let dist = length(to_eye);
+    let v = to_eye / max(dist, 1e-4);
+    let n = normalize(n0 * 6.0 + ripple);
+    let l_sun = -frame.sun_dir.xyz;
+    let sunward = max(dot(n0, l_sun), 0.0);
+    let vis = i.sun_vis;
+    let h = normalize(v + l_sun * 1.025);
+    let glint = sun_glint(max(dot(normalize(n0 * 0.4 + ripple * 2.0), h), 0.0), max(dot(l_sun, h), 0.0));
+    let sun = frame.sun_color.rgb * vis * (max(dot(n, l_sun), 0.0) + sunward) * (1.0 + glint);
+
+    let soft = abs(dot(grain, n0)) * 1.5 * max(n0.y * 0.3 + 0.7, 0.0);
+    let flash = pow(flicker, 10.0) * pow(soft, 20.0);
+    let r = 0.3 + 0.35 * min(log2(dist / 30.0 + 1.0), 1.0);
+    let r2 = r * r;
+    let nv = max(dot(n, v), 0.0);
+    let d = 0.01 * (r2 * r2 - 1.0) + 1.0;
+    let shine = (r2 * r2) / (PI * d * d + 0.001) * (0.16 * pow(1.051 - nv, 5.0) + 0.2) / (0.01 * (1.001 - r2 * 0.25) + r2 * 0.25);
+    let sheen = (0.3 * sunward + nv + 0.5 * shine + flash * (0.75 * vis + 0.25)) / (0.2 * max(dot(n0 * 5.0 + ripple, v), 0.0) + 0.06);
+    let around = ambient_light(i);
+
+    // What comes up through the snow: the game asks its picture of the surroundings what is below.
+    // Here that is taken to be more of the same snow.
+    let below = 0.5 * l.color.rgb * (around + frame.sun_color.rgb * vis * sunward);
+    let lit = 0.35 * vis + 0.05;
+    let through = below * ((2.0 - lit) * (soft * lit + 0.8) * max(1.0 - dot(v, n0), 0.0) + flash * 5.0 * (2.0 - vis));
+    return vec4f((sun + around * sheen + through) * l.color.rgb, a);
 }
 
 fn shade_grass(i: TerrainOutInv, l: Layer) -> vec4f {
@@ -198,9 +231,6 @@ fn shade_grass(i: TerrainOutInv, l: Layer) -> vec4f {
     let sun = frame.sun_color.rgb * i.sun_vis * (albedo * (1.0 - metal) * max(dot(n2, l_sun), 0.0) + spec);
     let amb = ambient_light(i) * albedo * (3.0 * exp2(-(10.0 - 4.0 * rough) * max(dot(n2, v), 0.0)) + (1.0 - metal));
     let c = sun + amb;
-    if a < 0.001 {
-        discard;
-    }
     return vec4f(c + c * (a * (a - 1.0)), a);
 }
 
@@ -215,10 +245,14 @@ fn shade_cloud(i: TerrainOutInv, l: Layer) -> vec4f {
     return vec4f(c, 1.0);
 }
 
-fn shade(i: TerrainOutInv, l: Layer) -> vec4f {
+fn shade(baked: TerrainOutInv, l: Layer) -> vec4f {
+    var i = baked;
+    let left = left_by_casters(i.world, normalize(i.normal));
+    i.sun_vis *= left.x;
+    i.light0 *= left.y;
     switch KIND {
-        case 1u: { return shade_sand(i, l, false); }
-        case 2u: { return shade_sand(i, l, true); }
+        case 1u: { return shade_sand(i, l); }
+        case 2u: { return shade_snow(i, l); }
         case 3u: { return shade_grass(i, l); }
         case 4u: { return shade_cloud(i, l); }
         default: { return shade_rock(i, l); }
@@ -229,6 +263,11 @@ fn shade(i: TerrainOutInv, l: Layer) -> vec4f {
 fn fs_main(i: TerrainOutInv) -> @location(0) vec4f {
     let l = layers[i.layer];
     let c = shade(i, l);
+    // The layers fade out through alpha. Discarding here, not inside the functions, is what
+    // DirectX's shader compiler accepts.
+    if c.a < 0.001 {
+        discard;
+    }
     if (l.info.x & FLAG_SELECTED) != 0u {
         return vec4f(highlight(c.rgb), c.a);
     }

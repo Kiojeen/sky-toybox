@@ -17,8 +17,8 @@ run time.
 ## Layout
 
 One package: `src/main.rs` starts the app, and `src/` is the app itself: `shell/` (the frame around
-the sections), `sections/` (one module each), `stage/` (the shared 3D scene) and `core/` (project,
-history, preferences). What does not need the app's window is in `crates/`:
+the sections), `sections/` (one module each), `stage/` (the shared 3D scene), `agent/` (the MCP
+server for AI agents, `docs/agents.md`) and `core/` (project, history, preferences). What does not need the app's window is in `crates/`:
 
 | Crate | What lives there | May depend on |
 | :-- | :-- | :-- |
@@ -36,6 +36,8 @@ history, preferences). What does not need the app's window is in `crates/`:
 | `capture` | What the layer and the app say to each other, and the local channel | nothing here |
 | `layer` | Vulkan layer that runs inside the game; small, passive, built by `live` | capture |
 | `live` | Following the game, installing the layer, rebuilding its world (`docs/live.md`) | data, capture |
+
+`packaging/` and `.github/workflows/release.yml` make the downloads: `docs/releases.md`.
 
 Nothing but the app itself is called after the game: the app, its repository and its program are
 "Sky Toybox" / `sky-toybox`, while crates, types and functions have no `sky` prefix.

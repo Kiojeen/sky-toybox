@@ -5,7 +5,7 @@
 //! there and what belongs where the user flies. The step from the level's to the game's, a
 //! later sun, a storm, is taken along to the user's place.
 
-use data::game::env::{Derived, Environment, environment_at};
+use data::game::env::{CheapFog, Derived, Environment, environment_at};
 use data::game::level::Level;
 use glam::{Quat, Vec3};
 use live::world::Frame;
@@ -19,12 +19,15 @@ pub struct Lamp {
     pub fog_height: f32,
     pub undulation: f32,
     pub exposure: f32,
+    pub bloom: f32,
+    pub bloom_over: f32,
+    pub cheap_fog: CheapFog,
 }
 
 impl Lamp {
-    fn of(e: &Environment) -> Self {
+    fn of(e: &Environment, height: f32) -> Self {
         Self {
-            derived: e.derived(),
+            derived: e.derived_at(height),
             atmosphere_density: e.atmosphere_density,
             sun_size: e.sun_size,
             sun_intensity: e.sun_intensity,
@@ -32,12 +35,15 @@ impl Lamp {
             fog_height: e.fog_height,
             undulation: e.undulation_scale,
             exposure: e.exposure,
+            bloom: e.bloom,
+            bloom_over: e.bloom_over,
+            cheap_fog: e.cheap_fog,
         }
     }
 
     /// The level's light at `p`.
     pub fn at(level: &Level, p: Vec3) -> Self {
-        Self::of(&environment_at(&level.env, &level.env_zones, p))
+        Self::of(&environment_at(&level.env, &level.env_zones, p), p.y)
     }
 
     /// The same as the game has it in `frame`.
@@ -57,7 +63,8 @@ impl Lamp {
             *here = Vec3::from_array(std::array::from_fn(|i| carry(here[i], there[i], game[i])));
         }
         d.atmosphere_sample = carry(d.atmosphere_sample, t.atmosphere_sample, g.atmosphere_sample);
-        d.sun_glow = g.sun_glow;
+        d.surroundings = carry(d.surroundings, t.surroundings, g.surroundings);
+        d.moon = g.moon;
         d.night = g.night;
         here.atmosphere_density = carry(here.atmosphere_density, there.atmosphere_density, game.atmosphere_density);
         here.sun_size = carry(here.sun_size, there.sun_size, game.sun_size);

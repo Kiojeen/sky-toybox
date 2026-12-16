@@ -10,6 +10,7 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 
 use data::game::Progress;
 use data::game::baked::{self, BakedLevel, TerrainVertex};
+use data::game::flames;
 use data::game::install::{GameInstall, LevelInfo};
 use data::game::ktx::{self, Upload};
 use data::game::level::{Level, ShaderFamily};
@@ -17,6 +18,7 @@ use data::game::mesh;
 use data::game::terrain;
 
 use super::clouds::{self, CloudVolume};
+use super::light_field::LightField;
 use super::par;
 use super::plants::Meadow;
 use super::scene::{
@@ -201,6 +203,28 @@ pub fn load(install: &GameInstall, info: &LevelInfo, bc_supported: bool, progres
     })
 }
 
+/// The card a flame is drawn on, about its wick; the shader turns it to the camera.
+fn flame_card() -> MeshData {
+    let (w, lo, hi) = (flames::CARD_HALF, flames::CARD_FOOT, flames::CARD_TOP);
+    let vertices = [(-w, lo), (w, lo), (w, hi), (-w, hi)].map(|(x, y)| super::scene::MeshVertex {
+        position: [x, y, 0.0],
+        normal: [0, 0, 127, 0],
+        // Brightness, width, kind and beat of the flame.
+        color: [255, 64, 0, 0],
+        uv0: [x / w * 0.5 + 0.5, (y - lo) / (hi - lo)],
+        uv1: [x, y * 2.0],
+        uv3: [0.0; 2],
+    });
+    MeshData {
+        name: flames::CARD.into(),
+        vertices: vertices.into(),
+        indices: vec![0, 1, 2, 0, 2, 3],
+        light_remap: Vec::new(),
+        bbox_min: Vec3::new(-w, lo, -w),
+        bbox_max: Vec3::new(w, hi, w),
+    }
+}
+
 /// The level's placed objects with the files they need.
 struct Placed<'a> {
     level: Level,
@@ -232,6 +256,9 @@ fn load_placed<'a>(install: &'a GameInstall, info: &LevelInfo, bc_supported: boo
     let mut jobs = Vec::new();
     let mut missing_meshes = 0;
     for name in names {
+        if name == flames::CARD {
+            continue;
+        }
         let Some(path) = install.mesh_path(name) else {
             missing_meshes += 1;
             continue;
@@ -277,10 +304,17 @@ fn load_placed<'a>(install: &'a GameInstall, info: &LevelInfo, bc_supported: boo
             Loaded::Texture(id, upload) => uploads.push((id, upload)),
         }
     }
+    let card = visible.iter().any(|&i| level.objects[i].mesh == flames::CARD).then(|| {
+        meshes.push(flame_card());
+        meshes.len() - 1
+    });
     let objects = visible
         .iter()
         .zip(object_textures)
         .filter_map(|(&i, tex)| {
+            if level.objects[i].mesh == flames::CARD {
+                return Some((i, card?, tex));
+            }
             let slot = *slot_of_name.get(level.objects[i].mesh.as_str())?;
             Some((i, mesh_of_slot[slot]?, tex))
         })
@@ -323,10 +357,9 @@ fn light_object(level: &Level, baked: Option<&BakedLevel>, meshes: &[MeshData], 
 
 fn make_layer(level: &Level, textures: &mut TextureTable, material: u8, indices: Vec<u32>) -> TerrainLayer {
     let mut def = terrain::builtin(material);
-    // A level colour of exactly (1, 1, 1) is the editor default, not a choice: the engine's own
-    // material colour applies then.
-    if let Some(m) = level.terrain_materials.get(&material).filter(|m| m.base_color != Vec3::ONE) {
-        def.color = m.base_color;
+    // The level's colour tints the engine's own; most levels leave it at (1, 1, 1).
+    if let Some(m) = level.terrain_materials.get(&material) {
+        def.color *= m.base_color;
     }
     let tex = [
         textures.get(Some(def.top), TEX_FLAT_NORMAL),
@@ -433,8 +466,13 @@ fn assemble(
     let plants = terrain.as_ref().and_then(|t| {
         Meadow::new(&level.plants, &t.vertices, t.layers.iter().map(|l| (l.material, l.def.color, &l.indices[..])))
     });
+    let light = LightField::new(terrain.as_ref(), &objects, &meshes, |o| {
+        let placed = &level.objects[objects[o].object];
+        placed.enabled.then_some(placed.transform)
+    });
     progress.done.store(TOTAL, Ordering::Relaxed);
     Ok(SceneData {
+        light: std::sync::Arc::new(light),
         level,
         terrain,
         meshes,

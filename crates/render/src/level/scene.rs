@@ -6,7 +6,8 @@ use std::ops::Range;
 
 use data::game::baked::{self, TerrainVertex};
 use data::game::ktx::Upload;
-use data::game::level::{Level, LevelEvent};
+use data::game::events::LevelEvent;
+use data::game::level::Level;
 use data::game::mesh;
 use data::game::terrain::TerrainMaterialDef;
 
@@ -118,6 +119,8 @@ pub struct SceneData {
     pub ocean_normal: TexId,
     pub bounds_min: Vec3,
     pub bounds_max: Vec3,
+    /// The baked light by place, for what is not part of the level.
+    pub light: std::sync::Arc<super::light_field::LightField>,
     pub missing_meshes: usize,
     pub missing_textures: usize,
 }

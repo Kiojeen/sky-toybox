@@ -3,6 +3,7 @@
 use crate::core::{Cx, Project};
 use crate::stage::Stage;
 use egui::{Align2, Color32, Pos2, Rect, Sense, Shape, Stroke, pos2, vec2};
+use data::kid::motion::{MAX_SHIFT, twin};
 use data::kid::pose::{CustomPoseBase, CustomPoseState, EDITABLE_BONES};
 use ui::icon::{Icon, icon_text_button};
 use ui::theme::{self, Type, space};
@@ -40,12 +41,8 @@ const JOINTS: &[(&str, f32, f32, &str)] = &[
     ("L_WingBRoot", 0.87, 0.30, ""),
 ];
 
-fn label(bone: &str) -> &str {
+pub fn label(bone: &str) -> &str {
     EDITABLE_BONES.iter().find(|(b, _, _)| *b == bone).map_or(bone, |(_, l, _)| l)
-}
-
-fn twin(bone: &str) -> Option<&'static str> {
-    EDITABLE_BONES.iter().find(|(b, _, _)| *b == bone).and_then(|(_, _, m)| *m)
 }
 
 #[derive(Default)]
@@ -79,41 +76,7 @@ impl Pose {
                 });
             }
             ui.add_space(space::XS);
-            map(ui, pose);
-            let bone = pose.selected_bone.clone();
-            section_label(ui, label(&bone));
-            let mut e = pose.bone_euler_deg.get(&bone).copied().unwrap_or_default();
-            let was = e;
-            for (i, name) in ["Nod", "Turn", "Tilt"].into_iter().enumerate() {
-                slider_row(ui, name, &mut e[i], -180.0..=180.0, 0.0, ValueFormat::DEGREES);
-            }
-            let other = twin(&bone);
-            if other.is_some() {
-                toggle_row(ui, "Both sides", &mut self.both);
-            }
-            if e != was {
-                pose.enabled = true;
-                set(pose, &bone, e);
-                if self.both && let Some(o) = other {
-                    set(pose, o, mirrored(e));
-                }
-            }
-            ui.horizontal(|ui| {
-                if ui.add_enabled(e != [0.0; 3], egui::Button::new("Reset joint")).clicked() {
-                    pose.bone_euler_deg.remove(&bone);
-                }
-                if let Some(o) = other
-                    && ui.add_enabled(e != [0.0; 3], egui::Button::new("Copy to the other side")).clicked()
-                {
-                    set(pose, o, mirrored(e));
-                }
-            });
-            section_label(ui, "Whole body");
-            let mut moved = false;
-            for (i, name) in ["Sideways", "Up", "Forward"].into_iter().enumerate() {
-                moved |= slider_row(ui, name, &mut pose.hip_offset[i], -15.0..=15.0, 0.0, ValueFormat::plain(1));
-            }
-            pose.enabled |= moved;
+            joints(ui, pose, &mut self.both);
             ui.add_space(space::S);
             let edited = pose.has_any_edit();
             ui.horizontal(|ui| {
@@ -123,6 +86,46 @@ impl Pose {
             });
         });
     }
+}
+
+/// The map of joints, the angles of the one picked, and the place of the hips. `both` lets the
+/// other side follow.
+pub fn joints(ui: &mut egui::Ui, pose: &mut CustomPoseState, both: &mut bool) {
+    map(ui, pose);
+    let bone = pose.selected_bone.clone();
+    section_label(ui, label(&bone));
+    let mut e = pose.bone_euler_deg.get(&bone).copied().unwrap_or_default();
+    let was = e;
+    for (i, name) in ["Nod", "Turn", "Tilt"].into_iter().enumerate() {
+        slider_row(ui, name, &mut e[i], -180.0..=180.0, 0.0, ValueFormat::DEGREES);
+    }
+    let other = twin(&bone);
+    if other.is_some() {
+        toggle_row(ui, "Both sides", both);
+    }
+    if e != was {
+        pose.enabled = true;
+        set(pose, &bone, e);
+        if *both && let Some(o) = other {
+            set(pose, o, mirrored(e));
+        }
+    }
+    ui.horizontal(|ui| {
+        if ui.add_enabled(e != [0.0; 3], egui::Button::new("Reset joint")).clicked() {
+            pose.bone_euler_deg.remove(&bone);
+        }
+        if let Some(o) = other
+            && ui.add_enabled(e != [0.0; 3], egui::Button::new("Copy to the other side")).clicked()
+        {
+            set(pose, o, mirrored(e));
+        }
+    });
+    section_label(ui, "Whole body");
+    let mut moved = false;
+    for (i, name) in ["Sideways", "Up", "Forward"].into_iter().enumerate() {
+        moved |= slider_row(ui, name, &mut pose.hip_offset[i], -MAX_SHIFT..=MAX_SHIFT, 0.0, ValueFormat::plain(1));
+    }
+    pose.enabled |= moved;
 }
 
 fn set(pose: &mut CustomPoseState, bone: &str, e: [f32; 3]) {

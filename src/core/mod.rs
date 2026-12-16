@@ -20,12 +20,13 @@ pub mod pick;
 pub mod pixels;
 pub mod prefs;
 pub mod project;
+pub mod recovery;
 pub mod session;
 pub mod soon;
 pub mod thumbs;
 
 pub use audio::{Audio, SoundPick};
-pub use cx::{Action, Cx, Notes, Section};
+pub use cx::{Action, Cx, Example, Notes, Section};
 pub use jobs::{Job, Jobs};
 pub use library::Library;
 pub use pick::Pick;

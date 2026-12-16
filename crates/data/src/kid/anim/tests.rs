@@ -203,3 +203,131 @@ mod loop_tests {
         assert!(bad.len() < 20, "{}", bad.join("\n"));
     }
 }
+
+mod own_tests {
+    use super::*;
+    use crate::game::mesh::load_mesh_file;
+    use crate::kid::motion::{Base, BaseKind, ClipName, Motion, Pose, Rest, Track};
+    use crate::kid::pose::{CustomPoseState, apply_custom_bone_overrides};
+
+    fn library(name: &str) -> Option<(AnimLibrary, Vec<Bone>)> {
+        let root = crate::testing::game_root(name)?;
+        let catalog = crate::kid::catalog::AssetCatalog::load(&root).unwrap();
+        let mut lib = AnimLibrary::load(&root.join("data")).unwrap();
+        let it = catalog.items.iter().find(|it| it.name == "CharSkyKid_Body_ClassicShortPants").unwrap();
+        let body = load_mesh_file(catalog.resolve_mesh_path(&it.raw.mesh).unwrap()).unwrap();
+        lib.set_rest(Arc::new(Rest::new(body.bones.clone()).unwrap()));
+        Some((lib, body.bones))
+    }
+
+    fn at(lib: &mut AnimLibrary, bones: &[Bone], entry: &AnimEntryMeta, secs: f32) -> Vec<Mat4> {
+        let clip = ClipSample { entry, secs, looping: entry.is_loop, held: None };
+        lib.sample_clip(bones, &clip, None).unwrap().1
+    }
+
+    fn close(a: &[Mat4], b: &[Mat4], bones: &[Bone], far: f32, why: &str) {
+        for ((a, b), bone) in a.iter().zip(b).zip(bones) {
+            let d = a.w_axis.distance(b.w_axis);
+            assert!(d < far, "{why}: {} is {d} off", bone.name);
+        }
+    }
+
+    fn emote(lib: &AnimLibrary, name: &str) -> (AnimEntryMeta, BaseKind) {
+        let e = lib.all_entries.iter().find(|e| e.name == name).unwrap().clone();
+        let clips = vec![ClipName { pack: e.pack_name.clone(), name: e.name.clone() }];
+        (e, BaseKind::Emote { label: name.into(), clips })
+    }
+
+    #[test]
+    fn an_animation_without_keys_is_the_emote_underneath() {
+        let Some((mut lib, bones)) = library("an_animation_without_keys") else { return };
+        let (mut e, kind) = emote(&lib, "peekEmoteLoopLv1");
+        e.is_loop = true;
+        let m = Motion { id: 7, frames: 90, base: Base { kind, ..Base::default() }, ..Motion::default() };
+        let own = lib.set_own(&m).unwrap();
+        assert_eq!(own_id(&own.pack_name), Some(7));
+        assert!((lib.pass_secs(&own, false) - 3.0 * CLIP_RATE).abs() < 1e-3);
+        for s in [0.0, 0.3, 0.71, 1.2] {
+            let (a, b) = (at(&mut lib, &bones, &own, s), at(&mut lib, &bones, &e, s));
+            close(&a, &b, &bones, 0.06, "over the emote");
+        }
+    }
+
+    #[test]
+    fn keys_bend_a_kid_as_the_posing_panel_does() {
+        let Some((mut lib, bones)) = library("keys_bend_a_kid") else { return };
+        let mut custom = CustomPoseState { enabled: true, hip_offset: [4.0, -1.0, 0.5], ..Default::default() };
+        for (b, e) in [("M_hip", [10.0, 40.0, 5.0]), ("M_chest", [20.0, 0.0, 0.0]), ("L_armRoot", [0.0, -30.0, 50.0]), ("L_elbow", [0.0, 60.0, 0.0])] {
+            custom.bone_euler_deg.insert(b.into(), e);
+        }
+        let mut m = Motion { id: 1, ..Motion::default() };
+        m.set_key(0, Pose { turns: custom.bone_euler_deg.clone().into_iter().collect(), shift: custom.hip_offset });
+        let own = lib.set_own(&m).unwrap();
+        let got = at(&mut lib, &bones, &own, 0.4);
+        let stand = lib.all_entries.iter().find(|e| e.name == "idleStand").unwrap().clone();
+        let mut want = at(&mut lib, &bones, &stand, 0.0);
+        apply_custom_bone_overrides(&bones, &mut want, &custom);
+        close(&got, &want, &bones, 2e-2, "by hand");
+        // Changing it changes the clip at once.
+        m.keys.clear();
+        lib.set_own(&m).unwrap();
+        let plain = at(&mut lib, &bones, &stand, 0.0);
+        close(&at(&mut lib, &bones, &own, 0.4), &plain, &bones, 1e-3, "without keys");
+    }
+
+    #[test]
+    fn the_head_turns_in_one_piece() {
+        let Some((mut lib, bones)) = library("the_head_turns") else { return };
+        let mut m = Motion { id: 3, ..Motion::default() };
+        let own = lib.set_own(&m).unwrap();
+        let was = at(&mut lib, &bones, &own, 0.0);
+        let turn = [25.0, 40.0, 0.0];
+        m.set_key(0, Pose { turns: [("M_head".to_owned(), turn)].into(), ..Pose::default() });
+        lib.set_own(&m).unwrap();
+        let now = at(&mut lib, &bones, &own, 0.0);
+        let mut posed = was.clone();
+        let mut custom = CustomPoseState { enabled: true, ..Default::default() };
+        custom.bone_euler_deg.insert("M_head".into(), turn);
+        apply_custom_bone_overrides(&bones, &mut posed, &custom);
+        let i = |b: &str| bones.iter().position(|x| x.name == b).unwrap();
+        let eyes = i("M_head");
+        assert!(now[eyes].w_axis.distance(was[eyes].w_axis) > 0.3);
+        for w in [&now, &posed] {
+            for part in ["M_headAUX", "M_hairCenter"] {
+                let (a, b) = (was[eyes].inverse() * was[i(part)], w[eyes].inverse() * w[i(part)]);
+                assert!(a.abs_diff_eq(b, 1e-2), "{part} came off the head");
+            }
+        }
+    }
+
+    #[test]
+    fn the_t_pose_and_a_track_put_joints_where_they_say() {
+        let Some((mut lib, bones)) = library("the_t_pose_and_a_track") else { return };
+        let rest = lib.rest().unwrap().clone();
+        let mut m = Motion { id: 2, base: Base { kind: BaseKind::TPose, ..Base::default() }, ..Motion::default() };
+        let own = lib.set_own(&m).unwrap();
+        let t = at(&mut lib, &bones, &own, 0.0);
+        let place = |w: &[Mat4], b: &str| w[rest.index(b).unwrap()].w_axis.truncate();
+        for b in ["M_hip", "L_hand", "R_hand", "L_foot", "M_head"] {
+            let d = place(&t, b).distance(rest.place(b).unwrap());
+            assert!(d < 0.35, "{b} is {d} from the T-pose");
+        }
+        // One arm straight up.
+        let mut track = Track::new(2);
+        for b in ["M_hip", "M_spine", "M_chest", "L_shoulder", "M_neckRoot", "M_neckTop"] {
+            track.set_turns(b, &[Quat::IDENTITY; 2]);
+        }
+        let up = Quat::from_rotation_z(-90f32.to_radians());
+        for b in ["L_armRoot", "L_elbow", "L_hand"] {
+            track.set_turns(b, &[up; 2]);
+        }
+        track.set_hips(&[Vec3::ZERO, Vec3::Y * 0.1]);
+        m.base.kind = BaseKind::Track(Arc::new(track));
+        let own = lib.set_own(&m).unwrap();
+        let w = at(&mut lib, &bones, &own, 1.0);
+        let arm = place(&w, "L_hand") - place(&w, "L_armRoot");
+        assert!(arm.normalize().y > 0.99, "{arm:?}");
+        let hip = place(&w, "M_hip").y - rest.hip_height();
+        assert!((hip - 0.1 * rest.hip_height()).abs() < 0.02, "{hip}");
+    }
+}

@@ -155,6 +155,7 @@ pub fn parse_animpack_bytes(name: &str, bytes: &[u8]) -> Result<LoadedAnimPack> 
         bone_parents,
         base_pose,
         clips,
+        own: None,
     })
 }
 

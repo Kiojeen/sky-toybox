@@ -33,6 +33,8 @@ impl Live {
                 toggle_row(ui, "Position marks", &mut l.marks);
             }
             toggle_row(ui, "Fog and haze", &mut l.fog);
+            toggle_row(ui, "Go easy on the game", &mut l.gentle);
+            hint(ui, "While Sky runs, the picture here is coarser and drawn less often, as both share your graphics card.");
             if live {
                 section_label(ui, "Light");
                 segmented(ui, &mut l.game_light, &[(true, "As it is now"), (false, "As the level starts")]);

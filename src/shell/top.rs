@@ -1,6 +1,7 @@
 //! Menus, the project's name and scene, undo, search, and the section's own buttons.
 
 use crate::app::App;
+use crate::sections::film::example as film_examples;
 use crate::core::{Action, Section};
 use egui::{Align, Button, Layout, Rect, Sense, Stroke, UiBuilder, pos2, vec2};
 use ui::icon::{Icon, icon_button, paint_chevron, paint_icon};
@@ -265,9 +266,7 @@ fn menus(ui: &mut egui::Ui, app: &mut App, ctx: &egui::Context) {
         if entry(ui, "Tutorials\u{2026}", "") {
             app.actions.push(Action::Tutorials);
         }
-        if entry(ui, "Open the example film", "") {
-            app.actions.push(Action::ExampleFilm);
-        }
+        ui.menu_button("Example films", |ui| film_examples::entries(ui, &mut |a| app.actions.push(a)));
         ui.separator();
         if entry(ui, "Shortcuts", "F1") {
             app.actions.push(Action::Shortcuts);

@@ -21,7 +21,6 @@ pub use index::StyleIndex;
 
 use data::kid::catalog::{AssetCatalog, OutfitSlot, ShaderAlphaMode, classify_shader_alpha};
 use data::game::ktx::{DecodedImage, load_ktx_file};
-use data::game::mesh::load_mesh_file;
 use color::Lab;
 use std::collections::HashMap;
 
@@ -73,7 +72,7 @@ fn item_swatch(catalog: &AssetCatalog, idx: usize, img: Option<&DecodedImage>) -
         .filter(|_| applies_base)
         .map(|h| data::kid::catalog::hsv_deg_pct_to_rgb(h[0], h[1], h[2]));
     let alpha_mode = classify_shader_alpha(&item.raw.shader);
-    let mesh = catalog.resolve_mesh_path(&item.raw.mesh).and_then(|p| load_mesh_file(p).ok());
+    let mesh = catalog.load_mesh(&item.raw.mesh).and_then(Result::ok);
     let samples = match (img, mesh) {
         (Some(img), Some(mesh)) if !mesh.uv0.is_empty() => sample_mesh_colors(img, &mesh, alpha_mode, tint),
         _ => Vec::new(),

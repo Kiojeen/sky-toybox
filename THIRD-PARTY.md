@@ -9,12 +9,14 @@
 | `rusty_aac` | AAC sound in videos | Apache 2.0 |
 | `lewton` | Reading Ogg Vorbis | MIT or Apache 2.0 |
 | `nanomp3` | Reading MP3 | MIT or Apache 2.0 |
+| `jpeg-encoder` | Pictures sent to AI agents | MIT or Apache 2.0, and IJG |
 | `midir` | MIDI keyboards | MIT |
 | `ureq`, `rustls`, `ring` | Encrypted requests to the game's servers, for Spaces | MIT, Apache 2.0, ISC |
 | `webpki-roots`, the certificate authorities Mozilla trusts | Checking the servers' certificates | CDLA-Permissive 2.0 |
 | egui, wgpu and the other Rust crates | Interface, graphics and the rest | MIT, Apache 2.0, BSD, Zlib, ISC or similar |
 
 Every crate with its version is in `Cargo.lock`; `cargo metadata` prints the licence of each.
+Downloads have all the texts in `LICENCES.txt`, gathered by `packaging/licences.py`.
 
 OpenH264 is built from source here. Cisco pays the H.264 patent fees only for the binaries it hands
 out itself, so anyone who distributes this app commercially has to look into those fees. The

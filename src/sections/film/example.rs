@@ -1,15 +1,19 @@
-//! A short film that shows what Film can do, for playing and taking apart.
+//! Films that come with the app, for playing and taking apart.
 //!
-//! It is made from what the user's game has: a piece that is missing leaves its starter piece,
+//! "The One Who Carried Me" was made in the app and is kept as it was saved, in `carried.json`: names
+//! of levels, clothes, emotes and sounds, and where everything stands.
+//!
+//! "Two travellers" is made from what the user's game has: a piece that is missing leaves its starter piece,
 //! a missing emote the idle stance, and without the music the film is silent.
 //!
 //! It plays in two levels, a meadow at Home and the Isle of Dawn. Their origins are noted here
 //! so the cameras stand where they were framed.
 
 use crate::core::project::LevelRef;
-use crate::core::{Kid, Library, Project, Scene, SoundPick};
+use crate::core::{Action, Example, Kid, Library, Project, Scene, SoundPick};
 use crate::sections::studio::emotes::clips_of;
 use data::look::RenderStyle;
+use ui::icon::{Icon, icon_text_button};
 use film::camera::{CameraKey, Ease, Move, Pose};
 use film::{Act, CameraTrack, Grade, Join, Mark, Role, Shot, ShotLook, SoundSource, Title, TitlePlace};
 
@@ -40,7 +44,37 @@ fn role(kid: u64, acts: impl IntoIterator<Item = Option<Act>>, path: Vec<Mark>) 
     Role { acts: acts.into_iter().flatten().collect(), path, ..Role::new(kid) }
 }
 
-pub fn project(lib: &Library) -> Project {
+pub fn open(e: Example, lib: &Library) -> Project {
+    match e {
+        Example::Travellers => travellers(lib),
+        Example::Carried => carried(),
+    }
+}
+
+/// A button that opens the list of films that come with the app.
+pub fn menu(ui: &mut egui::Ui, act: &mut dyn FnMut(Action)) {
+    let button = icon_text_button(ui, Icon::Film, "Example films").on_hover_text("Films to play, take apart and change");
+    egui::Popup::menu(&button).show(|ui| entries(ui, act));
+}
+
+/// The films, as entries of a menu.
+pub fn entries(ui: &mut egui::Ui, act: &mut dyn FnMut(Action)) {
+    for e in Example::ALL {
+        if ui.button(e.title()).on_hover_text(e.about()).clicked() {
+            act(Action::ExampleFilm(e));
+            ui.close();
+        }
+    }
+}
+
+/// Two kids find each other, and one carries the other until it cannot.
+fn carried() -> Project {
+    let mut p: Project = serde_json::from_str(include_str!("carried.json")).unwrap_or_default();
+    p.repair();
+    p
+}
+
+fn travellers(lib: &Library) -> Project {
     let mut p = Project { name: "Two travellers".into(), ..Project::default() };
     let mut wren = dressed(p.new_kid("Wren"), &WREN, lib);
     let mut moth = dressed(p.new_kid("Moth"), &MOTH, lib);
@@ -153,14 +187,14 @@ fn music(lib: &Library) -> Option<SoundPick> {
 
 #[cfg(test)]
 mod tests {
-    use crate::core::{Action, Section};
+    use crate::core::{Action, Example, Section};
     use crate::dev::{SIZES, Window};
 
     #[test]
     fn the_example_is_a_whole_film() {
         let Some(mut w) = Window::open("example film", SIZES[1].1) else { return };
         w.settle();
-        w.app.actions.push(Action::ExampleFilm);
+        w.app.actions.push(Action::ExampleFilm(Example::Travellers));
         w.frames(3);
         w.settle();
         assert_eq!(w.app.section, Section::Film);
@@ -186,5 +220,48 @@ mod tests {
             w.shot(&format!("example-{i}"));
         }
         assert!(!w.app.session.is_dirty() && w.app.session.can_undo().is_none(), "looking is not a change");
+    }
+
+    /// Every shot of the long film finds what it names, and is looked at in the middle.
+    #[test]
+    fn the_long_example_plays_with_everything_it_names() {
+        let Some(mut w) = Window::open("long example film", SIZES[1].1) else { return };
+        w.settle();
+        w.app.actions.push(Action::ExampleFilm(Example::Carried));
+        w.frames(3);
+        w.settle();
+        assert_eq!(w.app.session.project.name, Example::Carried.title());
+        assert!(!w.app.session.is_dirty(), "opening it is not a change");
+        let p = w.app.session.project.clone();
+        assert_eq!((p.film.shots.len(), p.scenes.len()), (27, 9));
+        for s in &p.scenes {
+            let level = s.level.as_ref().expect("a level");
+            assert!(w.app.lib.levels.iter().any(|l| l.id == level.id), "{}", level.id);
+        }
+        let outfits = w.app.lib.outfits.as_ref().expect("clothes");
+        for k in p.scenes.iter().flat_map(|s| &s.kids) {
+            for piece in k.outfit.items.values() {
+                assert!(outfits.by_name.contains_key(piece), "{} wears {piece}", k.name);
+            }
+        }
+        let mut looked = 0;
+        for (i, (s, start)) in p.film.shots.iter().zip(p.film.starts()).enumerate() {
+            let t = start + s.secs * 0.5;
+            // Levels load one after the other; a few shots from all over the film will do.
+            if i % 4 != 1 && std::env::var_os("TOYBOX_SHOT_DIR").is_none() {
+                continue;
+            }
+            w.app.with_cx(&w.ctx.clone(), 0.0, |cx, _, f, _| f.film.seek(t, cx));
+            let start = std::time::Instant::now();
+            let scene = p.scene_by_id(s.scene).expect("its scene").clone();
+            while !w.app.stage.has_level(&scene) {
+                assert!(start.elapsed().as_secs() < 90, "{} loads", s.name);
+                w.frames(2);
+            }
+            w.frames(30);
+            w.shot(&format!("carried-{i:02}"));
+            looked += 1;
+        }
+        assert!(looked > 5 && !w.app.session.is_dirty(), "looking is not a change");
     }
 }

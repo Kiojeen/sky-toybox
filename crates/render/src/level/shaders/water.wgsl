@@ -16,15 +16,17 @@
 
 struct WaterOut {
     @builtin(position) clip: vec4f,
-    @location(0) world: vec3f,
+    @location(0) @interpolate(flat) corner: vec3f,
     @location(1) ooze: f32,
+    @location(2) @interpolate(flat) up: vec3f,
 };
 
 @vertex
-fn vs_main(@location(0) position: vec3f, @location(1) ooze: f32) -> WaterOut {
+fn vs_main(@location(0) position: vec3f, @location(1) ooze: f32, @location(2) up: vec3f) -> WaterOut {
     var o: WaterOut;
     o.clip = frame.view_proj * vec4f(position, 1.0);
-    o.world = position;
+    o.corner = position;
+    o.up = up;
     o.ooze = ooze;
     return o;
 }
@@ -72,11 +74,24 @@ fn screen_reflection(world: vec3f, r: vec3f, base: vec3f) -> vec3f {
     return color;
 }
 
+// Where the surface is at a pixel. The sea is two triangles of 10 km: a graphics card blends
+// their corners in steps of several centimetres, which reflections show as blocks on the water.
+// The pixel's own ray meets the plane exactly.
+fn surface(i: WaterOut) -> vec3f {
+    let at = i.clip.xy * frame.viewport.zw;
+    let far = frame.inv_view_proj * vec4f(at.x * 2.0 - 1.0, 1.0 - at.y * 2.0, 1.0, 1.0);
+    let ray = normalize(far.xyz / far.w);
+    let slope = dot(ray, i.up);
+    let off = dot(i.corner - frame.eye.xyz, i.up) / select(slope, 1e-5, abs(slope) < 1e-5);
+    return frame.eye.xyz + ray * clamp(off, 0.0, 2e4);
+}
+
 @fragment
 fn fs_main(i: WaterOut) -> @location(0) vec4f {
-    let v = normalize(frame.eye.xyz - i.world);
+    let world = surface(i);
+    let v = normalize(frame.eye.xyz - world);
     let t = frame.eye.w;
-    let p = i.world.xz;
+    let p = world.xz;
 
     // Three scales of the ripple normal map, scrolling at their own speeds.
     let ripple = (textureSample(ocean_normal, samp, p * (77.0 / 2048.0) + fract(SCROLL0 * t)).xy
@@ -84,7 +99,7 @@ fn fs_main(i: WaterOut) -> @location(0) vec4f {
         + textureSample(ocean_normal, samp, p * (104.0 / 1024.0) + fract(SCROLL2 * t)).xy) / 3.0 - vec2f(0.5);
 
     // v_earthnorm and v_norm: the surface normal leaned onto the curved earth.
-    let earth_up = normalize(i.world - frame.earth.xyz);
+    let earth_up = normalize(world - frame.earth.xyz);
     let geo = normalize(normalize(vec3f(0.0, 3.0, 0.0) + earth_up) + earth_up);
     let n = normalize(vec3f(geo.x + ripple.x, geo.y, geo.z + ripple.y));
 
@@ -105,9 +120,8 @@ fn fs_main(i: WaterOut) -> @location(0) vec4f {
         * (pow(smoothstep(edge, disc, dot(to_sun, r)), c * 70.0 + 100.0) * size)
         * access; // / u_oceanBlendPow (1 outside the Golden Wasteland)
 
-    // v_waterTint = u_averageSkyColor * u_averageProbeColor.w * 0.001; the
-    // probe's average luminance is taken from the average sky colour.
-    let water_tint = frame.sky_color.rgb * luminance(frame.sky_color.rgb) * 0.001;
+    // v_waterTint = u_averageSkyColor * u_averageProbeColor.w * 0.001.
+    let water_tint = frame.sky_color.rgb * frame.post.z * 0.001;
     let body = frame.sun_color.rgb * (max(dot(earth_up, to_sun) + 0.5, 0.0) * 0.6666667) * water_tint;
 
     let reflectance = mix(0.01, 0.6, pow(clamp(1.0 - dot(v, n), 0.0, 1.0), 3.0));
@@ -116,14 +130,14 @@ fn fs_main(i: WaterOut) -> @location(0) vec4f {
         // the body colour, and an oily thin-film shimmer that fades with
         // distance (wavelengths 700, 550 and 400 nm over a noise thickness).
         let refl = probe(r) * 0.5 + sun_glint;
-        let dist = length(frame.eye.xyz - i.world);
-        let film_uv = (i.world.xz + n.xz) * 0.1 + ripple * 0.02;
+        let dist = length(frame.eye.xyz - world);
+        let film_uv = (world.xz + n.xz) * 0.1 + ripple * 0.02;
         let thickness = max(value_noise(vec3f(film_uv * 4.0, 0.0)) * 500.0 - 200.0, 0.0);
         let film = sin(vec3f(1.0 / 700.0, 1.0 / 550.0, 1.0 / 400.0) * (6.2831853 * thickness) / max(dot(geo, v), 0.05));
         let oily = max(refl / max(dist, 1.0) * film + refl, vec3f(0.0));
         return vec4f(mix(body * 0.01, oily, vec3f(reflectance)), 1.0);
     }
-    let reflected = screen_reflection(i.world, r, probe(r));
+    let reflected = screen_reflection(world, r, probe(r));
     let color = mix(body, reflected + sun_glint, vec3f(reflectance));
     return vec4f(color, 1.0);
 }

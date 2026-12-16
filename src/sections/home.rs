@@ -1,7 +1,7 @@
 //! The first screen: go on with a project, start one, or see what each section is for.
 
 use super::Pane;
-use crate::core::session::lost_work;
+use crate::core::recovery::lost_work;
 use super::spaces::prefs::Mode;
 use crate::core::thumbs::{self, Thumbs, level_key};
 use crate::core::{Action, Cx, EMBLEM, Section, crash};
@@ -47,6 +47,7 @@ fn starts(s: Section, cx: &Cx) -> Vec<(&'static str, Vec<Action>)> {
             ("Write a message", vec![Action::ShowDesigns(Mode::Messages)]),
         ],
         Section::Live => vec![("Look into the game", vec![])],
+        Section::Animate => vec![("Make an animation", vec![])],
         Section::Film => vec![("Open the timeline", vec![]), ("Film this scene", vec![Action::ShotFromView])],
         Section::Textures => vec![("Browse textures", vec![])],
         Section::Audio => vec![("Browse sounds", vec![])],
@@ -266,9 +267,7 @@ fn welcome(ui: &mut egui::Ui, cx: &mut Cx) {
             if icon_text_button(ui, Icon::Help, "Tutorials").clicked() {
                 cx.act(Action::Tutorials);
             }
-            if icon_text_button(ui, Icon::Film, "Example film").on_hover_text("A short film to play, take apart and change").clicked() {
-                cx.act(Action::ExampleFilm);
-            }
+            super::film::example::menu(ui, &mut |a| cx.act(a));
         });
         return;
     }
@@ -284,9 +283,7 @@ fn welcome(ui: &mut egui::Ui, cx: &mut Cx) {
             if ui.button("All tutorials").clicked() {
                 cx.act(Action::Tutorials);
             }
-            if ui.button("Example film").clicked() {
-                cx.act(Action::ExampleFilm);
-            }
+            super::film::example::menu(ui, &mut |a| cx.act(a));
             if ui.button("Not now").clicked() {
                 cx.prefs.seen.insert("welcome".into());
             }

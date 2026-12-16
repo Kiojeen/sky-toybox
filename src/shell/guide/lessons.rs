@@ -53,6 +53,14 @@ fn acts(app: &App) -> usize {
     app.session.project.film.shots.iter().flat_map(|s| &s.roles).map(|r| r.acts.len()).sum()
 }
 
+fn animations(app: &App) -> usize {
+    app.session.project.animations.len()
+}
+
+fn poses(app: &App) -> u64 {
+    mark(&app.session.project.animations.iter().map(|m| &m.keys).collect::<Vec<_>>())
+}
+
 fn sounds(app: &App) -> usize {
     app.session.project.film.sounds.iter().map(|t| t.clips.len()).sum()
 }
@@ -70,7 +78,7 @@ pub const GUIDES: &[Guide] = &[
         steps: &[
             Step {
                 title: "Each section does one job",
-                text: "Dress kids in Avatar, explore levels in World, furnish your nest in Spaces, watch your game in Live, make films in Film, look into pictures and sounds in Textures and Audio, play instruments in Music, and print figures in Print. They share one project: the kid you dress here is the one you film.",
+                text: "Dress kids in Avatar, explore levels in World, furnish your nest in Spaces, watch your game in Live, make movements in Animate and films in Film, look into Textures and Audio, play instruments in Music, and print figures in Print. They share one project: the kid you dress here is the one you film.",
                 at: &[At::Rail(Section::Avatar)],
                 done: Done::Read,
             },
@@ -96,6 +104,50 @@ pub const GUIDES: &[Guide] = &[
                 title: "Nothing is lost",
                 text: "Ctrl+Z undoes any change, in every section. Ctrl+S saves the whole project in one file. If the app ever closes badly, Home offers your work again.",
                 at: &[At::Starts("Undo"), At::Named("Nothing to undo")],
+                done: Done::Read,
+            },
+        ],
+    },
+    Guide {
+        id: "animate",
+        title: "Make your own animation",
+        about: "A few poses over time, on their own or on top of an emote, for your kids and your films.",
+        section: Section::Animate,
+        steps: &[
+            Step {
+                title: "Start one",
+                text: "An animation is a few poses over time. The kid moves from one to the next by itself.",
+                at: &[At::Named("New animation"), At::Tab("Animations")],
+                done: Done::More(animations),
+            },
+            Step {
+                title: "Choose what it starts from",
+                text: "Open Start from. The kid can stand still, or do one of the game's emotes while you change only a part of it, for example where it looks.",
+                at: &[At::Tab("Start from")],
+                done: Done::Read,
+            },
+            Step {
+                title: "Go to a moment",
+                text: "Press anywhere on the timeline to move the playhead, the upright line. The kid shows that moment.",
+                at: &[At::Panel("Timeline")],
+                done: Done::Read,
+            },
+            Step {
+                title: "Pose the kid",
+                text: "Click a joint on the kid and drag one of its rings, or use the sliders in Pose. That puts a pose at the playhead. Do it at two or three moments.",
+                at: &[At::Panel("Pose"), At::Tab("Pose")],
+                done: Done::Changed(poses),
+            },
+            Step {
+                title: "Watch and adjust",
+                text: "{play} plays it. Drag the diamonds on the timeline to change when a pose comes, and drag the end of the timeline to change the length.",
+                at: &[At::Panel("Timeline")],
+                done: Done::Read,
+            },
+            Step {
+                title: "Use it",
+                text: "Give it to the kid, or put it in the film. It is also with the emotes everywhere, under Your own. Export animation writes a file to share, or one for Blender.",
+                at: &[At::Named("Put it in the film"), At::Tab("Animations")],
                 done: Done::Read,
             },
         ],

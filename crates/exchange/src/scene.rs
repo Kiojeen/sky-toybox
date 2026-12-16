@@ -50,8 +50,22 @@ pub struct ExportMesh {
     pub surface: ExportSurface,
 }
 
+/// Movement of one of the scene's skeletons.
+#[derive(Clone, Debug)]
+pub struct ExportAnimation {
+    pub name: String,
+    /// Index into [`ExportSceneData::skeletons`].
+    pub skeleton: usize,
+    /// Frames a second.
+    pub rate: f32,
+    /// Per frame, each bone's world transform in scene units.
+    pub frames: Vec<Vec<Mat4>>,
+}
+
 #[derive(Clone, Debug)]
 pub struct ExportSceneData {
+    /// Only glTF files carry it.
+    pub animation: Option<ExportAnimation>,
     pub meshes: Vec<ExportMesh>,
     pub skeletons: Vec<ExportSkeleton>,
     pub camera_eye: [f32; 3],
@@ -76,6 +90,7 @@ pub struct ExportSceneData {
 impl Default for ExportSceneData {
     fn default() -> Self {
         Self {
+            animation: None,
             meshes: Vec::new(),
             skeletons: Vec::new(),
             camera_eye: [0.0, 9.0, -24.0],

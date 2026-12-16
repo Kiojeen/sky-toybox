@@ -48,7 +48,7 @@ fn fs_atmosphere(i: FsOut) -> @location(0) vec4f {
         // Space behind the atmosphere: a quiet star field at night.
         scene = stars(dir) * frame.misc.y * frame.sky_color.rgb * 40.0 * max(dir.y, 0.0);
         let mu = dot(dir, -frame.sun_dir.xyz);
-        scene += frame.sun_color.rgb * smoothstep(0.99996, 0.99999, mu) * 40.0;
+        scene += frame.sun_color.rgb * smoothstep(0.99996, 0.99999, mu) * 40.0 * min(frame.sun.x, 1.0);
     } else {
         let ndc = vec4f(i.uv.x * 2.0 - 1.0, 1.0 - i.uv.y * 2.0, depth, 1.0);
         let w = frame.inv_view_proj * ndc;
@@ -61,7 +61,8 @@ fn fs_atmosphere(i: FsOut) -> @location(0) vec4f {
     // Bright surfaces (lamps, glowing props) cut through the haze.
     let bright = luminance(scene) * frame.fog.z;
     let alpha = max(a.alpha - bright * bright, 0.0);
-    return vec4f(scene * (1.0 - alpha) + a.inscatter, 1.0);
+    let inscatter = a.inscatter * select(1.0, alpha / max(a.alpha, 1e-4), frame.cheap.w > 0.5);
+    return vec4f(scene * (1.0 - alpha) + inscatter, 1.0);
 }
 
 // Saves the depth buffer for the next frame's water reflections.
@@ -119,32 +120,56 @@ fn fs_adapt(i: FsOut) -> @location(0) vec4f {
 
 @group(1) @binding(4) var lum_tex: texture_2d<f32>;
 
-const MIDDLE_GREY: f32 = 0.18;
+// --- Bloom ----------------------------------------------------------------
+// The scene at its exposure, halved seven times and gathered up again. Each step down raises what
+// is brighter than the average and lowers the rest, so there is no threshold.
 
-fn tonemap_channel(x: f32) -> f32 {
-    let white = 1.0;
-    let lift = 0.0;
-    let curve = max((x * x * 2.4) / (x * (x * (2.35 / white) + 1.2) + 0.1) + lift, 0.0);
-    var y = mix(curve, x, clamp(smoothstep(0.1, 0.2, x) + 0.275, 0.0, 1.0) / white);
-    // Exponential shoulder above the display cutoff.
-    let cutoff = 0.8 * 0.8 * white;
-    if y > cutoff {
-        y = cutoff + (white - cutoff) * (1.0 - exp((cutoff - y) / (white - cutoff)));
-    }
-    return y;
+@group(1) @binding(0) var bloom_tex: texture_2d<f32>;
+@group(1) @binding(6) var bloom_samp: sampler;
+@group(2) @binding(0) var spread_tex: texture_2d<f32>;
+
+// Red spreads a little less than blue.
+const FRINGE: vec3f = vec3f(0.99707, 1.0, 1.00293);
+
+fn smaller(around: vec3f, centre: vec3f) -> vec3f {
+    return pow(clamp(around * 2.0 * FRINGE - centre / FRINGE, vec3f(0.0), vec3f(1000.0)), vec3f(1.1));
+}
+
+fn corners(tex: texture_2d<f32>, s: sampler, uv: vec2f, reach: f32) -> vec3f {
+    let o = reach / vec2f(textureDimensions(tex));
+    return (textureSampleLevel(tex, s, uv + o, 0.0).rgb + textureSampleLevel(tex, s, uv - o, 0.0).rgb
+        + textureSampleLevel(tex, s, uv + vec2f(o.x, -o.y), 0.0).rgb + textureSampleLevel(tex, s, uv + vec2f(-o.x, o.y), 0.0).rgb) * 0.25;
+}
+
+@fragment
+fn fs_bloom_start(i: FsOut) -> @location(0) vec4f {
+    let centre = textureSampleLevel(hdr_tex, bloom_samp, i.uv, 0.0).rgb;
+    return vec4f(smaller(exposed(corners(hdr_tex, bloom_samp, i.uv, 0.648)), exposed(centre)), 1.0);
+}
+
+@fragment
+fn fs_bloom_down(i: FsOut) -> @location(0) vec4f {
+    let centre = textureSampleLevel(bloom_tex, bloom_samp, i.uv, 0.0).rgb;
+    return vec4f(smaller(corners(bloom_tex, bloom_samp, i.uv, 0.648), centre), 1.0);
+}
+
+@fragment
+fn fs_bloom_up(i: FsOut) -> @location(0) vec4f {
+    return vec4f(corners(bloom_tex, bloom_samp, i.uv, 0.6) * GATHER * FRINGE, 1.0);
 }
 
 @fragment
 fn fs_tonemap(i: FsOut) -> @location(0) vec4f {
-    let hdr = textureSampleLevel(hdr_tex, samp, i.uv, 0.0).rgb;
-    // As in the game, the adapted average luminance is clamped to [0.004, 2.5]
-    // and the scene is divided by it, times the level's exposure. The key the
-    // game maps that average to was not recovered from Sky.exe; 0.18 is the
-    // standard photographic middle grey.
-    let avg = clamp(exp2(textureLoad(lum_tex, vec2i(0, 0), 0).r), 0.004, 2.5);
-    let exposure = MIDDLE_GREY * frame.misc.x / avg;
-    let x = max(hdr * exposure, vec3f(0.0));
-    let c = vec3f(tonemap_channel(x.r), tonemap_channel(x.g), tonemap_channel(x.b));
+    // As in the game, the scene over its adapted average luminance, with the bloom taking the
+    // place of a part of it, times the level's exposure.
+    let scene = exposed(textureSampleLevel(hdr_tex, bloom_samp, i.uv, 0.0).rgb);
+    var bloom: vec3f;
+    if frame.post.w > 0.5 {
+        bloom = corners(spread_tex, bloom_samp, i.uv, 0.6) * GATHER;
+    } else {
+        bloom = still_bloom(scene);
+    }
+    let c = developed(scene, bloom);
     // Tiny dither to avoid banding in the sky.
     let n = fract(dot(vec2f(171.0, 231.0), i.clip.xy) * vec3f(0.0097087, 0.0140845, 0.0103093)) - 0.5;
     return vec4f(max(c + n / 255.0 * 0.5, vec3f(0.0)), 1.0);

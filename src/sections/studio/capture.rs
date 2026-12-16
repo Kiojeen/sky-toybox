@@ -401,6 +401,7 @@ fn moment(stage: &mut Stage, lib: &mut crate::core::Library, k: &crate::core::Ki
         fade: None,
         at: k.at,
         wind: stage.step_wind(k.id, &scene.wind, k.at, dt, false),
+        pose: None,
     }
 }
 

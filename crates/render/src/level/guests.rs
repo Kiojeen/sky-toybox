@@ -6,12 +6,14 @@ use std::collections::HashMap;
 
 use data::game::install::LevelInfo;
 use data::game::ktx::Upload;
-use data::game::level::{Level, MaterialParams, PlacedObject, ShaderFamily};
+use data::game::level::{Level, MaterialParams, PlacedObject, ShaderFamily, Special};
 use data::game::mesh::Mesh;
 
+use super::input::Caster;
+use super::light_field::{LightField, LocalLight};
 use super::load::solid;
 use super::scene::{
-    DEFAULT_LIGHT, LightVertex, MeshData, ObjectData, SceneData, TEX_BLACK, TEX_FLAT_NORMAL, TEX_WHITE, TexId, TextureData, mesh_vertices,
+    LightVertex, MeshData, MeshVertex, ObjectData, SceneData, TEX_BLACK, TEX_FLAT_NORMAL, TEX_WHITE, TexId, TextureData, mesh_vertices,
 };
 
 pub struct Guest<'a> {
@@ -50,8 +52,9 @@ fn placed(shader: &str, family: ShaderFamily, params: &MaterialParams) -> Placed
 }
 
 /// Puts guests together. `texture` is asked once for every name; an answer without levels
-/// stands for the texture that was uploaded under this name with the guests before these.
-pub fn gather(guests: &[Guest], mut texture: impl FnMut(&str) -> Option<Upload>) -> SceneData {
+/// stands for the texture that was uploaded under this name with the guests before these. Those
+/// the game has baked no light for take it from `field`, where they stand.
+pub fn gather(guests: &[Guest], field: &LightField, mut texture: impl FnMut(&str) -> Option<Upload>) -> SceneData {
     let builtin = [("<white>", solid([255; 4], true)), ("<flat-normal>", solid([128, 128, 255, 255], false)), ("<black>", solid([0, 0, 0, 255], true))];
     let mut textures: Vec<TextureData> = builtin.map(|(name, upload)| TextureData { name: name.into(), upload }).into();
     const { assert!(TEX_WHITE == 0 && TEX_FLAT_NORMAL == 1 && TEX_BLACK == 2) };
@@ -72,7 +75,7 @@ pub fn gather(guests: &[Guest], mut texture: impl FnMut(&str) -> Option<Upload>)
         scene.objects.push(ObjectData {
             object: scene.level.objects.len(),
             mesh: scene.meshes.len(),
-            light: if g.light.len() == n { g.light.to_vec() } else { open_light(g.mesh) },
+            light: if g.light.len() == n { g.light.to_vec() } else { open_light(g.mesh, &field.at(Vec3::new((lo.x + hi.x) * 0.5, lo.y, (lo.z + hi.z) * 0.5))) },
             baked: g.light.len() == n,
             textures: ids,
             world_min: lo,
@@ -81,7 +84,7 @@ pub fn gather(guests: &[Guest], mut texture: impl FnMut(&str) -> Option<Upload>)
         });
         scene.meshes.push(MeshData {
             name: String::new(),
-            vertices: mesh_vertices(g.mesh),
+            vertices: vertices(g),
             indices: g.mesh.indices.clone(),
             light_remap: Vec::new(),
             bbox_min: lo,
@@ -95,18 +98,42 @@ pub fn gather(guests: &[Guest], mut texture: impl FnMut(&str) -> Option<Upload>)
     scene
 }
 
-/// Light for what the game has not baked any for. It stands in the open, and the sky gives it
-/// half as much from below as from above, or its shape would be lost wherever the sun is not.
-fn open_light(mesh: &Mesh) -> Vec<LightVertex> {
+/// A kid's attribute texture has coordinates of its own, where scenery has none.
+fn vertices(g: &Guest) -> Vec<MeshVertex> {
+    let mut out = mesh_vertices(g.mesh);
+    if matches!(g.params.special, Some(Special::Kid(_))) {
+        out.iter_mut().zip(&g.mesh.uv[2]).for_each(|(v, uv)| v.uv3 = uv.to_array());
+    }
+    out
+}
+
+/// Light for what the game has not baked any for. There is half as much from below as from above,
+/// or its shape would be lost wherever the sun is not.
+fn open_light(mesh: &Mesh, here: &LocalLight) -> Vec<LightVertex> {
     let of = |i: usize| {
         let up = mesh.normals.get(i).map_or(1.0, |n| n.y.clamp(-1.0, 1.0)) * 0.5 + 0.5;
-        // Stored as a square root, and divided by the fourth number.
-        let sky = ((0.5 + 0.5 * up).sqrt() * 255.0) as u8;
-        let mut l = DEFAULT_LIGHT;
-        l[..3].fill(sky);
-        l
+        here.as_baked(0.5 + 0.5 * up)
     };
     (0..mesh.positions.len()).map(of).collect()
+}
+
+/// The shadows and the light of the kids among `guests`. All that belongs to one kid has the same
+/// heart.
+pub fn casters(guests: &[Guest]) -> Vec<Caster> {
+    let mut kids: Vec<(Vec3, Vec3, Vec3)> = Vec::new();
+    for g in guests {
+        let Some(Special::Kid(dyes)) = &g.params.special else { continue };
+        let heart = dyes.heart.truncate();
+        if heart == Vec3::ZERO || !heart.is_finite() {
+            continue;
+        }
+        let (lo, hi) = (g.mesh.bbox_min, g.mesh.bbox_max);
+        match kids.iter_mut().find(|k| k.0.distance(heart) < 0.05) {
+            Some(k) => (k.1, k.2) = (k.1.min(lo), k.2.max(hi)),
+            None => kids.push((heart, lo, hi)),
+        }
+    }
+    kids.into_iter().map(|(heart, lo, hi)| Caster::upright(heart, lo, hi)).collect()
 }
 
 fn empty() -> SceneData {
@@ -122,6 +149,7 @@ fn empty() -> SceneData {
         ocean_normal: TEX_FLAT_NORMAL,
         bounds_min: Vec3::MAX,
         bounds_max: Vec3::MIN,
+        light: Default::default(),
         missing_meshes: 0,
         missing_textures: 0,
     }
@@ -130,17 +158,94 @@ fn empty() -> SceneData {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::level::scene::DEFAULT_LIGHT;
 
     #[test]
     fn light_in_the_open_comes_from_above() {
         let m = Mesh { positions: vec![Vec3::ZERO; 3], normals: vec![Vec3::Y, Vec3::X, -Vec3::Y], ..Default::default() };
-        let l = open_light(&m);
+        let l = open_light(&m, &LocalLight::OPEN);
         assert_eq!(l[0], DEFAULT_LIGHT);
         assert!(l[1][0] < l[0][0] && l[2][0] < l[1][0] && l[2][3..] == DEFAULT_LIGHT[3..]);
         assert!((f32::from(l[2][0]) / 255.0).powi(2) > 0.49);
     }
     use crate::level::tests::{Eye, Rig, difference, draw_some};
     use data::game::mesh;
+
+    /// Each effect of the running game shows, and not as a plain card.
+    #[test]
+    fn effects_look_like_themselves() {
+        use data::game::level::{Blend, Dyes};
+        let Some(rig) = Rig::new("effects_look_like_themselves") else { return };
+        let level = rig.load("CandleSpace");
+        let mut r = rig.renderer(&level, (1200, 500));
+        let eye = Eye::spawn(&level);
+        let hidden: Vec<bool> = level.objects.iter().map(|o| !level.level.objects[o.object].enabled).collect();
+        let draw = |r: &mut crate::level::LevelRenderer| {
+            r.restart();
+            draw_some(&rig, r, &level, eye, &hidden, &[], |i| i.mode = crate::level::FrameMode::Still { samples: 1 });
+            rig.capture(r)
+        };
+        let bare = draw(&mut r);
+        let ahead = Vec3::new(-eye.yaw.sin(), 0.0, -eye.yaw.cos());
+        let right = ahead.cross(Vec3::Y).normalize();
+        let dyes = Dyes { first: Vec4::new(0.8, 0.3, 0.05, 1.0), ..Default::default() };
+        let all = [
+            (Special::Flame { outer: Vec3::new(1.0, 0.25, 0.04), inner: Vec3::new(1.0, 0.6, 0.2) }, Blend::ReadyOver),
+            (Special::Beam, Blend::Add),
+            (Special::Aura, Blend::Add),
+            (Special::Portal { glow: 2.0, edge: 2.5 }, Blend::Over),
+            (Special::Trail, Blend::Add),
+            (Special::Ember, Blend::Add),
+            (Special::Kid(dyes), Blend::Over),
+        ];
+        let cards: Vec<(Mesh, MaterialParams, bool)> = all
+            .iter()
+            .enumerate()
+            .map(|(n, (special, blend))| {
+                let middle = eye.at + ahead * 6.0 + right * (n as f32 - 3.0) * 1.4;
+                let at = [[-0.5f32, -0.6], [0.5, -0.6], [0.5, 0.6], [-0.5, 0.6]];
+                let uv: Vec<glam::Vec2> = at.iter().map(|a| glam::Vec2::new(a[0] + 0.5, a[1] / 1.2 + 0.5)).collect();
+                let (a, b) = match special {
+                    Special::Flame { .. } => (uv.clone(), uv.iter().map(|u| glam::Vec2::new((u.x - 0.5) * 0.4, u.y * 2.0 - 0.18)).collect()),
+                    Special::Aura | Special::Trail => (uv.iter().map(|u| *u * 2.0 - 1.0).collect(), uv.clone()),
+                    _ => (uv.clone(), uv.clone()),
+                };
+                let kid = matches!(special, Special::Kid(_));
+                let mesh = Mesh {
+                    positions: at.iter().map(|a| middle + right * a[0] + Vec3::Y * a[1]).collect(),
+                    normals: vec![-ahead; 4],
+                    colors: vec![if kid { [250, 250, 250, 255] } else { [200, 90, 0, 160] }; 4],
+                    uv: [a, b, uv.clone(), uv],
+                    indices: vec![0, 1, 2, 0, 2, 3],
+                    bbox_min: middle - 1.0,
+                    bbox_max: middle + 1.0,
+                    ..Default::default()
+                };
+                let params = MaterialParams { special: Some(*special), blend: (!kid).then_some(*blend), diffuse1_scale: 1.0, ..Default::default() };
+                (mesh, params, kid)
+            })
+            .collect();
+        let guests: Vec<Guest> = cards
+            .iter()
+            .map(|(mesh, params, kid)| Guest { shader: "X", family: if *kid { ShaderFamily::Lit } else { ShaderFamily::Glow }, params, mesh, light: &[], textures: [None; 4] })
+            .collect();
+        let with = |r: &mut crate::level::LevelRenderer, g: &[Guest]| {
+            r.set_guests(&rig.gpu.device, &rig.gpu.queue, Some(&gather(g, &level.light, |_| None))).unwrap();
+            draw(r)
+        };
+        if let Ok(dir) = std::env::var("TOYBOX_SHOT_DIR") {
+            std::fs::write(std::path::Path::new(&dir).join("effects.rgba"), with(&mut r, &guests)).unwrap();
+        }
+        for (g, (special, _)) in guests.iter().zip(&all) {
+            let g = Guest { shader: g.shader, family: g.family, params: g.params, mesh: g.mesh, light: g.light, textures: g.textures };
+            let one = with(&mut r, &[g]);
+            assert!(difference(&bare, &one).0 > 0.002, "{special:?} cannot be seen");
+            // A card that shows no more than a card has one colour all over.
+            let changed: Vec<&[u8; 4]> = one.as_chunks::<4>().0.iter().zip(bare.as_chunks::<4>().0).filter(|(a, b)| a != b).map(|(a, _)| a).collect();
+            let tones: std::collections::HashSet<[u8; 3]> = changed.iter().map(|c| [c[0] >> 3, c[1] >> 3, c[2] >> 3]).collect();
+            assert!(tones.len() > 12 || matches!(special, Special::Kid(_)), "{special:?} is a plain card");
+        }
+    }
 
     /// Objects of a level taken out of it and drawn as guests look as they did.
     #[test]
@@ -184,7 +289,7 @@ mod tests {
             .collect();
         let texture = |name: &str| super::super::scene::load_texture(rig.install.image_path(name)?, rig.bc).ok();
         let (device, queue) = (&rig.gpu.device, &rig.gpu.queue);
-        r.set_guests(device, queue, Some(&gather(&guests, texture))).unwrap();
+        r.set_guests(device, queue, Some(&gather(&guests, &level.light, texture))).unwrap();
         let back = shot(&mut r, &hidden);
         let (missing, _, _) = difference(&whole, &without);
         let (mean, _, off) = difference(&whole, &back);
@@ -193,7 +298,7 @@ mod tests {
 
         // The same again, without sending the textures a second time.
         let held = |_: &str| Some(Upload { width: 1, height: 1, format: wgpu::TextureFormat::Rgba8Unorm, levels: Vec::new() });
-        r.set_guests(device, queue, Some(&gather(&guests, held))).unwrap();
+        r.set_guests(device, queue, Some(&gather(&guests, &level.light, held))).unwrap();
         assert!(difference(&back, &shot(&mut r, &hidden)).0 < 0.05);
 
         // Guests need no level around them.

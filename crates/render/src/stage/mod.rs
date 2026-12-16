@@ -9,6 +9,7 @@ mod finish;
 mod fit;
 mod floor;
 mod frame;
+mod in_level;
 mod level_layer;
 pub mod maps;
 mod pipelines;
@@ -94,6 +95,8 @@ pub struct AvatarRenderState {
     frame_buffer: wgpu::Buffer,
     frame_bind_group: wgpu::BindGroup,
     material_bgl: wgpu::BindGroupLayout,
+    /// The light of the level at each kid and prop.
+    places: in_level::Places,
     sampler: wgpu::Sampler,
     post_buffer: wgpu::Buffer,
     post_sampler: wgpu::Sampler,
@@ -163,7 +166,7 @@ impl AvatarRenderState {
 
         let shader = device.create_shader_module(wgpu::ShaderModuleDescriptor {
             label: Some("avatar_shader"),
-            source: wgpu::ShaderSource::Wgsl(include_str!("avatar.wgsl").into()),
+            source: wgpu::ShaderSource::Wgsl(in_level::avatar_wgsl().into()),
         });
         let bg_shader = device.create_shader_module(wgpu::ShaderModuleDescriptor {
             label: Some("backdrop_shader"),
@@ -220,9 +223,10 @@ impl AvatarRenderState {
             ],
         });
 
+        let places = in_level::Places::new(device);
         let pipeline_layout = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
             label: Some("avatar_pipeline_layout"),
-            bind_group_layouts: &[Some(&frame_bgl), Some(&material_bgl)],
+            bind_group_layouts: &[Some(&frame_bgl), Some(&material_bgl), Some(&places.layout)],
             immediate_size: 0,
         });
         let bg_pipeline_layout = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
@@ -374,6 +378,7 @@ impl AvatarRenderState {
             frame_buffer,
             frame_bind_group,
             material_bgl,
+            places,
             sampler,
             post_buffer,
             post_sampler,
@@ -416,6 +421,9 @@ impl AvatarRenderState {
         std::mem::swap(&mut self.map_parts, &mut other.map_parts);
         std::mem::swap(&mut self.last_map_sig, &mut other.last_map_sig);
         std::mem::swap(&mut self.level, &mut other.level);
+        // How pictures are taken is the same for every scene: a film that asks for metered frames
+        // would otherwise lose that at its first cut.
+        (self.level.meter_captures, self.level.antialias) = (other.level.meter_captures, other.level.antialias);
         std::mem::swap(&mut self.posed_joints, &mut other.posed_joints);
         std::mem::swap(&mut self.posed_joints_src, &mut other.posed_joints_src);
     }

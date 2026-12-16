@@ -104,7 +104,7 @@ fn with_input<T>(
 ) -> T {
     let level = &scene.level;
     let level_env = environment_at(&level.env, &level.env_zones, eye.at);
-    let env = level_env.derived();
+    let env = level_env.derived_at(eye.at.y);
     f(FrameInput {
         view: Mat4::look_to_rh(eye.at, eye.forward(), Vec3::Y),
         proj: Mat4::perspective_infinite_reverse_rh(55f32.to_radians(), w as f32 / h as f32, 0.1),
@@ -123,6 +123,9 @@ fn with_input<T>(
         screen_reflections: true,
         undulation: level_env.undulation_scale,
         exposure: level_env.exposure,
+        bloom: level_env.bloom,
+        bloom_over: level_env.bloom_over,
+        cheap_fog: level_env.cheap_fog,
         fog: true,
         show_disabled: true,
         show_clouds: true,
@@ -132,6 +135,7 @@ fn with_input<T>(
         hidden,
         hidden_layers: &[],
         selected,
+        casters: &[],
     })
 }
 

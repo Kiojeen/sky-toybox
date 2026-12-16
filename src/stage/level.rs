@@ -204,6 +204,25 @@ impl Stage {
         self.set.stale();
     }
 
+    /// Where the game puts a player who arrives in the level on the stage.
+    pub fn start_spot(&self) -> Option<[f32; 3]> {
+        let (_, spawn) = self.set.start()?;
+        find_spawn_point(|x, z, y| self.render.map_floor_height_at(x, z, y), spawn).or(spawn)
+    }
+
+    /// Objects of the level on the stage: the game's name for the mesh, and the box around it.
+    pub fn things(&self) -> Vec<(String, Vec3, Vec3)> {
+        let all = self.set.composed();
+        let boxes = self.render.map_layer_world_bounds();
+        let name = |i: usize| all.get(i).filter(|p| p.level_piece.is_some() && p.visible && !is_backdrop(&p.mesh_name)).map(|p| p.mesh_name.clone());
+        boxes.into_iter().filter_map(|(i, lo, hi)| Some((name(i)?, lo, hi))).collect()
+    }
+
+    /// The level's world point at the origin of the scene on the stage.
+    pub fn level_origin(&self) -> Option<[f32; 3]> {
+        self.set.start().map(|s| s.0)
+    }
+
     /// Tries a level again after it failed.
     pub fn retry_level(&mut self) {
         self.set.level = None;

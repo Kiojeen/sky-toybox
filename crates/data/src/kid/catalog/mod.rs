@@ -6,6 +6,7 @@ use anyhow::{Context, Result};
 use serde::{Deserialize, Serialize};
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
+use crate::game::mesh::{GameMesh, load_mesh_file};
 use crate::kid::anim::PropClipMarks;
 pub use icons::EmoteIconIndex;
 use icons::{extract_field_quoted, extract_nth_quoted_after};
@@ -243,6 +244,19 @@ impl AssetCatalog {
             icon_regions,
             emote_icons,
         })
+    }
+
+    /// The mesh `name` as it is worn. Some ear and hat pieces are stored for one side of the head
+    /// only (`mirrorX`); the game draws them a second time on the other.
+    pub fn load_mesh(&self, name: &str) -> Option<Result<GameMesh>> {
+        let path = self.resolve_mesh_path(name)?;
+        let both_sides = self.items.iter().any(|i| i.raw.mirror_x && i.raw.mesh == name);
+        Some(load_mesh_file(path).map(|mut m| {
+            if both_sides {
+                m.add_mirror_image();
+            }
+            m
+        }))
     }
 
     pub fn resolve_mesh_path(&self, mesh_name: &str) -> Option<&PathBuf> {

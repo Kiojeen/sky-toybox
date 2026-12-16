@@ -37,11 +37,16 @@ pub enum Obstacle {
     System,
     /// Steam runs in a sandbox that shows programs a home folder of their own.
     Sandbox,
+    /// The app itself runs in Flatpak's sandbox, and the loader does not look in there.
+    OwnSandbox,
 }
 
 pub fn obstacle(install: &Path) -> Option<Obstacle> {
     if !supported() {
         return Some(Obstacle::System);
+    }
+    if data::paths::flatpak_id().is_some() {
+        return Some(Obstacle::OwnSandbox);
     }
     let path = install.to_string_lossy();
     (path.contains("/.var/app/") || path.contains("/snap/")).then_some(Obstacle::Sandbox)

@@ -136,6 +136,19 @@ impl Window {
         self.frames(2);
     }
 
+    pub fn wheel(&mut self, by: f32) {
+        let modifiers = Modifiers::NONE;
+        self.events.push(Event::MouseWheel {
+            unit: egui::MouseWheelUnit::Point,
+            delta: Vec2::new(0.0, by),
+            phase: egui::TouchPhase::Move,
+            modifiers,
+            source: egui::MouseWheelSource::Wheel,
+        });
+        // It glides there.
+        self.frames(12);
+    }
+
     pub fn click(&mut self, at: impl Into<Pos2>) {
         let pos = at.into();
         self.point(pos);
@@ -299,6 +312,8 @@ fn the_shell_at_every_size() {
             w.shot("preferences");
             w.hit("Look");
             w.shot("preferences-look");
+            w.hit("Agents");
+            w.shot("preferences-agents");
             w.press(Key::Escape, Modifiers::NONE);
             w.app.actions.push(crate::core::Action::Shortcuts);
             w.frames(3);

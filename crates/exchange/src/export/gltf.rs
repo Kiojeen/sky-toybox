@@ -3,7 +3,7 @@
 use super::dye::DYED_SUFFIX;
 use super::material::{glow_color, scene_lights, style_surface};
 use super::textures::{encode_rgb_png, encode_rgba_png};
-use crate::scene::{ExportAlpha, ExportSceneData};
+use crate::scene::{ExportAlpha, ExportAnimation, ExportSceneData, ExportSkeleton};
 use crate::space::{EXPORT_SCALE, linear_to_srgb, skeleton_transforms};
 use anyhow::Result;
 use glam::{Mat4, Quat, Vec3};
@@ -41,6 +41,7 @@ pub(super) fn write_glb_opts(scene: &ExportSceneData, glb_path: &Path, embed_tex
     let mut nodes: Vec<serde_json::Value> = Vec::new();
     let mut skins: Vec<serde_json::Value> = Vec::new();
     let mut skin_of_skeleton: Vec<Option<usize>> = Vec::new();
+    let mut animations: Vec<serde_json::Value> = Vec::new();
     let mut root_children: Vec<usize> = Vec::new();
     let mut uses_emissive_strength = false;
 
@@ -115,7 +116,7 @@ pub(super) fn write_glb_opts(scene: &ExportSceneData, glb_path: &Path, embed_tex
 
     // Armatures: one joint hierarchy and skin per kid. Skinned meshes are stored posed, so the
     // rest pose is the pose on screen and moving a bone deforms them.
-    for skel in &scene.skeletons {
+    for (si, skel) in scene.skeletons.iter().enumerate() {
         if skel.bones.is_empty() {
             skin_of_skeleton.push(None);
             continue;
@@ -144,6 +145,20 @@ pub(super) fn write_glb_opts(scene: &ExportSceneData, glb_path: &Path, embed_tex
                 n["children"] = serde_json::json!(children[i]);
             }
             nodes.push(n);
+        }
+        if let Some(a) = scene.animation.as_ref().filter(|a| a.skeleton == si && !a.frames.is_empty()) {
+            let floats = |values: &[f32], kind: &str, n: usize, span: Option<[f32; 2]>| {
+                let (off, len) = push_slice(&mut bin, bytemuck::cast_slice(values));
+                let mut acc = serde_json::json!({ "bufferView": buffer_views.len(), "componentType": 5126, "count": n, "type": kind });
+                if let Some([lo, hi]) = span {
+                    acc["min"] = serde_json::json!([lo]);
+                    acc["max"] = serde_json::json!([hi]);
+                }
+                accessors.push(acc);
+                buffer_views.push(serde_json::json!({ "buffer": 0, "byteOffset": off, "byteLength": len }));
+                accessors.len() - 1
+            };
+            animations.push(movement(skel, a, &xf, base, floats));
         }
         let ibm: Vec<f32> = xf
             .iter()
@@ -457,6 +472,9 @@ pub(super) fn write_glb_opts(scene: &ExportSceneData, glb_path: &Path, embed_tex
     if !lights_json.is_empty() {
         root["extensions"] = serde_json::json!({ "KHR_lights_punctual": { "lights": lights_json } });
     }
+    if !animations.is_empty() {
+        root["animations"] = serde_json::json!(animations);
+    }
     if !skins.is_empty() {
         root["skins"] = serde_json::json!(skins);
     }
@@ -500,6 +518,49 @@ pub(super) fn write_glb_opts(scene: &ExportSceneData, glb_path: &Path, embed_tex
     out.write_all(&bin)?;
     out.flush()?;
     Ok(())
+}
+
+/// The animation of one skeleton whose joints are the nodes from `base` on. `floats` stores
+/// numbers and returns their accessor. Joints that stay as they rest get no channel.
+fn movement(
+    skel: &ExportSkeleton,
+    a: &ExportAnimation,
+    rest: &[(Vec3, Quat, Vec3, Mat4)],
+    base: usize,
+    mut floats: impl FnMut(&[f32], &str, usize, Option<[f32; 2]>) -> usize,
+) -> serde_json::Value {
+    let n = a.frames.len();
+    let times: Vec<f32> = (0..n).map(|f| f as f32 / a.rate).collect();
+    let time = floats(&times, "SCALAR", n, Some([0.0, times[n - 1]]));
+    let mut posed = skel.clone();
+    let mut moves: Vec<(Vec<Vec3>, Vec<Quat>)> = vec![(Vec::with_capacity(n), Vec::with_capacity(n)); skel.bones.len()];
+    for frame in &a.frames {
+        for (b, w) in posed.bones.iter_mut().zip(frame) {
+            b.world_matrix = *w;
+        }
+        for (m, (t, r, ..)) in moves.iter_mut().zip(skeleton_transforms(&posed)) {
+            // The short way round from the frame before.
+            let r = if m.1.last().is_some_and(|q| q.dot(r) < 0.0) { -r } else { r };
+            m.0.push(t);
+            m.1.push(r);
+        }
+    }
+    let (mut channels, mut samplers) = (Vec::new(), Vec::new());
+    for (i, ((t, r), (t0, r0, ..))) in moves.iter().zip(rest).enumerate() {
+        let mut add = |path: &str, acc: usize| {
+            channels.push(serde_json::json!({ "sampler": samplers.len(), "target": { "node": base + i, "path": path } }));
+            samplers.push(serde_json::json!({ "input": time, "output": acc, "interpolation": "LINEAR" }));
+        };
+        if t.iter().any(|t| t.distance(*t0) > 1e-5) {
+            let v: Vec<f32> = t.iter().flat_map(|t| t.to_array()).collect();
+            add("translation", floats(&v, "VEC3", n, None));
+        }
+        if r.iter().any(|r| r.dot(*r0).abs() < 1.0 - 1e-7) {
+            let v: Vec<f32> = r.iter().flat_map(|r| r.to_array()).collect();
+            add("rotation", floats(&v, "VEC4", n, None));
+        }
+    }
+    serde_json::json!({ "name": a.name, "channels": channels, "samplers": samplers })
 }
 
 /// glTF directional lights shine along the node's -Z, so +Z points toward the source.

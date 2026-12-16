@@ -1,0 +1,22 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<component type="desktop-application">
+  <id>io.github.kiojeen.SkyToybox</id>
+  <name>Sky Toybox</name>
+  <summary>Play with the world of Sky: Children of the Light</summary>
+  <metadata_license>CC0-1.0</metadata_license>
+  <project_license>LicenseRef-PolyForm-Noncommercial-1.0.0=https://polyformproject.org/licenses/noncommercial/1.0.0</project_license>
+  <developer id="io.github.kiojeen">
+    <name>Kiojeen</name>
+  </developer>
+  <description>
+    <p>Dress kids, walk through levels, furnish shared spaces, make short films, look into textures and sounds, play the instruments and print figures.</p>
+    <p>It needs your own copy of the game and reads everything from there. It holds nothing from the game and never changes it.</p>
+    <p>Unofficial and made by a fan. Not affiliated with, endorsed or supported by thatgamecompany.</p>
+  </description>
+  <launchable type="desktop-id">io.github.kiojeen.SkyToybox.desktop</launchable>
+  <url type="homepage">https://github.com/Kiojeen/sky-toybox</url>
+  <content_rating type="oars-1.1"/>
+  <releases>
+    <release version="@VERSION@" date="@DATE@"/>
+  </releases>
+</component>

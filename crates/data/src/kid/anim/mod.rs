@@ -1,5 +1,6 @@
 mod browse;
 mod list;
+mod own;
 mod pack;
 mod pose;
 mod seam;
@@ -8,12 +9,15 @@ mod tests;
 
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
+use std::sync::Arc;
 use anyhow::{Context, Result};
 use glam::{Mat4, Quat, Vec3};
 use crate::game::mesh::Bone;
+use crate::kid::motion::Rest;
 pub use browse::{AnimBrowserItem, AnimSeqPhase, AnimSequence};
 use browse::{build_browser_items, build_curated_browser_items, build_curated_entries, classify_anim, humanize_anim_name, is_internal_variant};
 pub use list::{PropClipMarks, find_animation_list, parse_animation_list, parse_prop_clip_marks};
+pub use own::{CLIP_RATE, OWN_PACK, own_clip, own_id};
 pub use pack::{parse_animpack_bytes, parse_animpack_file};
 use pack::{read_f32, read_len_string, read_pos, read_quat_u16, read_u32, read_vec3_f32, walk_bins};
 pub use pose::{build_pose_matrices_from_locals, build_skin_matrices_from_locals, embedded_frame_skin};
@@ -87,6 +91,9 @@ pub struct ClipSample<'a> {
     pub held: Option<f32>,
 }
 
+/// A clip whose hips get further than this from the kid's place is played on the spot.
+const WANDER: f32 = 2.5;
+
 #[derive(Clone, Copy, Debug)]
 pub struct LocalTransform {
     pub scale: Vec3,
@@ -126,12 +133,15 @@ pub struct LoadedAnimPack {
     bone_parents: Vec<Option<usize>>,
     base_pose: Vec<LocalTransform>,
     clips: Vec<AnimClipData>,
+    /// Set when the one clip is an animation of the user's.
+    own: Option<Box<own::OwnClip>>,
 }
 
 /// Registry holding `AnimationList.dat` metadata and lazily decompressed `.animpack` archives.
 pub struct AnimLibrary {
     pack_paths: HashMap<String, PathBuf>,
-    loaded_packs: HashMap<String, LoadedAnimPack>,
+    loaded_packs: HashMap<String, Arc<LoadedAnimPack>>,
+    rest: Option<Arc<Rest>>,
     /// How each clip played so far meets its own start, by (pack, first key, last key).
     seams: HashMap<(String, u32, u32), LoopSeam>,
     pub curated_entries: Vec<AnimEntryMeta>,
@@ -177,6 +187,7 @@ impl AnimLibrary {
         Ok(Self {
             pack_paths,
             loaded_packs: HashMap::new(),
+            rest: None,
             seams: HashMap::new(),
             curated_entries,
             all_entries,
@@ -190,7 +201,7 @@ impl AnimLibrary {
             let path = self.pack_paths.get(pack_name)?;
             match parse_animpack_file(pack_name, path) {
                 Ok(pack) => {
-                    self.loaded_packs.insert(pack_name.to_string(), pack);
+                    self.loaded_packs.insert(pack_name.to_string(), Arc::new(pack));
                 }
                 Err(e) => {
                     eprintln!("warning: failed loading animpack {pack_name}: {e:#}");
@@ -198,7 +209,7 @@ impl AnimLibrary {
                 }
             }
         }
-        self.loaded_packs.get(pack_name)
+        self.loaded_packs.get(pack_name).map(Arc::as_ref)
     }
 
     /// Evaluate skin matrices for `bones` at `entry` + `anim_elapsed_sec`.
@@ -300,7 +311,7 @@ impl AnimLibrary {
                 }
             }
         }
-        let (skin, world) = build_pose_matrices_from_locals(bones, &pack.bone_names, &pack.bone_parents, &locals);
+        let (skin, world) = pose::pose_matrices(bones, &pack.bone_names, &pack.bone_parents, &locals, pack.own.is_none());
         Some((skin, world, frame))
     }
 
@@ -385,6 +396,9 @@ impl LoadedAnimPack {
         clip_end: u32,
         frame: u32,
     ) -> Option<Vec<LocalTransform>> {
+        if let Some(own) = &self.own {
+            return own.sample(self, frame);
+        }
         // Prefer exact [clip_start, clip_end] range match so overlapping clips in .animpack never collide.
         let clip = self
             .clips

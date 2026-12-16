@@ -4,7 +4,7 @@
 use crate::wire::{Broken, Read, Reader, Writer};
 
 pub const MAGIC: u32 = u32::from_le_bytes(*b"TBLV");
-pub const VERSION: u16 = 1;
+pub const VERSION: u16 = 2;
 /// Magic, version, kind, length.
 pub const HEADER: usize = 16;
 /// No message may be larger. The layer keeps its answers far below this.
@@ -91,6 +91,8 @@ pub struct Pipeline {
     /// `VkPrimitiveTopology`.
     pub topology: u8,
     pub blends: bool,
+    /// `VkBlendFactor` of the colour drawn and of what is there, when it blends.
+    pub factors: [u8; 2],
     pub depth_test: bool,
     pub depth_write: bool,
     pub bindings: Vec<VertexBinding>,
@@ -383,6 +385,8 @@ fn write_scene(w: &mut Writer, m: &Scene) {
         w.u64(p.fragment);
         w.u8(p.topology);
         w.flag(p.blends);
+        w.u8(p.factors[0]);
+        w.u8(p.factors[1]);
         w.flag(p.depth_test);
         w.flag(p.depth_write);
         w.list(&p.bindings, |w, b| {
@@ -485,6 +489,7 @@ fn read_pipeline(r: &mut Reader) -> Read<Pipeline> {
         fragment: r.u64()?,
         topology: r.u8()?,
         blends: r.flag()?,
+        factors: [r.u8()?, r.u8()?],
         depth_test: r.flag()?,
         depth_write: r.flag()?,
         bindings: r.list(9, |r| Ok(VertexBinding { slot: r.u32()?, stride: r.u32()?, per_instance: r.flag()? }))?,

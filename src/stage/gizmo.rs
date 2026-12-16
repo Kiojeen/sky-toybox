@@ -9,7 +9,7 @@ use render::camera::OrbitCamera;
 use render::stage::ray_box;
 use ui::palette;
 
-pub(super) const AXES: [(Vec3, Color32); 3] = [
+pub const AXES: [(Vec3, Color32); 3] = [
     (Vec3::X, Color32::from_rgb(222, 92, 92)),
     (Vec3::Y, Color32::from_rgb(120, 196, 96)),
     (Vec3::Z, Color32::from_rgb(92, 152, 228)),

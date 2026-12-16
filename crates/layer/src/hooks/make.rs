@@ -327,7 +327,11 @@ unsafe fn described(d: &Device, t: &Tables, i: &vk::GraphicsPipelineCreateInfo) 
             p.depth_write = z.depth_write_enable != 0;
         }
         if let Some(b) = i.p_color_blend_state.as_ref() {
-            p.blends = list(b.p_attachments, b.attachment_count).iter().any(|a| a.blend_enable != 0);
+            // The first target is the picture; the game's second one holds depth for what is clear.
+            if let Some(a) = list(b.p_attachments, b.attachment_count).iter().find(|a| a.blend_enable != 0) {
+                p.blends = true;
+                p.factors = [a.src_color_blend_factor, a.dst_color_blend_factor].map(|f| f.as_raw() as u8);
+            }
         }
     }
     p

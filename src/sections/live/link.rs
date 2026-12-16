@@ -1,5 +1,6 @@
 //! What is known of the running game: from its log, and from the add-on once the user put it in.
 
+use super::prefs::Pace;
 use crate::core::Cx;
 use live::follow::{Seen, Watch};
 use live::pictures::Pictures;
@@ -39,6 +40,7 @@ pub struct Link {
     pub add_on: Option<AddOn>,
     pub obstacle: Option<Obstacle>,
     looked: bool,
+    riding: bool,
     number: u64,
     pub moment: Option<Arc<Moment>>,
     /// The level the app shows, for a reader that starts later.
@@ -60,7 +62,9 @@ pub struct Told {
 impl Link {
     /// Starts what is needed and takes what is new. Called while the section is open. Returns
     /// true when another copy of the game is used from now on.
-    pub fn follow(&mut self, cx: &mut Cx) -> bool {
+    /// `riding`: the game's camera is followed, which needs to see it often.
+    pub fn follow(&mut self, cx: &mut Cx, riding: bool) -> bool {
+        self.riding = riding;
         let other = self.root != cx.lib.root;
         if other {
             *self = Self {
@@ -105,7 +109,8 @@ impl Link {
         }
         self.listen(cx);
         if let Some(s) = &self.session {
-            s.pace(cx.prefs.live.pace.every());
+            let pace = cx.prefs.live.pace.every();
+            s.pace(if self.riding { pace.and(Pace::Smooth.every()) } else { pace });
             if let Some((n, m)) = s.moment(self.number) {
                 (self.number, self.moment) = (n, Some(m));
             }

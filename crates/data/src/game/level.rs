@@ -3,9 +3,10 @@
 
 use anyhow::{Context, Result};
 use glam::{Mat4, Vec2, Vec3, Vec4};
-use std::collections::{HashMap, HashSet};
+use std::collections::HashMap;
 
 use super::env::{EnvZone, Environment};
+use super::events::{self, LevelEvent, Made};
 use super::install::LevelInfo;
 use super::plants::PlantPatch;
 use super::tgcl::{self, FieldsExt, Object, Value};
@@ -61,8 +62,55 @@ impl ShaderFamily {
     }
 }
 
+/// What the game works out in a shader of its own instead of painting a surface. A level's files
+/// never say this; it is for things seen in the running game.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum Special {
+    /// Skin, hair and clothes, with their dyes.
+    Kid(Dyes),
+    /// The column of light over a place to go to.
+    Beam,
+    /// A flame's outer and inner colour.
+    Flame { outer: Vec3, inner: Vec3 },
+    /// The ring of light around a candle.
+    Aura,
+    /// A window to another place: how bright it is, and its edge.
+    Portal { glow: f32, edge: f32 },
+    /// The light a star or a flying kid leaves behind.
+    Trail,
+    Ember,
+}
+
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct Dyes {
+    /// Colour, and how much of it.
+    pub first: Vec4,
+    pub second: Vec4,
+    /// Added where each dye goes.
+    pub shine: Vec2,
+    /// 1 is grey.
+    pub grey: f32,
+    pub emission: f32,
+    /// Where the light in the chest is, and how strong.
+    pub heart: Vec4,
+    /// Its attribute texture is there.
+    pub attributes: bool,
+}
+
+/// How a colour goes onto the picture. `Ready` ones have their opacity in them already.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Blend {
+    Over,
+    ReadyOver,
+    Add,
+    ReadyAdd,
+}
+
 #[derive(Clone, Debug, Default)]
 pub struct MaterialParams {
+    pub special: Option<Special>,
+    /// As the game blends it, where that is known.
+    pub blend: Option<Blend>,
     pub diffuse1: Option<String>,
     pub diffuse2: Option<String>,
     /// `u_normTex`: the game's `...Sh` maps (normal xy, sun occlusion z, roughness w).
@@ -120,19 +168,6 @@ pub struct PlacedObject {
     pub beamo: bool,
 }
 
-/// A scheduled event (`ScheduledEvent` node): while the game runs the event,
-/// the objects in its clump and those its `onActive` chain enables are shown,
-/// and the ones that chain disables are hidden.
-#[derive(Clone, Debug, Default)]
-pub struct LevelEvent {
-    /// The event's id, e.g. `global_rainbow` or `bloom_2022_wisteriabloom_1`.
-    pub name: String,
-    /// Indices into [`Level::objects`] shown while the event runs.
-    pub show: Vec<usize>,
-    /// Indices into [`Level::objects`] hidden while the event runs.
-    pub hide: Vec<usize>,
-}
-
 #[derive(Clone, Debug)]
 pub struct TerrainMaterial {
     pub base_color: Vec3,
@@ -177,54 +212,6 @@ pub struct Level {
     pub ooze_default: bool,
     /// Scheduled events that change which objects are present, by name.
     pub events: Vec<LevelEvent>,
-}
-
-/// A readable name for an event's id.
-pub fn event_title(id: &str) -> String {
-    const NAMES: &[(&str, &str)] = &[
-        ("rainbow", "Days of Rainbow"),
-        ("bloom", "Days of Bloom"),
-        ("daysoffortune", "Days of Fortune"),
-        ("daysoflove", "Days of Love"),
-        ("daysofloveblizz", "Days of Love"),
-        ("halloween", "Days of Mischief"),
-        ("feast", "Days of Feast"),
-        ("summer", "Days of Sunlight"),
-        ("moonlight", "Days of Moonlight"),
-        ("nature", "Days of Nature"),
-        ("fashion", "Days of Style"),
-        ("treasure", "Days of Treasure"),
-        ("skyfest", "Sky Fest"),
-        ("aurora", "AURORA"),
-        ("music", "Music"),
-        ("season", "Season"),
-        ("quest", "Quest"),
-        ("farmers", "Farmers' market"),
-    ];
-    let rest = id.strip_prefix("global_").unwrap_or(id);
-    let mut words = rest.split('_').filter(|w| !w.is_empty());
-    let Some(first) = words.next() else {
-        return id.to_string();
-    };
-    let tail: Vec<&str> = words.collect();
-    let head = match NAMES.iter().find(|(k, _)| *k == first) {
-        Some((_, name)) => name.to_string(),
-        None => {
-            let mut c = first.chars();
-            c.next().map(|f| f.to_uppercase().chain(c).collect()).unwrap_or_default()
-        }
-    };
-    match (first, tail.as_slice()) {
-        ("season", [n, more @ ..]) if n.chars().all(|c| c.is_ascii_digit()) => {
-            let mut t = format!("Season {}", n.trim_start_matches('0'));
-            if !more.is_empty() {
-                t += &format!(": {}", more.join(" "));
-            }
-            t
-        }
-        (_, []) => head,
-        _ => format!("{head}: {}", tail.join(" ")),
-    }
 }
 
 fn non_empty(s: Option<&str>) -> Option<String> {
@@ -275,9 +262,10 @@ fn read_params(arr: &[tgcl::Fields]) -> MaterialParams {
 }
 
 /// Classes [`Level::from_objects`] looks at.
-const CLASSES: [&str; 15] = [
+const CLASSES: [&str; 21] = [
     "LevelMesh", "Beamo", "BeamoDecal", "CloudCard", "LevelMaterial", "Water", "SetOceanRender", "SetEnvDefault", "EnvNode", "FlowerPatch",
-    "AvatarSetPos", "Marker", "Clump", "ScheduledEvent", "Enable",
+    "AvatarSetPos", "Marker", "Clump", "ScheduledEvent", "Enable", "Delay", "IfEnabled", "SetMeshShaderParam", "SetFlame",
+    "Flame", "CandleObject",
 ];
 
 /// The fields read from the two classes that fill most of a level; of the others all are kept.
@@ -351,8 +339,7 @@ impl Level {
         // `Beamo`s name their material by the `LevelMaterial`'s bstGuid, so
         // they are resolved once every material is known.
         let mut beamos: Vec<(usize, &tgcl::Fields)> = Vec::new();
-        // Node index -> index into `placed`, for resolving event references.
-        let mut placed_of_node: HashMap<usize, usize> = HashMap::new();
+        let mut made = Made::default();
         let mut materials_by_guid: HashMap<u32, &tgcl::Fields> = HashMap::new();
 
         for (node, obj) in objects.iter().enumerate() {
@@ -372,7 +359,7 @@ impl Level {
                         continue;
                     };
                     let shader = f.str("shaderName").unwrap_or("Mesh").to_string();
-                    placed_of_node.insert(node, placed.len());
+                    made.objects.insert(node, vec![placed.len()]);
                     placed.push(PlacedObject {
                         guid: f.u32("bstGuid").unwrap_or(0),
                         family: ShaderFamily::from_shader(&shader),
@@ -393,7 +380,7 @@ impl Level {
                     let (Some(mesh), Some(transform)) = (non_empty(f.str("meshName")), f.mat4("transform")) else {
                         continue;
                     };
-                    placed_of_node.insert(node, placed.len());
+                    made.objects.insert(node, vec![placed.len()]);
                     placed.push(PlacedObject {
                         guid: f.u32("bstGuid").unwrap_or(0),
                         mesh,
@@ -459,6 +446,7 @@ impl Level {
                 }
                 "EnvNode" => {
                     if let Some(t) = f.mat4("transform") {
+                        made.areas.insert(node, env_zones.len());
                         env_zones.push(EnvZone::from_fields(f, t));
                     }
                 }
@@ -497,7 +485,7 @@ impl Level {
                 (name.to_string(), MaterialParams { diffuse1_scale: 1.0, normal_scale: 1.0, ..Default::default() }, Some(id))
             };
             let family = ShaderFamily::from_shader(&shader);
-            placed_of_node.insert(node, placed.len());
+            made.objects.insert(node, vec![placed.len()]);
             placed.push(PlacedObject {
                 guid: f.u32("bstGuid").unwrap_or(0),
                 mesh,
@@ -512,7 +500,26 @@ impl Level {
             });
         }
 
-        let events = resolve_events(objects, &placed_of_node);
+        // Last, so that the objects before them keep the numbers saved scenes know them by.
+        for (node, obj) in objects.iter().enumerate().filter(|(_, o)| matches!(o.class.as_str(), "Flame" | "CandleObject")) {
+            let things = super::flames::placed(&obj.class, &obj.fields);
+            let flame = things.iter().position(|t| t.mesh == super::flames::CARD).map(|i| placed.len() + i);
+            if let Some(i) = flame {
+                made.flames.insert(node, i);
+                if !obj.fields.bool("lit").unwrap_or(obj.class == "Flame") {
+                    made.unlit.insert(node);
+                }
+            }
+            made.objects.insert(node, (placed.len()..placed.len() + things.len()).collect());
+            placed.extend(things);
+        }
+
+        made.off = made.objects.iter().filter(|(_, o)| o.first().is_some_and(|o| !placed[*o].enabled || placed[*o].params.alpha_fade >= 1.0)).map(|(n, _)| *n).collect();
+        let mut events = events::resolve(objects, &made);
+        // Many only confirm what is there anyway.
+        let on = |i: &usize| placed[*i].enabled;
+        let lit = |i: &usize| env_zones[*i].enabled;
+        events.retain(|e| !e.show.iter().all(on) || e.hide.iter().any(on) || !e.light.iter().all(lit) || e.unlight.iter().any(lit));
 
         let mut spawns: Vec<SpawnPoint> = Vec::new();
         for r in spawn_refs {
@@ -567,101 +574,9 @@ impl Level {
     }
 }
 
-/// Nodes a reference field points at (`Ref` or `Refs`).
-fn refs(f: &tgcl::Fields, key: &str) -> Vec<usize> {
-    match f.get(key) {
-        Some(Value::Ref(r)) if *r != u32::MAX => vec![*r as usize],
-        Some(Value::Refs(rs)) => rs.iter().filter(|&&r| r != u32::MAX).map(|&r| r as usize).collect(),
-        _ => Vec::new(),
-    }
-}
-
-/// Expands `Clump`s (lists of nodes, possibly nested) into their members.
-fn clump_members(objects: &[Object], node: usize, out: &mut Vec<usize>, seen: &mut HashSet<usize>) {
-    let Some(obj) = objects.get(node) else {
-        return;
-    };
-    if !seen.insert(node) {
-        return;
-    }
-    if obj.class == "Clump" {
-        for m in refs(&obj.fields, "data") {
-            clump_members(objects, m, out, seen);
-        }
-    } else {
-        out.push(node);
-    }
-}
-
-/// What each `ScheduledEvent` switches: its clump's objects come on with the
-/// event, and `Enable` nodes in the clump or the `onActive` chain show or
-/// hide their objects. Events sharing a name are merged.
-fn resolve_events(objects: &[Object], placed_of_node: &HashMap<usize, usize>) -> Vec<LevelEvent> {
-    let members = |node: usize| {
-        let mut out = Vec::new();
-        clump_members(objects, node, &mut out, &mut HashSet::new());
-        out
-    };
-    let mut events: Vec<LevelEvent> = Vec::new();
-    for obj in objects.iter().filter(|o| o.class == "ScheduledEvent") {
-        let f = &obj.fields;
-        let Some(name) = non_empty(f.str("name")) else {
-            continue;
-        };
-        let mut show = Vec::new();
-        let mut hide = Vec::new();
-        let clump: Vec<usize> = refs(f, "clump").into_iter().flat_map(members).collect();
-        let active: Vec<usize> = refs(f, "onActive").into_iter().flat_map(members).collect();
-        show.extend(clump.iter().filter_map(|n| placed_of_node.get(n)));
-        for &n in clump.iter().chain(&active) {
-            let node = &objects[n];
-            if node.class != "Enable" {
-                continue;
-            }
-            let targets = refs(&node.fields, "objects").into_iter().flat_map(members).filter_map(|t| placed_of_node.get(&t).copied());
-            if node.fields.bool("enable").unwrap_or(true) {
-                show.extend(targets);
-            } else {
-                hide.extend(targets);
-            }
-        }
-        if show.is_empty() && hide.is_empty() {
-            continue;
-        }
-        let event = match events.iter_mut().find(|e| e.name == name) {
-            Some(e) => e,
-            None => {
-                events.push(LevelEvent { name, ..Default::default() });
-                events.last_mut().unwrap()
-            }
-        };
-        event.show.extend(show);
-        event.hide.extend(hide);
-    }
-    for e in &mut events {
-        e.show.sort_unstable();
-        e.show.dedup();
-        e.hide.sort_unstable();
-        e.hide.dedup();
-        // An object the event both shows and hides ends up shown.
-        let show = &e.show;
-        e.hide.retain(|h| show.binary_search(h).is_err());
-    }
-    events.sort_by(|a, b| a.name.cmp(&b.name));
-    events
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    #[test]
-    fn event_titles() {
-        assert_eq!(event_title("global_rainbow"), "Days of Rainbow");
-        assert_eq!(event_title("bloom_2022_wisteriafall_1"), "Days of Bloom: 2022 wisteriafall 1");
-        assert_eq!(event_title("season_06_ever_started"), "Season 6: ever started");
-        assert_eq!(event_title("sunset_village_fishing"), "Sunset: village fishing");
-    }
 
     /// Everything in a level as text, hash maps in order.
     fn describe(l: &Level) -> String {

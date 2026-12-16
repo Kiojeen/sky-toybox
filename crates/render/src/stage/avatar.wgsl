@@ -32,7 +32,7 @@ struct MaterialUniforms {
 };
 
 @group(0) @binding(0)
-var<uniform> frame: FrameUniforms;
+var<uniform> studio: FrameUniforms;
 
 @group(1) @binding(0)
 var<uniform> mat: MaterialUniforms;
@@ -70,12 +70,12 @@ struct VertexOut {
 fn vs_main(in: VertexIn) -> VertexOut {
     var out: VertexOut;
     let wp = mat.model * vec4<f32>(in.pos, 1.0);
-    out.clip_pos = frame.view_proj * wp;
+    out.clip_pos = studio.view_proj * wp;
     if (mat.clip_params.w > 1e-4) {
         // Head accessories win the depth test against the hair they rest on.
-        let to_eye = frame.eye_pos.xyz - wp.xyz;
+        let to_eye = studio.eye_pos.xyz - wp.xyz;
         let pulled = wp.xyz + normalize(to_eye) * min(mat.clip_params.w, length(to_eye) * 0.5);
-        let biased = frame.view_proj * vec4<f32>(pulled, 1.0);
+        let biased = studio.view_proj * vec4<f32>(pulled, 1.0);
         out.clip_pos.z = biased.z / max(biased.w, 1e-5) * out.clip_pos.w;
     }
     out.world_pos = wp.xyz;
@@ -108,19 +108,27 @@ fn vs_main(in: VertexIn) -> VertexOut {
 @fragment
 fn fs_main(in: VertexOut, @builtin(front_facing) front_facing: bool) -> @location(0) vec4<f32> {
     let kind = mat.flags.z;
+    var lights = Lights(studio.sun_color.rgb, studio.sky_top.rgb, studio.sky_horizon.rgb, studio.ground_color.rgb);
+    if (in_level()) {
+        lights = level_lights();
+    }
+    let key = lights.key;
+    let turn = max(fwidth(dot(normalize(in.world_norm), normalize(studio.eye_pos.xyz - in.world_pos))), 1e-4);
+    let spin_x = dpdx(in.world_norm);
+    let spin_y = dpdy(in.world_norm);
     if (kind > 0.5 && kind < 1.5) {
         // Soft studio pedestal disc with radial contact shadow under Sky Kid
         // Measured from the stand, which moves and grows with the group on it.
         let r = length(in.world_pos.xz - mat.model[3].xz) / max(length(mat.model[0].xyz), 1e-3);
         let disc = smoothstep(7.2, 6.7, r);
         let shadow = exp(-r * r * 0.24) * 0.45;
-        let base_col = mix(frame.ground_color.rgb, frame.sky_horizon.rgb * 0.65, 0.25);
+        let base_col = mix(lights.ground, lights.horizon * 0.65, 0.25);
         var col = base_col * (1.0 - shadow);
-        let ped_style = i32(frame.style_params.x + 0.5);
+        let ped_style = i32(studio.style_params.x + 0.5);
         if (ped_style == 13 || ped_style == 15 || ped_style == 20) {
             col = vec3<f32>(dot(col, vec3<f32>(0.299, 0.587, 0.114)));
         }
-        return vec4<f32>(col * frame.sun_color.w, disc * 0.82);
+        return vec4<f32>(col * studio.sun_color.w, disc * 0.82);
     }
 
     var clip_ao_mult = 1.0;
@@ -146,7 +154,7 @@ fn fs_main(in: VertexOut, @builtin(front_facing) front_facing: bool) -> @locatio
         clip_ao_mult = mix(clamp(mat.clip_params.y, 0.05, 1.0), 1.0, clip_scalar);
     }
 
-    let uv_scroll = vec2<f32>(0.0, frame.style_params.y * mat.fx_params.w);
+    let uv_scroll = vec2<f32>(0.0, studio.style_params.y * mat.fx_params.w);
     let diff_sample = textureSample(tex_diffuse, tex_sampler, in.uv0 + uv_scroll);
     let alpha_mode = mat.tint_color.a;
     if (alpha_mode > 0.5 && alpha_mode < 1.5 && diff_sample.a < 0.42) {
@@ -190,10 +198,10 @@ fn fs_main(in: VertexOut, @builtin(front_facing) front_facing: bool) -> @locatio
     if (!front_facing) {
         n = -n;
     }
-    let view_vec = frame.eye_pos.xyz - in.world_pos;
+    let view_vec = studio.eye_pos.xyz - in.world_pos;
     let dist = length(view_vec);
     let v = view_vec / max(dist, 0.001);
-    let l = normalize(frame.sun_dir.xyz);
+    let l = normalize(studio.sun_dir.xyz);
     let h = normalize(l + v);
 
     let ndotl_raw = dot(n, l);
@@ -202,7 +210,7 @@ fn fs_main(in: VertexOut, @builtin(front_facing) front_facing: bool) -> @locatio
     let hemi = n.y * 0.5 + 0.5;
     let cam_fill = ndotv * 0.16;
     let ao_factor = mix(0.68, 1.0, clamp(in.ao, 0.0, 1.0)) * clip_ao_mult;
-    let style = i32(frame.style_params.x + 0.5);
+    let style = i32(studio.style_params.x + 0.5);
     let is_avatar = kind < 0.5;
 
     // Clay Sculpt replaces every material with one matte sculpting clay.
@@ -214,15 +222,15 @@ fn fs_main(in: VertexOut, @builtin(front_facing) front_facing: bool) -> @locatio
     }
 
     var lit = vec3<f32>(0.0);
-    let ambient_base = mix(frame.ground_color.rgb, frame.sky_top.rgb, hemi) * 0.85 + vec3<f32>(cam_fill);
+    let ambient_base = mix(lights.ground, lights.top, hemi) * 0.85 + vec3<f32>(cam_fill);
     let luma_base = dot(base_rgb, vec3<f32>(0.299, 0.587, 0.114));
     let lum_w = vec3<f32>(0.299, 0.587, 0.114);
 
     // Rim (back) light: catches the edges that turn toward the light behind the kid.
-    let rim_l = max(dot(n, normalize(frame.rim_dir.xyz + vec3<f32>(0.0, 1e-4, 0.0))), 0.0);
+    let rim_l = max(dot(n, normalize(studio.rim_dir.xyz + vec3<f32>(0.0, 1e-4, 0.0))), 0.0);
     let edge = 1.0 - ndotv;
     let rim_soft = rim_l * pow(edge, 1.6);
-    let rim_col = frame.rim_color.rgb;
+    let rim_col = studio.rim_color.rgb;
     let rim_on = step(1e-4, dot(rim_col, vec3<f32>(1.0)));
     let rim_lum = dot(rim_col, lum_w);
 
@@ -231,9 +239,9 @@ fn fs_main(in: VertexOut, @builtin(front_facing) front_facing: bool) -> @locatio
     let spec_pow = mix(84.0, 10.0, roughness);
     let spec = pow(ndoth, spec_pow) * mix(0.14, 0.58, metallic);
     let fresnel = pow(edge, 3.2);
-    let sky_lit = (base_rgb * (ambient_base * 0.64 + frame.sun_color.rgb * wrap_diff * 0.92)
-        + mix(vec3<f32>(1.0), base_rgb, metallic) * spec * frame.sun_color.rgb
-        + fresnel * frame.sky_horizon.rgb * 0.30) * ao_factor + base_rgb * emissive
+    let sky_lit = (base_rgb * (ambient_base * 0.64 + key * wrap_diff * 0.92)
+        + mix(vec3<f32>(1.0), base_rgb, metallic) * spec * key
+        + fresnel * lights.horizon * 0.30) * ao_factor + base_rgb * emissive
         + rim_col * rim_soft * mix(vec3<f32>(0.4), base_rgb + vec3<f32>(0.3), 0.5) * 1.2;
 
     if (style == 1) {
@@ -243,14 +251,14 @@ fn fs_main(in: VertexOut, @builtin(front_facing) front_facing: bool) -> @locatio
         let toon = mix(0.42, mix(0.78, 1.1, s2), s1);
         let band = smoothstep(0.30, 0.36, rim_l * edge) * rim_on;
         let fill = ambient_base * 0.45;
-        lit = (base_rgb * (fill + frame.sun_color.rgb * toon * 0.85)) * mix(0.85, 1.0, ao_factor)
+        lit = (base_rgb * (fill + key * toon * 0.85)) * mix(0.85, 1.0, ao_factor)
             + rim_col * band * 0.8 + vec3<f32>(smoothstep(0.62, 0.7, edge) * 0.10 * s1) + base_rgb * emissive;
     } else if (style == 2) {
         // Soft Pastel: lifted shadows, a dreamy sky wrap and a soft sheen.
         let wrap = clamp((ndotl_raw + 0.65) / 1.65, 0.0, 1.0);
-        let fill = mix(frame.sky_horizon.rgb, frame.sky_top.rgb, hemi) * 0.7 + vec3<f32>(0.12, 0.1, 0.14);
+        let fill = mix(lights.horizon, lights.top, hemi) * 0.7 + vec3<f32>(0.12, 0.1, 0.14);
         let pastel_base = mix(base_rgb, vec3<f32>(0.96, 0.9, 0.95), 0.3);
-        lit = (pastel_base * (fill + frame.sun_color.rgb * wrap * 0.62)
+        lit = (pastel_base * (fill + key * wrap * 0.62)
             + pow(edge, 2.5) * vec3<f32>(1.0, 0.9, 0.96) * 0.3) * mix(0.8, 1.0, ao_factor)
             + rim_col * rim_soft * 0.5 + pastel_base * emissive;
     } else if (style == 3) {
@@ -260,8 +268,8 @@ fn fs_main(in: VertexOut, @builtin(front_facing) front_facing: bool) -> @locatio
         let spec_p = pow(ndoth, mix(128.0, 12.0, roughness)) * mix(0.3, 0.95, metallic);
         let amb_l = dot(ambient_base, lum_w);
         let amb = mix(ambient_base, vec3<f32>(amb_l), 0.8) * 0.36;
-        let key_lit = base_rgb * (amb + frame.sun_color.rgb * mix(wrap, diff, 0.6) * 1.2);
-        let spec_col = mix(vec3<f32>(1.0), base_rgb, metallic) * spec_p * frame.sun_color.rgb;
+        let key_lit = base_rgb * (amb + key * mix(wrap, diff, 0.6) * 1.2);
+        let spec_col = mix(vec3<f32>(1.0), base_rgb, metallic) * spec_p * key;
         lit = (key_lit + spec_col) * ao_factor
             + (rim_col + vec3<f32>(0.25, 0.3, 0.38)) * rim_l * pow(edge, 2.2) * 1.4 + base_rgb * emissive;
     } else if (style == 4) {
@@ -288,7 +296,7 @@ fn fs_main(in: VertexOut, @builtin(front_facing) front_facing: bool) -> @locatio
         let amb = mix(ambient_base, vec3<f32>(amb_l), 0.7);
         let sheen = pow(edge, 3.0) * 0.12 + pow(ndoth, 24.0) * 0.08;
         let cavity = mix(0.45, 1.0, clamp(in.ao, 0.0, 1.0)) * clip_ao_mult;
-        lit = (base_rgb * (amb * 0.7 + frame.sun_color.rgb * wrap * 0.95) + vec3<f32>(sheen)) * cavity
+        lit = (base_rgb * (amb * 0.7 + key * wrap * 0.95) + vec3<f32>(sheen)) * cavity
             + rim_col * rim_soft * 0.8;
     } else if (style == 7) {
         // Fortnite Hero: saturated three-band cel, cool indigo shadows, a thick bright rim.
@@ -297,7 +305,7 @@ fn fs_main(in: VertexOut, @builtin(front_facing) front_facing: bool) -> @locatio
         let b2 = smoothstep(0.45, 0.51, ndotl_raw);
         let tone = mix(0.5, mix(0.88, 1.12, b2), b1);
         let cool_shadow = vec3<f32>(0.52, 0.56, 0.95);
-        let warm_key = mix(vec3<f32>(1.08, 1.0, 0.9), frame.sun_color.rgb, 0.5);
+        let warm_key = mix(vec3<f32>(1.08, 1.0, 0.9), key, 0.5);
         let light = mix(cool_shadow * 0.85, warm_key, b1) * tone;
         let hi = smoothstep(0.7, 0.75, pow(ndoth, mix(70.0, 16.0, roughness))) * b1 * 0.35;
         let rim_band = smoothstep(0.5, 0.56, edge) * (0.55 + 0.45 * rim_on);
@@ -315,7 +323,7 @@ fn fs_main(in: VertexOut, @builtin(front_facing) front_facing: bool) -> @locatio
         let p3 = smoothstep(0.6, 0.76, nd_paint);
         let plane = mix(0.24, mix(0.56, mix(0.9, 1.12, p3), p2), p1);
         let shadow_tint = vec3<f32>(0.16, 0.26, 0.34);
-        let light_tint = mix(vec3<f32>(1.12, 0.92, 0.74), frame.sun_color.rgb, 0.4);
+        let light_tint = mix(vec3<f32>(1.12, 0.92, 0.74), key, 0.4);
         let paint_lit = mix(shadow_tint, light_tint, plane);
         let painted_spec = smoothstep(0.68, 0.82, pow(ndoth, 20.0) + brush * 1.2) * mix(0.14, 0.6, metallic);
         let edge_rim = smoothstep(0.62, 0.8, edge) * vec3<f32>(0.95, 0.5, 0.36) * 0.45 * (0.4 + 0.6 * rim_on);
@@ -331,14 +339,14 @@ fn fs_main(in: VertexOut, @builtin(front_facing) front_facing: bool) -> @locatio
         let shade = mix(0.42, mix(0.86, 1.15, band2), band1);
         let shadow_tint = mix(vec3<f32>(0.62, 0.42, 0.95), vec3<f32>(1.0), band1);
         let cyan_rim = smoothstep(0.55, 0.62, edge) * vec3<f32>(0.1, 0.85, 1.0) * 0.6 * (1.0 - band1 * 0.5);
-        lit = (sat_rgb * frame.sun_color.rgb * shade * shadow_tint + cyan_rim) * mix(0.85, 1.0, ao_factor)
+        lit = (sat_rgb * key * shade * shadow_tint + cyan_rim) * mix(0.85, 1.0, ao_factor)
             + sat_rgb * emissive;
     } else if (style == 10) {
         // Anime / Genshin: clean two-step cel, a warm glow along the terminator, crisp spec, rim.
         let cel = smoothstep(-0.04, 0.02, ndotl_raw);
         let sss_band = exp(-abs(ndotl_raw) * 12.0) * 0.3;
-        let shadow_col = mix(vec3<f32>(0.62, 0.6, 0.82), frame.sky_top.rgb * 0.8 + vec3<f32>(0.2), 0.3);
-        let light_col = mix(shadow_col, frame.sun_color.rgb * 1.06 + vec3<f32>(0.04), cel)
+        let shadow_col = mix(vec3<f32>(0.62, 0.6, 0.82), lights.top * 0.8 + vec3<f32>(0.2), 0.3);
+        let light_col = mix(shadow_col, key * 1.06 + vec3<f32>(0.04), cel)
             + vec3<f32>(1.0, 0.5, 0.38) * sss_band;
         let hair_spec = smoothstep(0.6, 0.66, pow(ndoth, mix(42.0, 16.0, roughness))) * mix(0.25, 0.6, metallic) * cel;
         let rim_band = smoothstep(0.6, 0.66, edge) * (0.5 + 0.5 * cel);
@@ -352,7 +360,7 @@ fn fs_main(in: VertexOut, @builtin(front_facing) front_facing: bool) -> @locatio
         let pigment_edge = mix(1.0, 0.85, smoothstep(0.55, 0.90, edge));
         let warm_sun = mix(vec3<f32>(0.58, 0.68, 0.86) * 0.8, vec3<f32>(1.12, 1.0, 0.8), smoothstep(0.25, 0.65, wrap));
         let soft_base = mix(base_rgb, vec3<f32>(luma_base), -0.12) * 0.92 + vec3<f32>(0.05, 0.045, 0.03);
-        lit = (soft_base * warm_sun * pigment_edge + frame.ground_color.rgb * soft_base * 0.14)
+        lit = (soft_base * warm_sun * pigment_edge + lights.ground * soft_base * 0.14)
             * mix(0.8, 1.0, ao_factor) + rim_col * rim_soft * 0.35 + soft_base * emissive;
     } else if (style == 12) {
         // Cartoon 2D: flat posterized colour and one hard shadow shape.
@@ -390,7 +398,7 @@ fn fs_main(in: VertexOut, @builtin(front_facing) front_facing: bool) -> @locatio
         let cel = smoothstep(-0.02, 0.08, ndotl_raw);
         let neon_c = mix(vec3<f32>(0.2, 0.95, 1.2), vec3<f32>(1.2, 0.25, 0.95), smoothstep(-0.3, 0.3, ndotl_raw));
         let neon = smoothstep(0.45, 0.8, edge) * mix(neon_c, hue, 0.35);
-        lit = pop * mix(vec3<f32>(0.08, 0.06, 0.16), frame.sun_color.rgb * 0.55, cel) + neon * 1.1
+        lit = pop * mix(vec3<f32>(0.08, 0.06, 0.16), key * 0.55, cel) + neon * 1.1
             + pop * emissive * 1.5;
     } else if (style == 17) {
         // Watercolor: soft wrap, lifted shadows, granulated pigment, darker pooled rims.
@@ -408,19 +416,19 @@ fn fs_main(in: VertexOut, @builtin(front_facing) front_facing: bool) -> @locatio
         let band = floor(clamp(ndotl_raw * 0.5 + 0.6, 0.0, 0.999) * 3.0) / 2.0;
         let vivid = clamp(mix(vec3<f32>(luma_base), base_rgb, 1.25), vec3<f32>(0.0), vec3<f32>(1.1));
         let rim_band = step(0.3, rim_l * edge) * rim_on;
-        lit = vivid * (mix(vec3<f32>(0.32, 0.34, 0.5), frame.sun_color.rgb * 1.05, band) + ambient_base * 0.25)
+        lit = vivid * (mix(vec3<f32>(0.32, 0.34, 0.5), key * 1.05, band) + ambient_base * 0.25)
             + rim_col * rim_band * 0.7 + vivid * emissive * 0.6;
     } else if (style == 19) {
         // Oil Paint: rich warm light against cool coloured shadow (the post pass lays the paint on).
         let wrap = clamp((ndotl_raw + 0.4) / 1.4, 0.0, 1.0);
         let sat_rgb = clamp(mix(vec3<f32>(luma_base), base_rgb, 1.15), vec3<f32>(0.0), vec3<f32>(1.3));
         let spec_o = pow(ndoth, mix(48.0, 10.0, roughness)) * 0.25 * wrap;
-        lit = (sat_rgb * (mix(vec3<f32>(0.3, 0.34, 0.5), vec3<f32>(1.1, 0.98, 0.84), wrap) * frame.sun_color.rgb * 0.95
+        lit = (sat_rgb * (mix(vec3<f32>(0.3, 0.34, 0.5), vec3<f32>(1.1, 0.98, 0.84), wrap) * key * 0.95
             + ambient_base * 0.3) + vec3<f32>(spec_o)) * mix(0.7, 1.0, ao_factor) + rim_col * rim_soft * 0.7 + sat_rgb * emissive;
     } else if (style == 22 && is_avatar) {
         // Van Gogh: the ground coat seen between the strokes (strokes_kid.wgsl), a shade deeper.
         let wrap = clamp((ndotl_raw + 0.6) * 0.625, 0.0, 1.0);
-        lit = base_rgb * (frame.sun_color.rgb * wrap * 0.95 + ambient_base * 0.6) * mix(0.65, 0.95, ao_factor)
+        lit = base_rgb * (key * wrap * 0.95 + ambient_base * 0.6) * mix(0.65, 0.95, ao_factor)
             + base_rgb * emissive;
     } else if (style == 21) {
         // Retro CRT: the game's shading, a little hotter (the post pass makes the tube).
@@ -428,29 +436,29 @@ fn fs_main(in: VertexOut, @builtin(front_facing) front_facing: bool) -> @locatio
     } else if (style == 23) {
         // Soft Studio: soft key, neutral (not sky-tinted) fill, satin spec, strong rim.
         let wrap = clamp((ndotl_raw + 0.55) / 1.55, 0.0, 1.0);
-        let key = frame.sun_color.rgb * (wrap * wrap * 0.6 + wrap * 0.4);
+        let key = key * (wrap * wrap * 0.6 + wrap * 0.4);
         let amb_l = dot(ambient_base, lum_w);
         let amb = mix(ambient_base, vec3<f32>(amb_l), 0.65) * 0.95 + vec3<f32>(0.08);
         let spec_s = pow(ndoth, mix(64.0, 10.0, roughness)) * mix(0.18, 0.55, metallic)
             + pow(ndoth, 6.0) * 0.05;
         lit = (base_rgb * (amb * 0.95 + key * 0.95)
-            + mix(vec3<f32>(1.0), base_rgb, metallic) * spec_s * frame.sun_color.rgb) * ao_factor
+            + mix(vec3<f32>(1.0), base_rgb, metallic) * spec_s * key) * ao_factor
             + rim_col * rim_soft * mix(vec3<f32>(0.55), base_rgb + vec3<f32>(0.35), 0.5) * 1.6
             + base_rgb * emissive;
     } else if (style == 24) {
         // Ink Outline: lit side keeps the game's colours, the shadow side fills with black ink.
         let lit_side = smoothstep(-0.02, 0.04, ndotl_raw + (in.ao - 1.0) * 0.25);
-        let flat_lit = base_rgb * (ambient_base * 0.35 + frame.sun_color.rgb * 0.95) + base_rgb * emissive;
+        let flat_lit = base_rgb * (ambient_base * 0.35 + key * 0.95) + base_rgb * emissive;
         let ink = vec3<f32>(0.025, 0.025, 0.04) + rim_col * smoothstep(0.35, 0.42, rim_l * edge) * 0.8;
         lit = mix(ink + base_rgb * emissive, flat_lit, lit_side);
     } else if (style == 25) {
         // Dreamy Glow: pastel colours, very soft light, a warm glowing rim and fresnel haze.
         let pastel = mix(base_rgb, vec3<f32>(0.92, 0.88, 0.95), 0.28);
         let wrap = clamp((ndotl_raw + 0.8) / 1.8, 0.0, 1.0);
-        let fill = mix(frame.sky_horizon.rgb, frame.sky_top.rgb, hemi) * 0.5 + vec3<f32>(0.22, 0.2, 0.26);
+        let fill = mix(lights.horizon, lights.top, hemi) * 0.5 + vec3<f32>(0.22, 0.2, 0.26);
         let haze = pow(edge, 2.4) * vec3<f32>(1.0, 0.86, 0.92) * 0.45;
         let glow_rim = rim_col * rim_l * pow(edge, 1.2) * 2.2 + vec3<f32>(1.0, 0.78, 0.52) * pow(edge, 3.0) * 0.35;
-        lit = pastel * (fill + frame.sun_color.rgb * wrap * 0.7) * mix(0.85, 1.0, ao_factor)
+        lit = pastel * (fill + key * wrap * 0.7) * mix(0.85, 1.0, ao_factor)
             + haze + glow_rim + pastel * emissive * 1.2;
     } else {
         // 0: Sky Original
@@ -458,11 +466,14 @@ fn fs_main(in: VertexOut, @builtin(front_facing) front_facing: bool) -> @locatio
     }
 
     // Viewport light rig: extra (or reduced) sky and ground fill on every style.
-    let fill_gain = frame.ground_color.w - 1.0;
+    let fill_gain = studio.ground_color.w - 1.0;
     if (abs(fill_gain) > 0.001) {
         let flat_fill = select(1.0, 0.6, style == 12 || style == 24);
         lit = max(lit + base_rgb * ambient_base * (fill_gain * 0.6 * flat_fill) * ao_factor, vec3<f32>(0.0));
     }
+
+    // Light of the outfit's own, on top of what falls on it.
+    var extra = vec3<f32>(0.0);
 
     // View-dependent glitter sparkles (glitter_intensity / glitter_scale / glitter_size)
     if (kind < 0.5 && mat.fx_params.x > 0.001 && style != 6 && style != 13 && style != 15 && style != 20) {
@@ -480,29 +491,57 @@ fn fs_main(in: VertexOut, @builtin(front_facing) front_facing: bool) -> @locatio
         let spot = smoothstep(radius, 0.0, spark_dist);
         let facet = normalize(n + vec3<f32>(h1 - 0.5, h2 - 0.5, h3 - 0.5) * 1.15);
         let glint = pow(max(dot(reflect(-v, facet), l), max(dot(facet, v), 0.0) * 0.85), 14.0);
-        let twinkle = 0.55 + 0.45 * sin(frame.style_params.y * (3.2 + h3 * 5.0) + h1 * 18.0);
+        let twinkle = 0.55 + 0.45 * sin(studio.style_params.y * (3.2 + h3 * 5.0) + h1 * 18.0);
         let sparkle = spot * glint * twinkle * mat.fx_params.x * 0.95 * step(0.38, h3);
-        lit += mix(vec3<f32>(1.0, 0.98, 0.92), base_rgb, 0.30) * sparkle;
+        let spark = mix(vec3<f32>(1.0, 0.98, 0.92), base_rgb, 0.30) * sparkle;
+        lit += spark;
+        extra += spark;
     }
 
     // Dynamic point light from glowing props, outfit orbs, or emote particles
-    if (frame.point_light_color.w > 0.001) {
-        let to_light = frame.point_light_pos.xyz - in.world_pos;
+    if (studio.point_light_color.w > 0.001) {
+        let to_light = studio.point_light_pos.xyz - in.world_pos;
         let d = length(to_light);
-        let rad = max(frame.point_light_pos.w, 1.0);
+        let rad = max(studio.point_light_pos.w, 1.0);
         let atten = clamp(1.0 - d / rad, 0.0, 1.0);
         let smooth_atten = atten * atten;
         let p_dir = to_light / max(d, 0.001);
         let p_ndotl = clamp(dot(n, p_dir) * 0.75 + 0.25, 0.0, 1.0);
-        lit += base_rgb * frame.point_light_color.rgb * (frame.point_light_color.w * smooth_atten * p_ndotl);
+        let glow = base_rgb * studio.point_light_color.rgb * (studio.point_light_color.w * smooth_atten * p_ndotl);
+        lit += glow;
+        extra += glow;
     }
 
-    // Map geometry blends smoothly with Sky horizon fog by distance
-    if (kind > 1.5) {
-        let fog_start = frame.style_params.z;
-        let fog_end = frame.style_params.w;
+    if (in_level()) {
+        let at = (place.to_level * vec4<f32>(in.world_pos, 1.0)).xyz;
+        let alpha_out = select(1.0, diff_sample.a, (alpha_mode > 1.5 && alpha_mode < 2.5) || alpha_mode > 3.5);
+        if (style == 0) {
+            var c: vec3<f32>;
+            if (is_avatar) {
+                let curve = pow(clamp(max(dot(spin_x, spin_x), dot(spin_y, spin_y)), 0.0, 1.0), 0.333);
+                c = level_kid(base_rgb, max(roughness, curve), metallic, emissive, clamp(in.ao, 0.0, 1.0) * clip_ao_mult, n, v, at, l, turn);
+            } else {
+                c = level_prop(base_rgb, ao_factor, n, at, l);
+            }
+            // Sparks and lamps of the outfit are as bright as the picture asks for.
+            c += extra * max(exp2(textureLoad(lum_tex, vec2<i32>(0, 0), 0).r), 0.004) * 2.0;
+            return vec4<f32>(level_picture(apply_fog(c, at)), alpha_out);
+        }
+        if (frame.fog.w > 0.5) {
+            let to = at - frame.eye.xyz;
+            let air = atmosphere(to / max(length(to), 1e-4), length(to));
+            var haze = level_picture(air.inscatter / max(air.alpha, 1e-3));
+            if (style == 13 || style == 15 || style == 20) {
+                haze = vec3<f32>(dot(haze, lum_w));
+            }
+            lit = mix(lit, haze, air.alpha);
+        }
+    } else if (kind > 1.5) {
+        // Map geometry blends smoothly with Sky horizon fog by distance
+        let fog_start = studio.style_params.z;
+        let fog_end = studio.style_params.w;
         let fog_t = smoothstep(fog_start, fog_end, dist) * 0.78;
-        lit = mix(lit * 0.88, frame.sky_horizon.rgb, fog_t);
+        lit = mix(lit * 0.88, lights.horizon, fog_t);
     }
 
     // Black-and-white styles stay grey under coloured point lights and fog.
@@ -510,7 +549,7 @@ fn fs_main(in: VertexOut, @builtin(front_facing) front_facing: bool) -> @locatio
         lit = vec3<f32>(dot(lit, lum_w));
     }
 
-    lit = lit * frame.sun_color.w;
+    lit = lit * studio.sun_color.w;
 
     // Gentle filmic curve preserving saturation (the flat cartoon look keeps its exact colors)
     let mapped = lit / (lit + vec3<f32>(0.68));

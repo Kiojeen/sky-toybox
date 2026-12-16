@@ -13,10 +13,12 @@ use data::scene::{LEVEL_SCALE, LevelPiece, MapMeshPlacement, level_to_studio};
 use crate::camera::OrbitCamera;
 use glam::{Mat4, Vec3};
 use data::game::env::{EnvZone, Environment};
-use data::game::level::LevelEvent;
+use data::game::flames;
+use data::game::events::{self, LevelEvent};
 use data::game::terrain::TerrainKind;
 use crate::level::scene::{SceneData, event_state};
-use crate::level::{FrameInput, FrameMode, HostTarget, LevelRenderer};
+use crate::level::light_field::{LightField, LocalLight};
+use crate::level::{Caster, FrameInput, FrameMode, HostTarget, LevelRenderer};
 
 /// Near plane of the level camera, in level units (the studio's 0.2).
 const LEVEL_NEAR: f32 = 0.2 / LEVEL_SCALE;
@@ -46,6 +48,8 @@ pub struct LevelFrame<'a> {
     pub transparent_sky: bool,
     /// The studio's exposure on top of the level's own.
     pub exposure: f32,
+    /// Those whose shadow falls on it, in the level's metres (see [`LevelLayer::to_level`]).
+    pub casters: &'a [Caster],
 }
 
 pub struct LevelLayer {
@@ -70,6 +74,7 @@ struct Loaded {
     zones: Vec<EnvZone>,
     presets: Vec<(String, Environment)>,
     events: Vec<LevelEvent>,
+    places: Vec<Option<EventPlace>>,
     /// Per scene object: its index in the level and whether the level starts with it.
     starts: Vec<(usize, bool)>,
     /// Objects of the level, drawn or not.
@@ -80,6 +85,9 @@ struct Loaded {
     /// Terrain layers drawn as cloud banks (hidden with [`LevelPiece::Clouds`]).
     cloud_layers: Vec<usize>,
     layer_count: usize,
+    /// Scene objects that are a flame, and the candle each burns on if it has one. Flames have no
+    /// mesh file and so no placement of their own.
+    flames: Vec<(usize, Option<usize>)>,
     hidden: Vec<bool>,
     hidden_layers: Vec<bool>,
     /// Whether any piece is shown; with none (all hidden, e.g. a subject-only capture) the
@@ -88,6 +96,9 @@ struct Loaded {
     /// Whether `sync_pieces` ran since the upload.
     synced: bool,
     last_time: Option<f32>,
+    light: std::sync::Arc<LightField>,
+    /// Light asked for before, by place: props stand still, and the field takes a while to ask.
+    lights: std::collections::HashMap<[u32; 3], LocalLight>,
 }
 
 /// What there is to choose in a level.
@@ -97,11 +108,20 @@ pub struct LevelChoices<'a> {
     /// The distinct ones, by name.
     pub presets: &'a [(String, Environment)],
     pub events: &'a [LevelEvent],
+    /// For each event, where most of what it changes is.
+    pub places: &'a [Option<EventPlace>],
+}
+
+/// Where an event is to be seen, in studio space.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct EventPlace {
+    pub min: Vec3,
+    pub max: Vec3,
 }
 
 impl Loaded {
     fn light_at(&self, look: &LevelLook, p: Vec3) -> Environment {
-        look.environment(&self.env, &self.zones, &self.presets, p)
+        look.environment(&self.env, &events::areas(&self.zones, &self.events, |e| look.is_running(e)), &self.presets, p)
     }
 
     /// Per scene object: what the user hid, then what the running events bring and take away.
@@ -163,17 +183,21 @@ impl LevelLayer {
             zones: scene.level.env_zones.clone(),
             presets: scene.level.env_presets.clone(),
             events: scene.level.events.clone(),
+            places: scene.level.events.iter().map(|e| place_of(scene, e, to_studio)).collect(),
             starts: scene.objects.iter().map(|o| (o.object, scene.level.objects[o.object].enabled)).collect(),
             level_objects: scene.level.objects.len(),
             to_level: to_studio.inverse(),
             object_models: scene.objects.iter().map(|o| scene.level.objects[o.object].transform).collect(),
             cloud_layers,
             layer_count,
+            flames: flames_of(scene),
             hidden: vec![false; scene.objects.len()],
             hidden_layers: vec![false; layer_count + 1],
             any_shown: true,
             synced: false,
             last_time: None,
+            light: scene.light.clone(),
+            lights: Default::default(),
         });
         Ok(())
     }
@@ -243,6 +267,14 @@ impl LevelLayer {
                 }
             }
         }
+        let anything = level.hidden.iter().chain(&level.hidden_layers).any(|h| !h);
+        for &(flame, candle) in &level.flames {
+            level.hidden[flame] = !anything || candle.is_some_and(|c| level.hidden[c]);
+            if let Some((c, m)) = candle.and_then(|c| Some((c, models[c]?))) {
+                // Along with a candle that was moved.
+                models[flame] = Some(m * level.object_models[c].inverse() * level.object_models[flame]);
+            }
+        }
         level.any_shown = level.hidden.iter().chain(&level.hidden_layers).any(|h| !h);
         let Some(renderer) = self.renderer.as_mut() else {
             return;
@@ -254,6 +286,32 @@ impl LevelLayer {
         }
     }
 
+    /// Whether a frame would show any of it.
+    pub fn is_shown(&self) -> bool {
+        self.level.as_ref().is_some_and(|l| l.any_shown)
+    }
+
+    /// From the studio to the level's own metres.
+    pub fn to_level(&self) -> Mat4 {
+        self.level.as_ref().map_or(Mat4::IDENTITY, |l| l.to_level)
+    }
+
+    /// The baked light at the studio point `at`.
+    pub fn local_light(&mut self, at: Vec3) -> LocalLight {
+        let Some(level) = self.level.as_mut() else { return LocalLight::OPEN };
+        if level.lights.len() > 4096 {
+            level.lights.clear();
+        }
+        let (field, p) = (&level.light, level.to_level.transform_point3(at));
+        *level.lights.entry(at.to_array().map(f32::to_bits)).or_insert_with(|| field.at(p))
+    }
+
+    /// What shaders need to light their own things as the last frame was lit: its uniforms and
+    /// the exposure.
+    pub(crate) fn bindings(&self) -> Option<(&wgpu::Buffer, &wgpu::TextureView)> {
+        self.renderer.as_ref().map(|r| (r.frame_buffer(), r.exposure_view()))
+    }
+
     /// The level's light where the studio point `at` is, for the "Map Matched" lighting.
     pub fn atmosphere(&self, at: Vec3) -> Option<MapAtmosphere> {
         let level = self.level.as_ref()?;
@@ -263,7 +321,7 @@ impl LevelLayer {
     /// What the loaded level offers to choose from.
     pub fn choices(&self) -> Option<LevelChoices<'_>> {
         let l = self.level.as_ref()?;
-        Some(LevelChoices { areas: l.zones.iter().filter(|z| z.enabled).count(), presets: &l.presets, events: &l.events })
+        Some(LevelChoices { areas: l.zones.iter().filter(|z| z.enabled).count(), presets: &l.presets, events: &l.events, places: &l.places })
     }
 
     /// Height and direction of the sun at the studio point `at`, degrees.
@@ -306,7 +364,7 @@ impl LevelLayer {
         let look = &self.look;
         let env = level.light_at(look, eye);
         let hidden = level.hidden_now(look);
-        let derived = env.derived();
+        let derived = env.derived_at(eye.y);
         let input = FrameInput {
             view,
             proj,
@@ -331,6 +389,9 @@ impl LevelLayer {
             screen_reflections: !(frame.frozen && camera.crop.is_some()),
             undulation: env.undulation_scale,
             exposure: env.exposure * frame.exposure,
+            bloom: env.bloom,
+            bloom_over: env.bloom_over,
+            cheap_fog: env.cheap_fog,
             fog: look.fog,
             // `hidden` has the last word on what an event brings.
             show_disabled: true,
@@ -341,6 +402,7 @@ impl LevelLayer {
             hidden: &hidden,
             hidden_layers: &level.hidden_layers,
             selected: &[],
+            casters: frame.casters,
         };
         let host = HostTarget {
             color: target.color,
@@ -389,12 +451,46 @@ fn srgb_capped(c: Vec3, max: f32) -> [f32; 3] {
     })
 }
 
+/// The box around the things an event changes. They can be all over the level: then it is that of the
+/// ones nearest to the middle one of them.
+fn place_of(scene: &SceneData, e: &LevelEvent, to_studio: Mat4) -> Option<EventPlace> {
+    const NEAR: f32 = 25.0;
+    let changed = |o: usize| if scene.level.objects[o].enabled { e.hide.binary_search(&o) } else { e.show.binary_search(&o) }.is_ok();
+    let mut boxes: Vec<(Vec3, Vec3)> = scene.objects.iter().filter(|o| changed(o.object)).map(|o| (o.world_min, o.world_max)).collect();
+    if boxes.is_empty() {
+        let areas = e.light.iter().chain(&e.unlight).filter_map(|a| scene.level.env_zones.get(*a));
+        boxes = areas.map(|z| z.to_local.inverse().w_axis.truncate()).map(|m| (m - Vec3::splat(10.0), m + Vec3::splat(10.0))).collect();
+    }
+    let middle = |b: &(Vec3, Vec3)| (b.0 + b.1) * 0.5;
+    let centre = |axis: usize| {
+        let mut all: Vec<f32> = boxes.iter().map(|b| middle(b)[axis]).collect();
+        all.sort_by(f32::total_cmp);
+        all.get(all.len() / 2).copied()
+    };
+    let typical = Vec3::new(centre(0)?, centre(1)?, centre(2)?);
+    let far = |a: &&(Vec3, Vec3), b: &&(Vec3, Vec3)| middle(a).distance(typical).total_cmp(&middle(b).distance(typical));
+    let at = middle(boxes.iter().min_by(far)?);
+    let around = boxes.iter().filter(|b| middle(b).distance(at) < NEAR);
+    let (lo, hi) = around.fold((at, at), |(lo, hi), b| (lo.min(b.0.max(at - NEAR)), hi.max(b.1.min(at + NEAR))));
+    let (a, b) = (to_studio.transform_point3(lo), to_studio.transform_point3(hi));
+    Some(EventPlace { min: a.min(b), max: a.max(b) })
+}
+
+fn flames_of(scene: &SceneData) -> Vec<(usize, Option<usize>)> {
+    let shader = |o: usize| scene.level.objects[o].shader.as_str();
+    let by_object: std::collections::HashMap<usize, usize> = scene.objects.iter().enumerate().map(|(i, o)| (o.object, i)).collect();
+    // The level lists the flame of a candle right after the candle.
+    let candle = |o: usize| o.checked_sub(1).filter(|c| shader(*c) == flames::CANDLE).and_then(|c| by_object.get(&c).copied());
+    scene.objects.iter().enumerate().filter(|(_, o)| shader(o.object) == flames::FLAME).map(|(i, o)| (i, candle(o.object))).collect()
+}
+
 /// The studio's light setup from a level environment: the sun as the key light, the sky's
 /// average radiance for the sky and fill, the sun's atmosphere colour for the rim.
 fn atmosphere_of(env: &Environment) -> MapAtmosphere {
     let d = env.derived();
-    // The level's tonemapper brings its own exposure; the studio's lights are in 0..1.
-    let sun = d.sun_color.max(Vec3::splat(1e-4));
+    // The level's picture is exposed for its surroundings, so a dim sun in a dark level is still
+    // a light to see by. The studio's lights are in 0..1.
+    let sun = d.sun_color.max(Vec3::splat(1e-6)) * (0.25 / d.surroundings.max(1e-5)).max(1.0);
     let sun = sun / sun.max_element().max(1.0);
     let sky = d.skybox_color.max(d.sky_color);
     let sky_scale = 1.0 / sky.max_element().max(1e-4);

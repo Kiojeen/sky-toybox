@@ -242,3 +242,20 @@ fn an_impatient_user_cannot_break_the_film() {
     }
     assert!(seen.len() > 10, "the clicks and keys hardly changed the film: {seen:?}");
 }
+
+/// Resting on a shot brings up its hint. The hint and the shot's edges once had one name between
+/// them, as `false` and the number 0 are the same to egui, and the app stopped.
+#[test]
+fn resting_on_a_shot_shows_its_hint() {
+    let Some(mut w) = Window::open("film-hint", SIZES[1].1) else { return };
+    w.settle();
+    sample_film(&mut w);
+    w.frames(4);
+    let lane = w.find("Shots").unwrap().y;
+    let (a, b) = (x(&w, 0.0), x(&w, 1.5));
+    for at in [b, a + 2.0, b] {
+        w.point([at, lane]);
+        w.wait(60);
+    }
+    assert!(w.find("Drag to reorder, drag its ends to trim").is_some(), "the hint never came");
+}

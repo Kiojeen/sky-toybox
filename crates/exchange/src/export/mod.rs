@@ -4,6 +4,7 @@
 //! textures (`cover`, `dye`); then one file per format writes it.
 
 mod blender;
+mod bvh;
 mod collada;
 mod cover;
 mod dye;
@@ -17,6 +18,7 @@ mod prepare;
 mod textures;
 mod vertices;
 
+pub use bvh::write_bvh;
 pub use blender::find_blender_executable;
 pub use format::ExportFormat;
 pub use prepare::prepare_export_scene;

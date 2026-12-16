@@ -1,6 +1,12 @@
 //! The renderer's own textures, sized to the viewport.
 
-use super::{CLOUD_TILE, REACH_FORMAT, DEPTH_FORMAT, HDR_FORMAT, LUM_FORMAT, LUM_SIZE, LevelRenderer, OUTPUT_FORMAT, PREV_DEPTH_FORMAT};
+use super::{BLOOM_LEVELS, CLOUD_TILE, REACH_FORMAT, DEPTH_FORMAT, HDR_FORMAT, LUM_FORMAT, LUM_SIZE, LevelRenderer, OUTPUT_FORMAT, PREV_DEPTH_FORMAT};
+
+/// One size of the bloom, and the bindings for reading it.
+pub(super) struct Bloom {
+    pub view: wgpu::TextureView,
+    pub bg: wgpu::BindGroup,
+}
 
 pub(super) struct Targets {
     pub width: u32,
@@ -19,6 +25,7 @@ pub(super) struct Targets {
     pub prev_depth_view: wgpu::TextureView,
     pub cloud_reach_view: wgpu::TextureView,
     pub lum_view: wgpu::TextureView,
+    pub bloom: Vec<Bloom>,
     pub output: wgpu::Texture,
     pub output_view: wgpu::TextureView,
     pub atmosphere_bg: wgpu::BindGroup,
@@ -92,7 +99,19 @@ impl LevelRenderer {
         let cloud_reach_bg = bg("cloud reach", &l.cloud_reach, &[(0, R::TextureView(&cloud_reach_view))]);
         let luminance_bg = bg("luminance", &l.luminance, &[(2, R::TextureView(&taa_view))]);
         let adapt_bg = bg("adapt", &l.adapt, &[(2, R::TextureView(&lum_view)), (3, self.adapt_buf.as_entire_binding())]);
-        let tonemap_bg = bg("tonemap", &l.tonemap, &[(2, R::TextureView(&taa_view)), (4, R::TextureView(&self.lum1_view))]);
+        let bloom: Vec<Bloom> = (1..=BLOOM_LEVELS as u32)
+            .map(|i| {
+                let (_, view) = tex("bloom", HDR_FORMAT, (width >> i).max(1), (height >> i).max(1), U::empty());
+                let bg = bg("bloom", &l.bloom, &[(0, R::TextureView(&view)), (6, R::Sampler(&self.clamp_sampler))]);
+                Bloom { view, bg }
+            })
+            .collect();
+        let tonemap_bg = bg("tonemap", &l.tonemap, &[
+            (2, R::TextureView(&taa_view)),
+            (4, R::TextureView(&self.lum1_view)),
+            (6, R::Sampler(&self.clamp_sampler)),
+        ]);
+
         self.targets = Some(Targets {
             width,
             height,
@@ -105,6 +124,7 @@ impl LevelRenderer {
             prev_depth_view,
             cloud_reach_view,
             lum_view,
+            bloom,
             output,
             output_view,
             atmosphere_bg,

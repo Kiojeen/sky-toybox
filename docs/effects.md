@@ -36,11 +36,11 @@ place to start.
 ### Scene colour and bloom
 
 The scene is stored as `1 / (1 + c)`, which fits any brightness into 0..1; `1 / stored - 1` gives it
-back. The composite adds bloom before tone mapping.
+back. The composite adds bloom before tone mapping; `lighting.md` has the sums.
 
 * Down: four taps at half weight minus the centre, red, green and blue spread by 0.3 %, clamped to
   1,000, then raised to 1.1 so the brightest parts win.
-* Up: a tent of weights 4, 2, 2, 1.
+* Up: a tent of weights 4, 2, 2, 1, each size adding its own share to the next.
 
 ### Depth of field
 

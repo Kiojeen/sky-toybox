@@ -24,6 +24,17 @@ impl Values<'_> {
         v.iter().all(|f| f.is_finite()).then_some(v)
     }
 
+    /// One colour of a list; each takes four floats.
+    pub fn element(&self, name: &str, i: usize) -> Option<Vec3> {
+        let (binding, m) = self.stage.member(name)?;
+        if binding != self.binding || m.floats < 3 || i >= m.count as usize {
+            return None;
+        }
+        let part = self.bytes.get(m.offset as usize + i * 16..)?.get(..12)?;
+        let v = Vec3::from_array(std::array::from_fn(|i| f32::from_le_bytes([part[i * 4], part[i * 4 + 1], part[i * 4 + 2], part[i * 4 + 3]])));
+        v.is_finite().then_some(v)
+    }
+
     pub fn float(&self, name: &str) -> Option<f32> {
         self.floats::<1>(name).map(|v| v[0])
     }
@@ -119,8 +130,9 @@ fn light(v: &Values) -> Option<Light> {
             skybox_color: colour("u_averageSkyboxColor")?,
             atmosphere_sun: colour("u_atmosphereSunColor")?,
             atmosphere_sample: v.float("u_atmosphereSample")?,
-            sun_glow: sun[2],
+            moon: sun[2],
             point_light: colour("u_pointLight")?,
+            surroundings: v.floats::<4>("u_averageProbeColor").map_or_else(|| colour("u_averageSkyColor").map_or(0.0, |c| c.dot(Vec3::new(0.2126, 0.7152, 0.0722))), |c| c[3].clamp(0.0, 1e4)),
             night: (1.0 - sun_color.dot(Vec3::new(0.2126, 0.7152, 0.0722)) * 4.0).clamp(0.0, 1.0),
             lut: [Vec3::ZERO; 5],
         },

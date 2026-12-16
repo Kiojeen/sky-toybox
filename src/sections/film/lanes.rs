@@ -239,8 +239,9 @@ impl Sheet<'_> {
         // Short blocks keep some body to hold.
         let w = (rect.width() * 0.25).min(7.0);
         if w >= 2.0 {
-            for (end, x) in [(End::Front, rect.left()), (End::Back, rect.right() - w)] {
-                let e = ui.interact(Rect::from_min_size(pos2(x, rect.top()), vec2(w, rect.height())), id.with(x < rect.center().x), Sense::drag());
+            // Edges go by words: egui numbers a widget's hints from 0, and `false` makes the same id as 0.
+            for (end, edge, x) in [(End::Front, "front", rect.left()), (End::Back, "back", rect.right() - w)] {
+                let e = ui.interact(Rect::from_min_size(pos2(x, rect.top()), vec2(w, rect.height())), id.with(edge), Sense::drag());
                 if e.hovered() || e.dragged() {
                     ui.ctx().set_cursor_icon(CursorIcon::ResizeHorizontal);
                     let bar = Rect::from_center_size(pos2(if end == End::Front { rect.left() + 3.0 } else { rect.right() - 3.0 }, rect.center().y), vec2(2.0, rect.height() * 0.5));

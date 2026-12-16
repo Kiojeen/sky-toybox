@@ -840,8 +840,8 @@ impl AvatarRenderState {
         if let Some(m) = self.mesh_cache.get(name) {
             return m.clone();
         }
-        let loaded = match catalog.resolve_mesh_path(name) {
-            Some(path) => match load_mesh_file(path) {
+        let loaded = match catalog.load_mesh(name) {
+            Some(read) => match read {
                 Ok(m) => Some(Arc::new(m)),
                 Err(e) => {
                     eprintln!("Failed to load mesh {name}: {e:#}");
