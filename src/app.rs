@@ -93,6 +93,7 @@ impl App {
         let dt = (now - self.last).as_secs_f32().min(0.1);
         self.last = now;
         self.lib.poll();
+        self.lib.follow_animations(&self.session.project.animations);
         self.dialogs(&ctx);
         self.closing(&ctx);
         let shown = self.section == Section::Textures;
@@ -476,7 +477,8 @@ impl App {
             a @ Action::ShowTexture(_) => self.hand_to(ctx, Section::Textures, a),
             a @ Action::ShowSound { .. } => self.hand_to(ctx, Section::Audio, a),
             a @ (Action::PlayOnPad { .. } | Action::Instrument(_) | Action::OpenSheet(_) | Action::OpenProjectSheet(_)) => self.hand_to(ctx, Section::Music, a),
-            a @ (Action::SoundToFilm { .. } | Action::ShotFromView) => self.hand_to(ctx, Section::Film, a),
+            a @ (Action::SoundToFilm { .. } | Action::ShotFromView | Action::ActInFilm { .. }) => self.hand_to(ctx, Section::Film, a),
+            a @ Action::OpenAnimation(_) => self.hand_to(ctx, Section::Animate, a),
             a @ (Action::OpenDesign(_) | Action::ShowDesigns(_)) => self.hand_to(ctx, Section::Spaces, a),
             a @ Action::PrintKid(_) => self.hand_to(ctx, Section::Print, a),
         }

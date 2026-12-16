@@ -17,6 +17,7 @@ pub enum Section {
     World,
     Spaces,
     Live,
+    Animate,
     Film,
     Textures,
     Audio,
@@ -25,8 +26,8 @@ pub enum Section {
 }
 
 impl Section {
-    pub const ALL: [Section; 10] =
-        [Self::Home, Self::Avatar, Self::World, Self::Spaces, Self::Live, Self::Film, Self::Textures, Self::Audio, Self::Music, Self::Print];
+    pub const ALL: [Section; 11] =
+        [Self::Home, Self::Avatar, Self::World, Self::Spaces, Self::Live, Self::Animate, Self::Film, Self::Textures, Self::Audio, Self::Music, Self::Print];
 
     pub fn title(self) -> &'static str {
         match self {
@@ -35,6 +36,7 @@ impl Section {
             Self::World => "World",
             Self::Spaces => "Spaces",
             Self::Live => "Live",
+            Self::Animate => "Animate",
             Self::Film => "Film",
             Self::Textures => "Textures",
             Self::Audio => "Audio",
@@ -51,6 +53,7 @@ impl Section {
             Self::World => "Explore Sky's levels, place kids and props, save camera spots",
             Self::Spaces => "Furnish your nest and shared spaces, plan shared memories, write messages",
             Self::Live => "See the world your game has loaded right now and fly through it",
+            Self::Animate => "Make your own animations pose by pose, for kids and films, import and export them",
             Self::Film => "Cut shots, move the camera, lay music and titles, export a video",
             Self::Textures => "View, edit and export textures, cut up and pack icon atlases",
             Self::Audio => "Listen to the game's sounds and music, change them, save them",
@@ -66,6 +69,7 @@ impl Section {
             Self::World => Icon::World,
             Self::Spaces => Icon::Cube,
             Self::Live => Icon::Live,
+            Self::Animate => Icon::Animate,
             Self::Film => Icon::Film,
             Self::Textures => Icon::Image,
             Self::Audio => Icon::Sound,
@@ -76,7 +80,7 @@ impl Section {
 
     /// Shows the shared 3D stage.
     pub fn uses_stage(self) -> bool {
-        matches!(self, Self::Avatar | Self::World | Self::Spaces | Self::Film)
+        matches!(self, Self::Avatar | Self::World | Self::Spaces | Self::Animate | Self::Film)
     }
 
     /// Shows a world that is worth the whole window.
@@ -162,6 +166,10 @@ pub enum Action {
     OpenProjectSheet(u64),
     /// Put a sound on the film's timeline at the playhead.
     SoundToFilm(SoundPick),
+    /// Open an animation of the user's in Animate.
+    OpenAnimation(u64),
+    /// Let the selected kid play clips at the film's playhead, in a first shot if there is none.
+    ActInFilm { label: String, clips: Vec<ClipRef>, looping: bool },
     /// A new shot from what the stage shows now.
     ShotFromView,
     /// Open a file with a space, memory or message in Spaces.

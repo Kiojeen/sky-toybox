@@ -7,12 +7,18 @@
 //! from the app comes back where it was.
 //!
 //! Here: what a file is read into. `gltf` and `obj` read the formats, `images` their pictures,
-//! and `merge` makes one mesh with one texture of the parts.
+//! and `merge` makes one mesh with one texture of the parts. `moves` reads animations instead
+//! (glTF and BVH), and `retarget` lays them on the kid.
 
+mod bvh;
 mod gltf;
 mod images;
 mod merge;
+mod moves;
 mod obj;
+mod retarget;
+
+pub use moves::{MOVES_EXTENSIONS, Moves, load_moves};
 
 use anyhow::{Context, Result, bail};
 use glam::{Vec2, Vec3};

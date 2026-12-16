@@ -9,8 +9,7 @@ use data::kid::anim::{AnimEntryMeta, AnimSequence, ClipSample};
 use film::ClipRef;
 use std::sync::Arc;
 
-/// Clips run at half their stored pace at speed 1, which is the pace emotes have in Sky.
-pub const CLIP_RATE: f32 = 0.5;
+pub use data::kid::anim::CLIP_RATE;
 /// How long one emote takes to hand over to the next, in seconds.
 const FADE: f32 = 0.25;
 

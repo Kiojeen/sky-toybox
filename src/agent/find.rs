@@ -88,7 +88,8 @@ impl Director {
                 let items = self.lib.anims.as_ref().map(|a| a.browser_items.clone()).unwrap_or_default();
                 let found: Vec<_> = items.iter().filter(|i| fits(q, &[i.display_name(), i.category().label()])).collect();
                 let full = found.len() <= f.limit.unwrap_or(40);
-                found
+                let own: Vec<String> = self.project.animations.iter().filter(|m| fits(q, &[&m.name, "own"])).map(|m| format!("{} (the person's own animation, {:.1} s)", m.name, m.secs())).collect();
+                let found: Vec<String> = found
                     .into_iter()
                     .map(|i| {
                         // Lengths need the clips themselves, which takes a while for hundreds.
@@ -102,7 +103,8 @@ impl Director {
                         let nth = if before > 0 { format!(" #{}", before + 1) } else { String::new() };
                         format!("{}{nth} ({}{secs})", i.display_name(), i.category().label())
                     })
-                    .collect()
+                    .collect();
+                own.into_iter().chain(found).collect()
             }
             What::Clips => {
                 let all = self.lib.anims.as_ref().map(|a| a.all_entries.as_slice()).unwrap_or_default();
@@ -208,6 +210,9 @@ impl Director {
             let e = lib.all_entries.iter().find(|e| e.pack_name == pack && e.name == clip);
             let e = e.with_context(|| format!("there is no clip {name}{}", like(clip, lib.all_entries.iter().map(|e| e.name.as_str()))))?;
             return Ok((e.display_name.clone(), vec![of_entry(e)]));
+        }
+        if let Some((own, clip)) = self.lib.own().find(|(n, _)| n.eq_ignore_ascii_case(name)) {
+            return Ok((own.to_owned(), vec![clip]));
         }
         // "Cry #2" is the second of that name.
         let (plain, nth) = name.rsplit_once(" #").and_then(|(p, n)| Some((p, n.parse::<usize>().ok()?.checked_sub(1)?))).unwrap_or((name, 0));

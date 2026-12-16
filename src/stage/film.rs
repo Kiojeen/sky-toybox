@@ -179,7 +179,7 @@ impl Stage {
                 self.settle_wind(key, &wind, None);
             }
             let blown = self.step_wind(key, &wind, place, dt, true);
-            kids.push(KidShow { visible: k.visible && !shot.hides(k.id), clip, fade, at: place, wind: blown });
+            kids.push(KidShow { visible: k.visible && !shot.hides(k.id), clip, fade, at: place, wind: blown, pose: None });
         }
         let g = shot.look.grade;
         Layer {

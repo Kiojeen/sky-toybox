@@ -23,7 +23,7 @@ What the agent looks at, pictures of the game among it, goes to whoever runs the
 | Tools | For |
 | :-- | :-- |
 | `guide` | Units, directions, cameras, light, and a way of working. Agents should read it first |
-| `find` | Levels, emotes, clips, clothes, props, sounds; spots, lights and things of one level |
+| `find` | Levels, emotes (the project's own animations too), clips, clothes, props, sounds; spots, lights and things of one level |
 | `set_film`, `set_scene`, `set_kid`, `set_prop`, `set_shot`, `set_title`, `set_sound` | Make a thing, or change the one that is named |
 | `look`, `preview`, `listen` | Pictures of a place, pictures of the film, and how loud a sound is as it goes on |
 | `film`, `remove`, `undo` | The film in words; taking things out; taking back a change |

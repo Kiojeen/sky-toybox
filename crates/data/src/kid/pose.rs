@@ -312,6 +312,17 @@ pub fn bone_hierarchy_edges() -> &'static [(&'static str, &'static str)] {
     ]
 }
 
+/// The joint whose turn moves `bone`. Everything on the head hangs from `M_neckTop`, which is what
+/// the game's clips nod; `M_head` itself only carries the eyes and slides back to shut them. So
+/// the joint people know as the head turns the former. `has_top`: the skeleton has that bone.
+pub fn joint_of(bone: &str, has_top: bool) -> Option<&str> {
+    match bone {
+        "M_neckTop" => Some("M_head"),
+        "M_head" if has_top => None,
+        b => Some(b),
+    }
+}
+
 /// Apply character-space Euler deltas `[pitch_deg, yaw_deg, roll_deg]` and root hip offset
 /// hierarchically onto an already evaluated `posed_world` skeleton, returning recomputed `skin`.
 pub fn apply_custom_bone_overrides(
@@ -325,6 +336,7 @@ pub fn apply_custom_bone_overrides(
     }
     let orig = posed_world.to_vec();
     let hip_delta = Vec3::from(custom.hip_offset);
+    let has_top = bones.iter().any(|b| b.name == "M_neckTop");
 
     for i in 0..n {
         let local_pose = match bones[i].parent {
@@ -341,7 +353,7 @@ pub fn apply_custom_bone_overrides(
             joint_world.w_axis += hip_delta.extend(0.0);
         }
 
-        if let Some(&[pitch, yaw, roll]) = custom.bone_euler_deg.get(&bones[i].name)
+        if let Some(&[pitch, yaw, roll]) = joint_of(&bones[i].name, has_top).and_then(|b| custom.bone_euler_deg.get(b))
             && (pitch.abs() > 1e-3 || yaw.abs() > 1e-3 || roll.abs() > 1e-3) {
                 let char_delta = Quat::from_euler(
                     EulerRot::YXZ,

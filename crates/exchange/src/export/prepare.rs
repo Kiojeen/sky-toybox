@@ -41,6 +41,9 @@ pub fn prepare_export_scene(scene: &ExportSceneData) -> ExportSceneData {
             b.world_matrix = to_export_space(b.world_matrix);
         }
     }
+    for b in out.animation.iter_mut().flat_map(|a| &mut a.frames).flatten() {
+        *b = to_export_space(*b);
+    }
     out.camera_eye = export_point(scene.camera_eye);
     out.camera_target = export_point(scene.camera_target);
     out.sun_dir = export_dir(scene.sun_dir);

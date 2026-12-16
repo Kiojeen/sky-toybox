@@ -128,6 +128,12 @@ pub struct Film {
 }
 
 impl Film {
+    /// Puts the playhead somewhere, for tests of other sections.
+    #[cfg(test)]
+    pub fn show_at(&mut self, t: f32) {
+        (self.at, self.loose, self.drawn) = (t, None, None);
+    }
+
     pub fn new(prefs: &Prefs) -> Self {
         Self {
             dock: load_dock(prefs, "film", layout()),
@@ -627,6 +633,26 @@ impl Pane for Film {
             Action::ShotFromView => {
                 let scene = cx.session.project.scene().id;
                 self.add_shot(cx, scene, staged::pose_of(&stage.camera), true);
+            }
+            Action::ActInFilm { label, clips, looping } => {
+                let Some(kid) = cx.session.project.kid().map(|k| k.id) else { return };
+                let secs = clips::emote_secs(&clips, looping, 1.0, cx.lib);
+                if cx.session.project.film.is_empty() {
+                    let scene = cx.session.project.scene().id;
+                    self.add_shot(cx, scene, staged::pose_of(&stage.camera), true);
+                    if let Some(s) = cx.session.project.film.shots.last_mut() {
+                        s.secs = s.secs.max(secs);
+                    }
+                }
+                let Some((i, t)) = self.now(&cx.session.project.film) else { return };
+                self.add_act(cx, i, kid, t, &label, clips);
+                if let Sel::Act { shot, kid, id } = self.sel
+                    && let Some(s) = cx.session.project.film.shot_mut(shot)
+                    && let Some(a) = s.role_mut(kid).acts.iter_mut().find(|a| a.id == id)
+                {
+                    a.looping = looping;
+                }
+                self.reveal = true;
             }
             Action::SoundToFilm(pick) => {
                 let film = &mut cx.session.project.film;

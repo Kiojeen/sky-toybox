@@ -145,6 +145,7 @@ impl Director {
         if let Some(e) = &self.lib.error {
             bail!("Sky could not be read: {e}");
         }
+        self.lib.follow_animations(&self.project.animations);
         self.fresh_text();
         let busy = matches!(tool, "look" | "preview" | "set_scene" | "set_kid" | "set_prop" | "set_shot" | "open_film" | "set_film" | "undo" | "find" | "film" | "export");
         ensure!(!(busy && self.is_writing()), "the film is being written ({}); wait with export_status, or stop it with export_stop", self.progress());

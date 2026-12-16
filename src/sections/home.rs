@@ -47,6 +47,7 @@ fn starts(s: Section, cx: &Cx) -> Vec<(&'static str, Vec<Action>)> {
             ("Write a message", vec![Action::ShowDesigns(Mode::Messages)]),
         ],
         Section::Live => vec![("Look into the game", vec![])],
+        Section::Animate => vec![("Make an animation", vec![])],
         Section::Film => vec![("Open the timeline", vec![]), ("Film this scene", vec![Action::ShotFromView])],
         Section::Textures => vec![("Browse textures", vec![])],
         Section::Audio => vec![("Browse sounds", vec![])],

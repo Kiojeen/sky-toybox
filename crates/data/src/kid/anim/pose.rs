@@ -72,6 +72,17 @@ pub fn build_pose_matrices_from_locals(
     anim_bone_parents: &[Option<usize>],
     locals: &[LocalTransform],
 ) -> (Vec<Mat4>, Vec<Mat4>) {
+    pose_matrices(bones, anim_bone_names, anim_bone_parents, locals, true)
+}
+
+/// The same; without `stay`, hips that were moved far on purpose are left there.
+pub(super) fn pose_matrices(
+    bones: &[Bone],
+    anim_bone_names: &[String],
+    anim_bone_parents: &[Option<usize>],
+    locals: &[LocalTransform],
+    stay: bool,
+) -> (Vec<Mat4>, Vec<Mat4>) {
     let n = bones.len();
     if n == 0 {
         return (Vec::new(), Vec::new());
@@ -144,9 +155,9 @@ pub fn build_pose_matrices_from_locals(
         })
         .or_else(|| bones.iter().position(|b| is_pelvis(&b.name)).map(|i| posed_world[i]));
     let mut pelvis_xz = Vec3::ZERO;
-    if let Some(pelvis) = pelvis {
+    if let Some(pelvis) = pelvis.filter(|_| stay) {
         let p = pelvis.w_axis;
-        if p.x.abs() > 2.5 || p.z.abs() > 2.5 {
+        if p.x.abs() > WANDER || p.z.abs() > WANDER {
             pelvis_xz = Vec3::new(p.x, 0.0, p.z);
         }
     }

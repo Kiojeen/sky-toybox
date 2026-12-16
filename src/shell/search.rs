@@ -210,6 +210,7 @@ fn find(text: &str, lib: &Library, session: &Session, music: &Music) -> Vec<Hit>
         }),
         PER_KIND,
     );
+    group(&mut project.animations.iter().map(|a| (Icon::Animate, a.name.clone(), "Your animation".to_owned(), String::new(), vec![Action::OpenAnimation(a.id)])), PER_KIND);
     if words.is_empty() {
         return all;
     }

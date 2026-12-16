@@ -2,10 +2,10 @@
 
 use super::gizmo::{AXES, GRAB, Lens, draw_ring, ring, segment_distance, value_tag};
 use super::{Stage, Tool};
-use crate::core::project::Project;
 use egui::{Align2, Color32, FontId, Painter, Stroke};
 use glam::{EulerRot, Quat, Vec3};
-use data::kid::pose::{EDITABLE_BONES, bone_hierarchy_edges};
+use data::kid::pose::{CustomPoseState, EDITABLE_BONES, bone_hierarchy_edges};
+use data::scene::AvatarSceneTransform;
 use ui::palette;
 
 /// The part of a joint being dragged: an axis, or 3 for both sideways axes at once.
@@ -13,8 +13,7 @@ pub(super) type PoseDrag = usize;
 
 impl Stage {
     /// Draws the joints and works them. True while one is held.
-    pub(super) fn pose_handles(&mut self, painter: &Painter, lens: &Lens, project: &mut Project) -> bool {
-        let Some(kid) = project.kid_mut() else { return false };
+    pub(super) fn pose_handles(&mut self, painter: &Painter, lens: &Lens, pose: &mut CustomPoseState, turned: AvatarSceneTransform) -> bool {
         let joints = &self.render.posed_joints;
         for (a, b) in bone_hierarchy_edges() {
             if let (Some(a), Some(b)) = (joints.get(*a).and_then(|p| lens.screen(*p)), joints.get(*b).and_then(|p| lens.screen(*p))) {
@@ -28,7 +27,7 @@ impl Stage {
         let mut over_joint = None;
         for (id, label, _) in EDITABLE_BONES {
             let Some(p) = joints.get(*id).and_then(|p| lens.screen(*p)) else { continue };
-            let picked = kid.pose.selected_bone == *id;
+            let picked = pose.selected_bone == *id;
             let over = self.view.pose_drag.is_none() && over_joint.is_none() && lens.near(p, GRAB);
             if over {
                 over_joint = Some(*id);
@@ -44,12 +43,12 @@ impl Stage {
 
         let tilt = Quat::from_euler(
             EulerRot::YXZ,
-            kid.at.yaw_deg.to_radians(),
-            kid.at.pitch_deg.to_radians(),
-            kid.at.roll_deg.to_radians(),
+            turned.yaw_deg.to_radians(),
+            turned.pitch_deg.to_radians(),
+            turned.roll_deg.to_radians(),
         );
         let moving = self.tool == Tool::Move;
-        let bone = if moving { "M_hip" } else { kid.pose.selected_bone.as_str() };
+        let bone = if moving { "M_hip" } else { pose.selected_bone.as_str() };
         let Some(at) = joints.get(bone).copied() else { return false };
         let Some(c) = lens.screen(at) else { return false };
         let mut grip = None;
@@ -95,10 +94,10 @@ impl Stage {
             let moved = lens.delta;
             let text = if moving {
                 let by = moved.dot(tangent[i.min(2)]) * lens.world_size(at, 1.0);
-                kid.pose.hip_offset[i.min(2)] += by;
-                format!("{} {:+.1}", ["X", "Y", "Z"][i.min(2)], kid.pose.hip_offset[i.min(2)])
+                pose.hip_offset[i.min(2)] += by;
+                format!("{} {:+.1}", ["X", "Y", "Z"][i.min(2)], pose.hip_offset[i.min(2)])
             } else {
-                let e = kid.pose.selected_euler_mut();
+                let e = pose.selected_euler_mut();
                 if i < 3 {
                     e[i] = (e[i] + moved.dot(tangent[i]) * 0.85).clamp(-180.0, 180.0);
                 } else {
@@ -107,7 +106,7 @@ impl Stage {
                 }
                 format!("{:+.0}°", if i < 3 { e[i] } else { e[0] })
             };
-            kid.pose.enabled |= moved != egui::Vec2::ZERO;
+            pose.enabled |= moved != egui::Vec2::ZERO;
             if let Some(p) = lens.pointer {
                 value_tag(painter, p + egui::vec2(16.0, 14.0), &text);
             }
@@ -116,11 +115,11 @@ impl Stage {
         if lens.pressed {
             if let Some(id) = over_joint {
                 // A second press on the picked joint bends it freely.
-                if kid.pose.selected_bone == id && !moving {
+                if pose.selected_bone == id && !moving {
                     self.view.pose_drag = Some(3);
                 }
-                kid.pose.selected_bone = id.to_owned();
-                kid.pose.enabled = true;
+                pose.selected_bone = id.to_owned();
+                pose.enabled = true;
                 return true;
             }
             if let Some(i) = grip {

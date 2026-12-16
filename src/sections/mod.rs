@@ -1,6 +1,7 @@
 //! One module per section. Each draws its own part of the window and shares the stage, the
 //! project and the library through [`Cx`].
 
+pub mod animate;
 pub mod audio;
 pub mod film;
 pub mod home;
@@ -59,6 +60,7 @@ pub trait Pane {
 }
 
 pub struct Sections {
+    pub animate: animate::Animate,
     pub audio: audio::Sounds,
     pub home: home::Home,
     pub live: live::Live,
@@ -72,7 +74,7 @@ pub struct Sections {
 
 impl Sections {
     pub fn new(prefs: &Prefs) -> Self {
-        Self { audio: audio::Sounds::new(prefs), home: home::Home::default(), live: live::Live::new(prefs), music: music::Music::new(prefs), studio: studio::Studio::new(prefs), film: film::Film::new(prefs), print: print::Print::new(prefs), spaces: spaces::Spaces::new(prefs), textures: textures::Textures::new(prefs) }
+        Self { animate: animate::Animate::new(prefs), audio: audio::Sounds::new(prefs), home: home::Home::default(), live: live::Live::new(prefs), music: music::Music::new(prefs), studio: studio::Studio::new(prefs), film: film::Film::new(prefs), print: print::Print::new(prefs), spaces: spaces::Spaces::new(prefs), textures: textures::Textures::new(prefs) }
     }
 
     pub fn get(&mut self, section: Section) -> &mut dyn Pane {
@@ -83,6 +85,7 @@ impl Sections {
             }
             Section::Spaces => &mut self.spaces,
             Section::Live => &mut self.live,
+            Section::Animate => &mut self.animate,
             Section::Film => &mut self.film,
             Section::Textures => &mut self.textures,
             Section::Audio => &mut self.audio,

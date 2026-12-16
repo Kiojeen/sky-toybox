@@ -249,6 +249,13 @@ fn describe(a: &Project, b: &Project) -> &'static str {
             std::cmp::Ordering::Equal => "sheet edit",
         };
     }
+    if a.animations != b.animations {
+        return match b.animations.len().cmp(&a.animations.len()) {
+            std::cmp::Ordering::Greater => "add animation",
+            std::cmp::Ordering::Less => "delete animation",
+            std::cmp::Ordering::Equal => "animation",
+        };
+    }
     if a.scenes.len() != b.scenes.len() {
         return if b.scenes.len() > a.scenes.len() { "add scene" } else { "delete scene" };
     }

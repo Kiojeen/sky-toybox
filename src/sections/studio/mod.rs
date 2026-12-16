@@ -13,7 +13,7 @@ mod looks;
 mod outfit;
 mod place;
 pub mod playback;
-mod pose;
+pub mod pose;
 mod props;
 pub mod spots;
 pub mod style;
@@ -246,7 +246,7 @@ impl Pane for Studio {
         props::take_files(cx, stage);
         let frozen = panels.capture.frozen(&cx.session.project);
         let recording = frozen.is_some();
-        let opts = ViewOpts { tools: !recording, pose: pose::posing(&cx.session.project), steer: !recording, show: frozen };
+        let opts = ViewOpts { tools: !recording, pose: pose::posing(&cx.session.project), steer: !recording, actor: None, show: frozen };
         let out = stage.view(&mut view, cx, opts);
         if dock.is_showing(P::Capture) {
             panels.capture.draw_frame(&view, out.rect, &cx.prefs.capture);
