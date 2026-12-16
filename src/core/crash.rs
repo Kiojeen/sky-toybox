@@ -16,18 +16,16 @@ pub fn install() {
     std::panic::set_hook(Box::new(move |info| {
         before(info);
         let thread = std::thread::current();
-        let text = format!(
-            "{} {} on {}\nthread {}: {info}\n\n{}\n",
-            super::APP_NAME,
-            env!("CARGO_PKG_VERSION"),
-            std::env::consts::OS,
-            thread.name().unwrap_or("unnamed"),
-            std::backtrace::Backtrace::force_capture(),
-        );
-        let to = file();
-        let _ = to.parent().map(std::fs::create_dir_all);
-        let _ = std::fs::write(to, text);
+        note(&format!("thread {}: {info}\n\n{}", thread.name().unwrap_or("unnamed"), std::backtrace::Backtrace::force_capture()));
     }));
+}
+
+/// Leaves `what` behind for the next start, with the version and system it happened on.
+pub fn note(what: &str) {
+    let text = format!("{} {} on {}\n{what}\n", super::APP_NAME, env!("CARGO_PKG_VERSION"), std::env::consts::OS);
+    let to = file();
+    let _ = to.parent().map(std::fs::create_dir_all);
+    let _ = std::fs::write(to, text);
 }
 
 /// What the last run that stopped on an error left behind.

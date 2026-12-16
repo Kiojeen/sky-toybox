@@ -529,9 +529,10 @@ pub fn run(file: Option<PathBuf>) -> eframe::Result {
         ..Default::default()
     };
     if let egui_wgpu::WgpuSetup::CreateNew(setup) = &mut options.wgpu_options.wgpu_setup {
+        setup.instance_descriptor.backends = render::headless::backends();
         setup.device_descriptor = std::sync::Arc::new(|adapter| render::headless::device_descriptor(adapter));
     }
-    eframe::run_native(
+    let ran = eframe::run_native(
         crate::core::APP_NAME,
         options,
         Box::new(|cc| {
@@ -539,5 +540,10 @@ pub fn run(file: Option<PathBuf>) -> eframe::Result {
             app.actions.extend(file.map(Action::Open));
             Ok(Box::new(app))
         }),
-    )
+    );
+    // Windows has no terminal to show this in.
+    if let Err(e) = &ran {
+        crate::core::crash::note(&format!("could not start: {e}"));
+    }
+    ran
 }

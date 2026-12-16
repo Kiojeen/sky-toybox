@@ -44,6 +44,12 @@ You need the game installed (the Steam version is found by itself; for another p
 folder in the preferences or set `SKY_PATH`) and a graphics card with Vulkan, Metal or DirectX 12.
 The game's folder is only read, never written to.
 
+On Windows the app draws with DirectX 12, or with Vulkan or OpenGL where no card does DirectX 12.
+Set `WGPU_BACKEND` to `dx12`, `vulkan` or `gl` to choose. If it stops on an error, what happened is
+in `crash.txt`: `%APPDATA%\sky-toybox` on Windows, `~/.local/share/sky-toybox` on Linux and
+`~/Library/Application Support/sky-toybox` on macOS. A crash inside a graphics driver leaves nothing
+there; Windows lists it in Event Viewer.
+
 The app goes online only if you use **Load from the game** or **Post to the game** in Spaces, or
 press **Use and check** in the Account window, and then only to the game's own servers with the
 session you pasted. The session is kept in memory until the app closes and is never saved.
