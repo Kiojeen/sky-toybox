@@ -358,7 +358,7 @@ impl Environment {
             atmosphere_sun: self.sun_color,
             atmosphere_sample: (1.0 - up.y).powi(5),
             moon: self.sun_to_moon,
-            point_light: self.point_color * self.point_intensity * 0.01,
+            point_light: self.point_color * self.point_intensity / 1000.0,
             surroundings: 0.0,
             night: (1.0 - luma(self.sun_color * self.sun_intensity) * 4.0).clamp(0.0, 1.0),
             lut: [t[4], t[3], t[2], t[1], t[0]],

@@ -209,19 +209,22 @@ def shade_rock(k, names):
     return c, smoothstep(0.1, 0.5, k.weight)
 
 
-def shade_sand(k, names, snow=False):
+def sun_glint(s, l_dot_h):
+    s2 = s * s
+    q = 1.0 - s2 * 0.99609375
+    return (0.00390625 / (q * q * math.pi + 0.001)) * (0.94 * power(1.051 - l_dot_h, 5.0) + 0.06) / (s2 * 0.985375 + 0.015625)
+
+
+def shade_sand(k, names):
     p, n0, v, l = k.p * k.scale, k.n, k.v, val(REALM['to_sun'])
     mask = ground(names[2], p.x * 2.4, p.z * 2.4)[0].x
     cover = mix(power(smoothstep(0.0, 0.65, k.weight), mask * 4.0 + 0.75), 1.0, step(0.999, k.weight))
-    nt = ground(names[0], p.x if snow else p.x * 2.0, p.z * (0.5 if snow else 2.0))[0] * 2.0 - 1.0
+    nt = ground(names[0], p.x * 2.0, p.z * 2.0)[0] * 2.0 - 1.0
     # Single glinting grains have no place in a painting: a stroke on one would be all white.
     ripple = vec3(nt.x, 0.0, nt.y) * mix(0.12, 1.0, op('greater', vabs(style_index() - VAN_GOGH), 0.5))
     n = normalize(mix(normalize(n0 * 6.0 + ripple), n0, clamp(k.dist * 0.005)))
     h1 = normalize(v + l * 1.025)
-    s = vmax(dot(normalize(n0 * 0.4 + ripple * 2.0), h1), 0.0)
-    s2 = s * s
-    q = 1.0 - s2 * 0.99609375
-    sparkle = (0.00390625 / (q * q * math.pi + 0.001)) * (0.94 * power(1.051 - vmax(dot(l, h1), 0.0), 5.0) + 0.06) / (s2 * 0.985375 + 0.015625)
+    sparkle = sun_glint(vmax(dot(normalize(n0 * 0.4 + ripple * 2.0), h1), 0.0), vmax(dot(l, h1), 0.0))
     sun = k.sun_color * (k.sunlit * vmax(dot(n, l), 0.0) * (1.0 + sparkle))
     r2 = 0.3 + 0.35 * vmin(log2(k.dist / 30.0 + 1.0), 1.0)
     r2 = r2 * r2
@@ -231,14 +234,33 @@ def shade_sand(k, names, snow=False):
     d2 = h2 * (r2 * r2 - 1.0) + 1.0
     sheen = ((r2 * r2) / (d2 * d2 * math.pi + 0.001)) * (0.8 * power(1.051 - nv, 5.0) + 0.2) / (h2 * (1.001 - r2 * 0.25) + r2 * 0.25)
     sheen = (nv + sheen) / (vmax(dot(n0 * 5.0 + ripple, v), 0.0) * 0.2 + 0.06)
-    c = (sun + k.light * sheen) * k.paint
-    if snow:
-        c = c + k.paint * k.light * (0.8 * vmax(1.0 - dot(v, n0), 0.0))
-    return c, cover
+    return (sun + k.light * sheen) * k.paint, cover
 
 
 def shade_snow(k, names):
-    return shade_sand(k, names, snow=True)
+    """Without the app's flashing grains, which change with every pixel."""
+    p, n0, v, l = k.p * k.scale, k.n, k.v, val(REALM['to_sun'])
+    mask = ground(names[2], p.x * 2.4, p.z * 2.4)[0].x
+    cover = mix(power(smoothstep(0.0, 0.65, k.weight), mask * 4.0 + 0.75), 1.0, step(0.999, k.weight))
+    wave = ground(names[1], p.x, p.z * 0.5)[0] * 2.0 - 1.0
+    grain = ground(names[0], p.x, p.z * 0.5)[0] * 2.0 - 1.0
+    ripple = vec3(wave.x, 0.0, wave.y) * mix(0.12, 1.0, op('greater', vabs(style_index() - VAN_GOGH), 0.5))
+    n = normalize(n0 * 6.0 + ripple)
+    sunward = vmax(dot(n0, l), 0.0)
+    h = normalize(v + l * 1.025)
+    glint = sun_glint(vmax(dot(normalize(n0 * 0.4 + ripple * 2.0), h), 0.0), vmax(dot(l, h), 0.0))
+    sun = k.sun_color * (k.sunlit * (vmax(dot(n, l), 0.0) + sunward) * (1.0 + glint))
+    soft = vabs(dot(grain, n0)) * 1.5 * vmax(n0.y * 0.3 + 0.7, 0.0)
+    r2 = 0.3 + 0.35 * vmin(log2(k.dist / 30.0 + 1.0), 1.0)
+    r2 = r2 * r2
+    nv = vmax(dot(n, v), 0.0)
+    d = 0.01 * (r2 * r2 - 1.0) + 1.0
+    shine = (r2 * r2) / (d * d * math.pi + 0.001) * (0.16 * power(1.051 - nv, 5.0) + 0.2) / (0.01 * (1.001 - r2 * 0.25) + r2 * 0.25)
+    sheen = (0.3 * sunward + nv + 0.5 * shine) / (0.2 * vmax(dot(n0 * 5.0 + ripple, v), 0.0) + 0.06)
+    below = k.paint * 0.5 * (k.light + k.sun_color * (k.sunlit * sunward))
+    lit = 0.35 * k.sunlit + 0.05
+    through = below * ((2.0 - lit) * (soft * lit + 0.8) * vmax(1.0 - dot(v, n0), 0.0))
+    return (sun + k.light * sheen + through) * k.paint, cover
 
 
 def shade_grass(k, names):
@@ -262,6 +284,9 @@ def shade_grass(k, names):
     return c * (1.0 + cover * (cover - 1.0)), cover
 
 
+CLOUD_DENSITY = 0.015  # as the app's clouds
+
+
 def shade_bank(k, names):
     """The app's cloud volume, lit where the baked surface is: the volume itself is not exported."""
     def soft(p): return V(node('ShaderNodeTexNoise', {'Vector': p, 'Scale': 1.0, 'Detail': 0.0}).outputs[0])
@@ -274,7 +299,7 @@ def shade_bank(k, names):
     facing = dot(k.n, to_sun)
     steps = ((0.3125, 0.35), (0.625, 0.7), (1.25, 0.7), (2.5, 0.7), (5.0, 0.7))
     inside = sum(vmax(0.05 - much * (facing * step + step * step / PUFF), 0.0) for step, much in steps)
-    shadow = exp2(power(inside, 0.5) * -2.75)
+    shadow = exp2(power(inside * CLOUD_DENSITY, 0.5) * -2.75)
     by_sun = power(vmax(k.rough, 1e-4), (grain - 0.5) / (k.dist * 0.03 + 1.5) + 1.0)
     lit = k.sunlit * shadow
     g = mix(0.2, 0.005, lit)

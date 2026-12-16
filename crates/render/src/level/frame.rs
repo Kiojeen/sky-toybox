@@ -8,7 +8,7 @@ use data::game::terrain::TerrainKind;
 
 use super::LevelRenderer;
 use super::cull::View;
-use super::input::FrameInput;
+use super::input::{BALLS_EACH, Caster, FrameInput};
 use super::plants::GpuMeadow;
 use super::targets::Targets;
 use super::upload::{CloudGpu, DrawItem, GpuScene, TerrainDraw};
@@ -19,9 +19,14 @@ use super::upload::{CloudGpu, DrawItem, GpuScene, TerrainDraw};
 const CLOUD_WIND: Vec3 = Vec3::new(10.0, 0.0, 0.0);
 /// `u_cloudWindMoveNoise.w`: how deep the noise erodes the cloud surface, metres.
 pub(super) const CLOUD_NOISE: f32 = 1.5;
+/// `u_cloudMat.w`: how much the clouds shade themselves. The `defaultCloudDensity` of the
+/// levels that state one; at 1 no moonlight comes through and the clouds of Home are black.
+pub(super) const CLOUD_DENSITY: f32 = 0.015;
 
 /// Flames that light what is around them in one frame (`FLAMES` in `common.wgsl`).
 const FLAMES: usize = 32;
+/// Those who cast a shadow in one frame (`CASTERS` in `common.wgsl`).
+const CASTERS: usize = 12;
 /// Metres from the eye beyond which a flame lights nothing.
 const FLAMES_REACH: f32 = 90.0;
 
@@ -55,6 +60,8 @@ pub(super) struct FrameUniform {
     /// The flames that light this frame: place, size; then strength.
     flames: [[f32; 4]; FLAMES],
     glows: [[f32; 4]; FLAMES],
+    crowd: [[f32; 4]; CASTERS],
+    casters: [[[f32; 4]; BALLS_EACH]; CASTERS],
 }
 
 /// `Object` in `common.wgsl`.
@@ -297,6 +304,7 @@ impl LevelRenderer {
             let proj = Mat4::from_translation(ndc.extend(0.0)) * input.proj;
             let mut uniform = frame_uniform(input, targets, proj, rotation, before, eye_moved.extend(pass.weight), pass.reflect);
             uniform.light_up(&burning);
+            uniform.shade(input.casters, input.eye);
             set_buffer(device, encoder, &self.frame_buf, bytemuck::bytes_of(&uniform));
             self.temporal.last_shift = Vec2::new(pass.jitter.x, -pass.jitter.y);
             self.draw_scene(encoder, targets, &visible, &guests, input.eye, reflects);
@@ -554,6 +562,17 @@ impl FrameUniform {
             self.glows[i] = [*part, 0.0, 0.0, 0.0];
         }
     }
+
+    fn shade(&mut self, casters: &[Caster], eye: Vec3) {
+        let mut near: Vec<&Caster> = casters.iter().collect();
+        near.sort_by(|a, b| a.around.truncate().distance_squared(eye).total_cmp(&b.around.truncate().distance_squared(eye)));
+        near.truncate(CASTERS);
+        self.cheap2[3] = near.len() as f32;
+        for (i, c) in near.into_iter().enumerate() {
+            self.crowd[i] = c.around.to_array();
+            self.casters[i] = c.balls.map(|b| b.to_array());
+        }
+    }
 }
 
 fn frame_uniform(
@@ -600,6 +619,8 @@ fn frame_uniform(
         taa: taa.to_array(),
         flames: [[0.0; 4]; FLAMES],
         glows: [[0.0; 4]; FLAMES],
+        crowd: [[0.0; 4]; CASTERS],
+        casters: [[[0.0; 4]; BALLS_EACH]; CASTERS],
     }
 }
 

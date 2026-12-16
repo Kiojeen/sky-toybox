@@ -11,7 +11,7 @@ use data::game::terrain::{self, TerrainKind};
 
 use super::LevelRenderer;
 use super::clouds::CloudVolume;
-use super::frame::{self, CLOUD_NOISE, CloudParams, LayerGpu, ObjectGpu};
+use super::frame::{self, CLOUD_DENSITY, CLOUD_NOISE, CloudParams, LayerGpu, ObjectGpu};
 use super::plants::GpuMeadow;
 use super::scene::{self, SceneData};
 use super::textures::{self, Textures};
@@ -317,7 +317,7 @@ impl LevelRenderer {
             origin: c.origin.extend(c.voxel).to_array(),
             size: size.extend(c.light_voxel()).to_array(),
             wind: [0.0, 0.0, 0.0, CLOUD_NOISE],
-            mat: [1.0; 4],
+            mat: [1.0, 1.0, 1.0, CLOUD_DENSITY],
         };
         let params_buf = Buffers(device).of("cloud params", wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST, &[params])?;
         let sdf = volume("cloud sdf", F::R16Float, c.dims, bytemuck::cast_slice(&c.sdf));

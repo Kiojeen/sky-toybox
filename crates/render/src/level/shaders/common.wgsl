@@ -19,15 +19,20 @@ struct Frame {
     misc: vec4f,           // x = exposure scale, y = night (0..1), z = cloud undulation, w = previous frame valid
     sun: vec4f,            // xy = u_sunSizeIntMoonPhase.xy (size, intensity), zw = u_sunAccess
     cheap: vec4f,          // the painted haze: near, far (m), 1 / (far - near), enabled
-    cheap2: vec4f,         // x = height it gathers below, y = how thick it gets there, z = flames
+    cheap2: vec4f,         // x = height it gathers below, y = how thick it gets there, z = flames, w = casters
     post: vec4f,           // x = weight of the picture, y = of the bloom, z = u_averageProbeColor.w, w = bloom spreads
     prev_view_proj: mat4x4f, // last frame's unjittered eye-relative view-projection (u_viewProjOld)
     taa: vec4f,            // xyz = eye - last eye, w = weight of this frame (1 = no history, < 0 = plain average)
     flames: array<vec4f, FLAMES>, // where, and how tall
     glows: array<vec4f, FLAMES>,  // x = how much of its light counts
+    crowd: array<vec4f, CASTERS>, // a ball around each one who casts a shadow: middle, radius
+    casters: array<vec4f, CASTER_BALLS>, // the balls each of them is made of
 };
 
 const FLAMES: u32 = 32u;
+const CASTERS: u32 = 12u;
+const BALLS_EACH: u32 = 12u;
+const CASTER_BALLS: u32 = 144u;
 
 struct Object {
     model: mat4x4f,
@@ -47,11 +52,6 @@ struct Layer {
     info: vec4u,    // x = flags (1 = selected), y = single-channel textures
     moved: mat4x4f, // from where the vertices were baked to where they are now
 };
-
-@group(0) @binding(0) var<uniform> frame: Frame;
-@group(0) @binding(1) var samp: sampler;
-@group(0) @binding(2) var<storage, read> objects: array<Object>;
-@group(0) @binding(3) var<storage, read> layers: array<Layer>;
 
 const PI: f32 = 3.14159265;
 const FLAG_SELECTED: u32 = 1u;
@@ -93,6 +93,99 @@ fn flame_light(p: vec3f, n: vec3f) -> vec3f {
     }
     return FLAME_GLOW * sum * max(frame.post.z, 0.004);
 }
+
+// The warm light in every kid's chest, on what is around them. It is the same by day and by night, so
+// only dark places show it. How far it reaches was read off pictures of the game.
+fn hearts_light(p: vec3f, n: vec3f) -> vec3f {
+    var sum = 0.0;
+    for (var i = 0u; i < u32(frame.cheap2.w); i++) {
+        let chest = frame.casters[i * BALLS_EACH + CHEST];
+        if chest.w <= 0.0 {
+            continue;
+        }
+        let to = chest.xyz - p;
+        let d2 = max(dot(to, to), 1e-4);
+        let edge = 0.06 / (HEART_REACH * HEART_REACH);
+        sum += clamp((0.06 / d2 - edge) / (1.0 - edge), 0.0, 1.0) * (0.5 + 0.5 * dot(n, to * inverseSqrt(d2)));
+    }
+    return HEART_GLOW * sum;
+}
+
+// The same light as it shines through skin and cloth, `to` metres from the heart.
+fn heart_within(to: vec3f, v: vec3f) -> vec3f {
+    let across = to - v * dot(to, v);
+    let far = 0.5 * (0.6 * length(to) + length(across));
+    return vec3f(1.0, 0.16, 0.01) * (0.005 * pow(1.0 - smoothstep(0.03, 0.45, far), 4.0));
+}
+
+// A kid after the game's Avatar shader. `shut`: how closed the place on the body is to the sun and to
+// the sky and how thick it is, as light has to find its way; `soft`: one over the colour it goes
+// through. `sun` is the sunlight that gets here, the other three what comes from all around: to the
+// place itself, from behind the body, and from where it mirrors.
+fn kid_look(albedo: vec3f, rough: f32, metal: f32, shut: vec3f, soft: vec3f, n: vec3f, v: vec3f, to_sun: vec3f,
+        sun: vec3f, here: vec3f, behind: vec3f, mirrored: vec3f, edge: f32, rim: f32) -> vec3f {
+    let sunny = smoothstep(0.25, 0.75, exp2(-1.6875 * shut.x));
+    let spec_color = mix(albedo * 0.015 + vec3f(0.035), albedo, metal);
+    let body = albedo * (1.0 - metal);
+    let facing = dot(n, to_sun);
+    let lit = clamp(1.25 * facing, 0.0, 1.0);
+    let nv = clamp(dot(n, v), 0.0, 1.0);
+    let h = normalize(v + to_sun);
+    let spec = fresnel(spec_color, dot(v, h)) * ggx(max(dot(n, h), 0.0), nv, max(facing, 0.0), rough);
+    // Sunlight, some of which finds its way through skin and cloth.
+    let through = 0.666 * exp2(-soft * sqrt(4.0 * shut.x)) * body;
+    var c = 2.0 * sun * ((0.5 * lit * body + spec) * sunny + through);
+    c += 3.0 * PROBE * exp2(-soft * sqrt(1.25 * shut.y)) * body * here;
+    c += 6.0 * PROBE * exp2(-soft * sqrt(2.5 * shut.z)) * body * behind;
+    let c4 = vec4f(1.0416666, 0.475, 0.018229166, 0.25) * (1.0 - rough);
+    let ab = c4.zw + vec2f(-0.015625, 0.75);
+    let a = c4.x * min(c4.y, exp2(-9.28 * nv)) + ab.x;
+    let mirror = clamp(vec3f(a) + spec_color * (ab.y - a), vec3f(0.0), vec3f(1.0));
+    c += mirrored * mirror * 2.0 * mix(1.0, nv * nv, 1.0 - exp2(-2.0 * shut.z));
+    return c + c * 20.0 * rim * pow(clamp(1.0 - nv - edge, 0.0, 1.0), 6.0) * lit;
+}
+
+// What those who walk around leave of the sun (x) and of the light from all sides (y). As in the
+// game, somebody is a few balls: in the sun's way they cast a shadow that softens with distance,
+// and close to the ground they keep some of the sky from it.
+fn left_by_casters(p: vec3f, n: vec3f) -> vec2f {
+    var left = vec2f(1.0);
+    let l = -frame.sun_dir.xyz;
+    for (var i = 0u; i < u32(frame.cheap2.w); i++) {
+        let all = frame.crowd[i].xyz - p;
+        let reach = frame.crowd[i].w;
+        let ahead = dot(all, l);
+        let d2 = dot(all, all);
+        let shaded = ahead > -reach && ahead < CAST_FAR && d2 - ahead * ahead < (reach + 0.4) * (reach + 0.4);
+        if !shaded && d2 > 9.0 * reach * reach {
+            continue;
+        }
+        for (var k = i * BALLS_EACH; k < (i + 1u) * BALLS_EACH; k++) {
+            let ball = frame.casters[k];
+            let to = ball.xyz - p;
+            let near2 = max(dot(to, to), 1e-4);
+            let t = dot(to, l);
+            if t > 0.0 {
+                let soft = 0.02 + 0.03 * t;
+                let side = sqrt(max(near2 - t * t, 0.0));
+                let open = smoothstep(ball.w - soft, ball.w + soft, side);
+                left.x *= mix(open, 1.0, smoothstep(0.4 * CAST_FAR, CAST_FAR, t));
+            }
+            let covers = min(ball.w * ball.w / near2, 1.0) * max(dot(n, to * inverseSqrt(near2)), 0.0);
+            left.y *= 1.0 - 0.8 * covers;
+        }
+    }
+    return vec2f(left.x, left.y * (0.25 * left.x + 0.75));
+}
+
+// The ball at the heart, see `Caster`.
+const CHEST: u32 = 1u;
+const HEART_REACH: f32 = 2.2;
+const HEART_GLOW: vec3f = vec3f(0.14, 0.045, 0.016);
+// The game's picture of the surroundings is this much of what we take for it.
+const PROBE: f32 = 0.45;
+// Metres a shadow is seen at.
+const CAST_FAR: f32 = 12.0;
 
 const FLAME_GLOW: vec3f = vec3f(14.0, 5.6, 1.7);
 const FLAME_REACH: f32 = 5.0;

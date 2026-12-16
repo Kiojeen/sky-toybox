@@ -18,6 +18,7 @@ use data::game::mesh;
 use data::game::terrain;
 
 use super::clouds::{self, CloudVolume};
+use super::light_field::LightField;
 use super::par;
 use super::plants::Meadow;
 use super::scene::{
@@ -356,10 +357,9 @@ fn light_object(level: &Level, baked: Option<&BakedLevel>, meshes: &[MeshData], 
 
 fn make_layer(level: &Level, textures: &mut TextureTable, material: u8, indices: Vec<u32>) -> TerrainLayer {
     let mut def = terrain::builtin(material);
-    // A level colour of exactly (1, 1, 1) is the editor default, not a choice: the engine's own
-    // material colour applies then.
-    if let Some(m) = level.terrain_materials.get(&material).filter(|m| m.base_color != Vec3::ONE) {
-        def.color = m.base_color;
+    // The level's colour tints the engine's own; most levels leave it at (1, 1, 1).
+    if let Some(m) = level.terrain_materials.get(&material) {
+        def.color *= m.base_color;
     }
     let tex = [
         textures.get(Some(def.top), TEX_FLAT_NORMAL),
@@ -466,8 +466,13 @@ fn assemble(
     let plants = terrain.as_ref().and_then(|t| {
         Meadow::new(&level.plants, &t.vertices, t.layers.iter().map(|l| (l.material, l.def.color, &l.indices[..])))
     });
+    let light = LightField::new(terrain.as_ref(), &objects, &meshes, |o| {
+        let placed = &level.objects[objects[o].object];
+        placed.enabled.then_some(placed.transform)
+    });
     progress.done.store(TOTAL, Ordering::Relaxed);
     Ok(SceneData {
+        light: std::sync::Arc::new(light),
         level,
         terrain,
         meshes,

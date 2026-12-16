@@ -17,7 +17,8 @@ use data::game::flames;
 use data::game::events::{self, LevelEvent};
 use data::game::terrain::TerrainKind;
 use crate::level::scene::{SceneData, event_state};
-use crate::level::{FrameInput, FrameMode, HostTarget, LevelRenderer};
+use crate::level::light_field::{LightField, LocalLight};
+use crate::level::{Caster, FrameInput, FrameMode, HostTarget, LevelRenderer};
 
 /// Near plane of the level camera, in level units (the studio's 0.2).
 const LEVEL_NEAR: f32 = 0.2 / LEVEL_SCALE;
@@ -47,6 +48,8 @@ pub struct LevelFrame<'a> {
     pub transparent_sky: bool,
     /// The studio's exposure on top of the level's own.
     pub exposure: f32,
+    /// Those whose shadow falls on it, in the level's metres (see [`LevelLayer::to_level`]).
+    pub casters: &'a [Caster],
 }
 
 pub struct LevelLayer {
@@ -93,6 +96,9 @@ struct Loaded {
     /// Whether `sync_pieces` ran since the upload.
     synced: bool,
     last_time: Option<f32>,
+    light: std::sync::Arc<LightField>,
+    /// Light asked for before, by place: props stand still, and the field takes a while to ask.
+    lights: std::collections::HashMap<[u32; 3], LocalLight>,
 }
 
 /// What there is to choose in a level.
@@ -190,6 +196,8 @@ impl LevelLayer {
             any_shown: true,
             synced: false,
             last_time: None,
+            light: scene.light.clone(),
+            lights: Default::default(),
         });
         Ok(())
     }
@@ -276,6 +284,32 @@ impl LevelLayer {
             let model = studio.map_or(own, |m| level.to_level * m);
             renderer.set_object_model(queue, i, model);
         }
+    }
+
+    /// Whether a frame would show any of it.
+    pub fn is_shown(&self) -> bool {
+        self.level.as_ref().is_some_and(|l| l.any_shown)
+    }
+
+    /// From the studio to the level's own metres.
+    pub fn to_level(&self) -> Mat4 {
+        self.level.as_ref().map_or(Mat4::IDENTITY, |l| l.to_level)
+    }
+
+    /// The baked light at the studio point `at`.
+    pub fn local_light(&mut self, at: Vec3) -> LocalLight {
+        let Some(level) = self.level.as_mut() else { return LocalLight::OPEN };
+        if level.lights.len() > 4096 {
+            level.lights.clear();
+        }
+        let (field, p) = (&level.light, level.to_level.transform_point3(at));
+        *level.lights.entry(at.to_array().map(f32::to_bits)).or_insert_with(|| field.at(p))
+    }
+
+    /// What shaders need to light their own things as the last frame was lit: its uniforms and
+    /// the exposure.
+    pub(crate) fn bindings(&self) -> Option<(&wgpu::Buffer, &wgpu::TextureView)> {
+        self.renderer.as_ref().map(|r| (r.frame_buffer(), r.exposure_view()))
     }
 
     /// The level's light where the studio point `at` is, for the "Map Matched" lighting.
@@ -368,6 +402,7 @@ impl LevelLayer {
             hidden: &hidden,
             hidden_layers: &level.hidden_layers,
             selected: &[],
+            casters: frame.casters,
         };
         let host = HostTarget {
             color: target.color,

@@ -135,6 +135,7 @@ fn with_input<T>(
         hidden,
         hidden_layers: &[],
         selected,
+        casters: &[],
     })
 }
 
@@ -552,4 +553,3 @@ fn ground_pictures() {
         }
     }
 }
-

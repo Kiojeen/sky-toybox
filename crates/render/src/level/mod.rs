@@ -20,7 +20,7 @@
 //!
 //! What lives where: [`input`] what a frame is made from, `frame` the passes, `temporal` jitter,
 //! history and exposure, `host` pass 7, `pipelines` / `targets` the GPU objects, `upload` /
-//! `textures` a level's GPU copy, [`guests`] what visits it, `probe` reading back, `cull` visibility, `plants` grass and flowers; [`load`](mod@load),
+//! `textures` a level's GPU copy, [`guests`] what visits it, `probe` reading back, [`light_field`] the baked light where somebody stands, `cull` visibility, `plants` grass and flowers; [`load`](mod@load),
 //! [`scene`] and [`clouds`] the CPU side.
 
 pub mod clouds;
@@ -29,6 +29,7 @@ mod frame;
 pub mod guests;
 mod host;
 pub mod input;
+pub mod light_field;
 mod load;
 mod par;
 mod pipelines;
@@ -48,14 +49,21 @@ mod tests;
 use glam::{Mat4, Vec3};
 
 pub use host::{HostTarget, host_depth, view_distance};
-pub use input::{FrameInput, FrameMode};
+pub use input::{BALLS_EACH, Caster, FrameInput, FrameMode};
 pub(crate) use upload::object_look;
+
+/// What the level's light does, for shaders of others who want it: they bind the frame as `frame`.
+pub(crate) const COMMON_WGSL: &str = include_str!("shaders/common.wgsl");
+/// Exposure and curve; needs [`LevelRenderer::exposure_view`] bound as `lum_tex`.
+pub(crate) const TONE_WGSL: &str = include_str!("shaders/tone.wgsl");
 
 pub const HDR_FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::Rgba16Float;
 pub const DEPTH_FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::Depth32Float;
 pub const OUTPUT_FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::Rgba8UnormSrgb;
 /// The previous frame's depth, read by the water's reflection march.
 const PREV_DEPTH_FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::R32Float;
+/// Bytes of the frame's uniforms.
+pub(crate) const FRAME_SIZE: u64 = size_of::<frame::FrameUniform>() as u64;
 const LUM_FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::Rg16Float;
 const LUM_SIZE: u32 = 16;
 /// Pictures of half the size each that bright things are spread over.
@@ -102,7 +110,7 @@ impl LevelRenderer {
             device.create_buffer(&wgpu::BufferDescriptor { label: Some(label), size, usage, mapped_at_creation: false })
         };
         let uniform = wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST;
-        let frame_buf = buffer("frame", std::mem::size_of::<frame::FrameUniform>() as u64, uniform);
+        let frame_buf = buffer("frame", FRAME_SIZE, uniform);
         let sampler = |label: &str, address: wgpu::AddressMode, anisotropy_clamp: u16, mipmap_filter: wgpu::MipmapFilterMode| {
             device.create_sampler(&wgpu::SamplerDescriptor {
                 label: Some(label),
@@ -150,6 +158,16 @@ impl LevelRenderer {
             layouts,
             bc_supported,
         }
+    }
+
+    /// The uniforms of the frame drawn last (`Frame` in `common.wgsl`). One buffer for good.
+    pub(crate) fn frame_buffer(&self) -> &wgpu::Buffer {
+        &self.frame_buf
+    }
+
+    /// The luminance its picture is exposed for, one texel. One texture for good.
+    pub(crate) fn exposure_view(&self) -> &wgpu::TextureView {
+        &self.lum1_view
     }
 
     /// Drops the uploaded level (and its GPU memory).

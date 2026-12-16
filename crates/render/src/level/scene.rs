@@ -119,6 +119,8 @@ pub struct SceneData {
     pub ocean_normal: TexId,
     pub bounds_min: Vec3,
     pub bounds_max: Vec3,
+    /// The baked light by place, for what is not part of the level.
+    pub light: std::sync::Arc<super::light_field::LightField>,
     pub missing_meshes: usize,
     pub missing_textures: usize,
 }

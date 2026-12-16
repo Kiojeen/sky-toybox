@@ -18,7 +18,7 @@ From the blend the game works out, once a frame and on the processor:
 * **The sun's colour.** Colour times strength, tinted by the gradient; the higher the sun the less.
 * **The averages.** The sky is sampled in 256 directions for the average colour (what baked sky light is
   multiplied with) and its brightness (what things that glow by themselves are multiplied with).
-* **Lamps.** Colour times strength times 0.01. Where they stand is baked into the meshes: the
+* **Lamps.** Colour times strength divided by 1000. Where they stand is baked into the meshes: the
   `PointLight` nodes are input of the baker and nothing the game draws.
 
 Some environments switch on a *cheap fog* with five tints of its own between a near and a far
@@ -44,6 +44,30 @@ Bloom is a chain of seven halvings. Each step down doubles the mean of its four 
 middle and raises the rest to the power 1.1, so there is no threshold: what is brighter than average
 grows and what is darker fades. Each step up is added to the next larger picture by a share of its
 own.
+
+## The ground
+
+Every ground material has a colour in the program. A level's `LevelMaterial` colour *tints* it: the two
+are multiplied, and most levels leave theirs at white. Home's rock is a mid grey in its file and
+comes out nearly black, with the constellations on the platform paler than the stone.
+
+Clouds shade themselves by five samples towards the sun, times a density. `defaultCloudDensity` is
+0.015 in the levels that state one. At 1 no moonlight comes through and Home's clouds are black.
+
+## Kids and props
+
+The game bakes light on surfaces only and works out a kid's from a small picture of the surroundings.
+Ours comes from the baked light of the floors within a few metres (`level::light_field`): how much of
+the sky, of the sun and of the lamps gets there, whether the sun does itself, and from where most of it
+comes. The game's Avatar formula then makes the picture (`kid_look` in `common.wgsl`), through the
+same haze, exposure and curve as the level. How open each part of a body is was set by comparing
+pictures, since the files have one number where the game has three.
+
+A kid is also twelve balls on their bones. They keep the sun from the ground behind them, softer
+the further away, and some of the sky from the ground close by. The one in the chest is the heart:
+a warm light of fixed strength, on the body and on the ground within two metres. By day it is hardly
+seen; in caves it is most of the light there is. In Live the same balls stand around the heart the game
+names for every kid.
 
 ## Flames and candles
 

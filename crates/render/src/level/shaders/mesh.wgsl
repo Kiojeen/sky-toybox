@@ -122,6 +122,11 @@ fn flame(at: vec2f, v: f32, props: vec4f, outer: vec3f, inner: vec3f) -> Surface
     return Surface(c * props.x, alpha);
 }
 
+// How much of the light around comes from a direction of this height; the ground gives back a little.
+fn from_side(up: f32) -> f32 {
+    return mix(0.3, 1.0, smoothstep(-1.0, 1.0, up));
+}
+
 fn kid(i: MeshOut, front: bool) -> Surface {
     let obj = objects[i.object];
     let dx = dpdx(i.normal);
@@ -145,28 +150,15 @@ fn kid(i: MeshOut, front: bool) -> Surface {
     let to_sun = -frame.sun_dir.xyz;
     // The three numbers of a vertex: how open it is to the sun and to the sky, and how thick.
     let shut = max(-4.0 * log2(clamp(i.color.xzy, vec3f(0.01), vec3f(0.99))), vec3f(0.0));
-    let sunny = smoothstep(0.25, 0.75, exp2(-1.6875 * shut.x));
     let rough = clamp(max(about.x, pow(clamp(max(dot(dx, dx), dot(dy, dy)), 0.0, 1.0), 0.333)), 0.05, 1.0);
-    let metal = about.y;
-    let spec_color = mix(albedo * 0.015 + vec3f(0.035), albedo, metal);
-    let inverse = 1.0 / max(albedo, vec3f(1e-3));
-    let facing = dot(n, to_sun);
-    let lit = clamp(1.25 * facing, 0.0, 1.0);
-    let h = normalize(v + to_sun);
-    let spec = fresnel(spec_color, dot(v, h)) * ggx(max(dot(n, h), 0.0), max(dot(n, v), 0.0), max(facing, 0.0), rough);
-    // Light that has found its way through skin and cloth.
-    let through = exp2(-inverse * sqrt(4.0 * shut.x)) * 0.666 * albedo * (1.0 - metal);
-    let sun = frame.sun_color.rgb * (albedo * (0.5 * sunny * (1.0 - metal) * lit) + spec * sunny + through);
-    let around = i.light0.rgb + frame.point_light.rgb * i.light0.w + flame_light(i.world, n);
-    let sky = around * 1.5 * exp2(-inverse * sqrt(1.25 * shut.y)) * albedo * (1.0 - metal);
-    var c = sun + sky + around * spec_color * (1.0 - rough);
-    let side = abs(dot(n, v));
-    c += c * 20.0 * pow(clamp(1.0 - side - edge, 0.0, 1.0), 6.0) * lit;
+    let around = i.light0.rgb + frame.point_light.rgb * i.light0.w;
+    let here = around * from_side(n.y) + flame_light(i.world, n);
+    let behind = around * from_side(-v.y - 0.25 * n.y);
+    let mirrored = around * from_side(reflect(-v, n).y);
+    var c = kid_look(albedo, rough, about.y, shut, 1.0 / max(albedo, vec3f(1e-3)), n, v, to_sun, frame.sun_color.rgb * i.sun_vis, here, behind, mirrored, edge, 1.0);
     c += c * albedo * about.z * obj.uv2.w;
     // The light in the chest shines through the cloth around it.
-    let heart = 0.5 * 1.6 * distance(i.world, obj.fade.xyz);
-    let warm = pow(1.0 - smoothstep(0.03, 0.45, heart), 4.0);
-    c += vec3f(1.0, 0.16, 0.01) * warm * obj.fade.w * 0.05;
+    c += heart_within(i.world - obj.fade.xyz, v) * obj.fade.w;
     return Surface(c, base.a * obj.tint.a * obj.anim.z);
 }
 
@@ -238,7 +230,8 @@ fn special(i: MeshOut, front: bool) -> Surface {
     }
 }
 
-fn shade(i: MeshOut, front: bool) -> Surface {
+fn shade(baked: MeshOut, front: bool) -> Surface {
+    var i = baked;
     let obj = objects[i.object];
     if obj.info.z >= KID {
         return special(i, front);
@@ -268,6 +261,9 @@ fn shade(i: MeshOut, front: bool) -> Surface {
     if !front {
         n0 = -n0;
     }
+    let left = left_by_casters(i.world, n0);
+    i.sun_vis *= left.x;
+    i.light0 *= left.y;
     // Derivative-based tangent frame (MeshSh).
     var n = n0;
     let r1 = cross(n0, dp_dx);
@@ -318,7 +314,7 @@ fn shade(i: MeshOut, front: bool) -> Surface {
         color = albedo * max(1.0, emissive * 4.0);
     } else {
         let sun = frame.sun_color.rgb * (i.sun_vis * occ) * lt.y * sun_term(albedo_s, metal, spec_color, n, v, rough);
-        let amb = (i.light0.rgb + frame.point_light.rgb * i.light0.w + flame_light(i.world, n))
+        let amb = (i.light0.rgb + frame.point_light.rgb * i.light0.w + flame_light(i.world, n) + hearts_light(i.world, n))
             * ambient_term(albedo_s, metal, spec_color, n, v, i.light2, occ, rough) * lt.x;
         color = sun + amb + albedo_s * (PI * emissive * emissive) * frame.post.z;
     }

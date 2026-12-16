@@ -256,7 +256,7 @@ impl Pipelines {
     pub fn new(device: &wgpu::Device, layouts: &Layouts) -> Self {
         use wgpu::CompareFunction::{Greater, GreaterEqual};
         let shader = |label: &str, body: &str| {
-            let src = format!("{}\n{}", include_str!("shaders/common.wgsl"), body);
+            let src = format!("{}\n{}\n{body}", include_str!("shaders/bindings.wgsl"), super::COMMON_WGSL);
             device.create_shader_module(wgpu::ShaderModuleDescriptor {
                 label: Some(label),
                 source: wgpu::ShaderSource::Wgsl(src.into()),
@@ -269,7 +269,7 @@ impl Pipelines {
         let cloud_shader = |label: &str, body: &str| shader(label, &format!("{}\n{body}", include_str!("shaders/cloud_field.wgsl")));
         let clouds_sh = cloud_shader("clouds.wgsl", include_str!("shaders/clouds.wgsl"));
         let reach_sh = cloud_shader("cloud_reach.wgsl", include_str!("shaders/cloud_reach.wgsl"));
-        let post_sh = shader("post.wgsl", include_str!("shaders/post.wgsl"));
+        let post_sh = shader("post.wgsl", &format!("{}\n{}", super::TONE_WGSL, include_str!("shaders/post.wgsl")));
 
         let layout = |label: &str, groups: &[&wgpu::BindGroupLayout]| pipeline_layout(device, label, groups);
         let frame_only = layout("frame only", &[&layouts.frame]);

@@ -198,3 +198,71 @@ fn a_level_takes_its_light_events_and_parts_from_the_scene() {
     });
     assert!(off(&all) > 0.002, "events bring something: {}", off(&all));
 }
+
+/// A kid in levels, for holding against pictures of the game. `TOYBOX_VIEWS` lists
+/// `level[:x,y,z[:yaw:pitch:distance]]`, the place in the level's own metres; without one the kid stands
+/// where the game starts. Writes to `TOYBOX_SHOT_DIR`.
+#[test]
+fn what_is_worn_on_both_ears_shows_on_both() {
+    let Some(mut b) = bench("both ears") else { return };
+    let both: Vec<(OutfitSlot, String)> =
+        b.lib.outfits.as_ref().unwrap().items.iter().filter(|i| i.raw.mirror_x).map(|i| (i.slot, i.name.clone())).collect();
+    assert!(!both.is_empty());
+    let face = |b: &mut Bench, name: &str| {
+        b.frame(0.0);
+        let mut show = b.frame(0.0);
+        show.camera.target = Vec3::from(b.project.kid().unwrap().at.offset) + Vec3::Y * 14.5;
+        (show.camera.yaw, show.camera.pitch, show.camera.distance) = (0.0, 0.0, 16.0);
+        b.shot(&show, name)
+    };
+    let before = b.project.clone();
+    let mut bare: HashMap<OutfitSlot, Vec<u8>> = HashMap::new();
+    for (slot, name) in both {
+        b.project = before.clone();
+        if !bare.contains_key(&slot) {
+            b.project.kid_mut().unwrap().outfit.items.remove(&slot);
+            bare.insert(slot, face(&mut b, "ears-bare"));
+        }
+        b.project.kid_mut().unwrap().outfit.items.insert(slot, name.clone());
+        let worn = face(&mut b, &format!("ears-{name}"));
+        let mut sides = [0; 2];
+        for (i, (w, n)) in worn.as_chunks::<4>().0.iter().zip(bare[&slot].as_chunks::<4>().0).enumerate() {
+            sides[usize::from(i % 480 >= 240)] += usize::from((0..3).any(|c| w[c].abs_diff(n[c]) > 24));
+        }
+        assert!(sides.iter().all(|s| *s > 20), "{name} shows on one side only: {sides:?}");
+    }
+}
+
+#[test]
+#[ignore = "for looking at"]
+fn a_kid_in_levels() {
+    let Some(dir) = std::env::var_os("TOYBOX_SHOT_DIR").map(std::path::PathBuf::from) else { return };
+    let views = std::env::var("TOYBOX_VIEWS").unwrap_or_else(|_| "CandleSpace Dawn Prairie_Village Rain Sunset Dusk Night".into());
+    for (n, view) in views.split_whitespace().enumerate() {
+        let parts: Vec<&str> = view.split(':').collect();
+        let number = |i: usize, or: f32| parts.get(i).and_then(|v| v.parse().ok()).unwrap_or(or);
+        let Some(mut b) = bench("kid in levels") else { return };
+        b.project.scene_mut().lighting = data::look::LightingPreset::AutoFromMap;
+        b.project.scene_mut().pedestal = false;
+        b.load_level(parts[0]);
+        let origin = Vec3::from(b.stage.level_origin().unwrap());
+        let at: Vec<f32> = parts.get(1).map(|v| v.split(',').filter_map(|n| n.parse().ok()).collect()).unwrap_or_default();
+        if let [x, y, z] = at[..] {
+            let p = data::scene::level_to_studio(origin).transform_point3(Vec3::new(x, y, z));
+            let floor = b.stage.floor(p.x, p.z, p.y + 10.0).unwrap_or(p.y);
+            b.project.scene_mut().kids[0].at.offset = [p.x, floor, p.z];
+        }
+        let kid = Vec3::from(b.project.kid().unwrap().at.offset);
+        let on = data::scene::level_to_studio(origin).inverse().transform_point3(kid);
+        for _ in 0..30 {
+            b.frame(0.2);
+        }
+        let mut show = b.frame(0.0);
+        show.camera.target = kid + Vec3::Y * 12.0;
+        (show.camera.yaw, show.camera.pitch, show.camera.distance) = (number(2, 0.6), number(3, 0.12), number(4, 45.0));
+        b.stage.render.level.meter_captures = true;
+        let p = b.stage.picture(&b.gpu, &mut b.lib, &b.project, b.project.scene(), &show, Picture::new(960, 600)).unwrap();
+        println!("{n} {view}: the kid is at {on}");
+        data::image::write_png(&dir.join(format!("kid-{}-{n}.png", parts[0])), 960, 600, &p).unwrap();
+    }
+}
