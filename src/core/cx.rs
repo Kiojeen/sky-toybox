@@ -85,6 +85,31 @@ impl Section {
     }
 }
 
+/// Films that come with the app.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Example {
+    Travellers,
+    Carried,
+}
+
+impl Example {
+    pub const ALL: [Self; 2] = [Self::Travellers, Self::Carried];
+
+    pub fn title(self) -> &'static str {
+        match self {
+            Self::Travellers => "Two travellers",
+            Self::Carried => "The One Who Carried Me",
+        }
+    }
+
+    pub fn about(self) -> &'static str {
+        match self {
+            Self::Travellers => "18 seconds, four shots: a first look at shots, paths, emotes and titles",
+            Self::Carried => "Two and a half minutes, 27 shots in seven levels: a whole story with music and sound",
+        }
+    }
+}
+
 /// Something one part of the app asks another to do. Queued while drawing, done between frames.
 #[derive(Clone, Debug)]
 pub enum Action {
@@ -101,8 +126,8 @@ pub enum Action {
     Tutorials,
     /// Start the tutorial with this id.
     Guide(&'static str),
-    /// Open a short film that shows what Film can do.
-    ExampleFilm,
+    /// Open a film to play and take apart.
+    ExampleFilm(Example),
     About,
     Palette,
     /// Read the game from this folder.

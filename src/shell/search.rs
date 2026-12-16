@@ -2,7 +2,7 @@
 
 use super::guide::GUIDES;
 use crate::app::App;
-use crate::core::{Action, Library, Section, Session};
+use crate::core::{Action, Example, Library, Section, Session};
 use crate::sections::music::Music;
 use crate::stage::clips;
 use crate::stage::place::pretty_name;
@@ -193,7 +193,8 @@ fn find(text: &str, lib: &Library, session: &Session, music: &Music) -> Vec<Hit>
         cmd(Icon::Film, "New shot from this view", "Film", Action::ShotFromView),
         cmd(Icon::Settings, "Preferences", "Ctrl+,", Action::Preferences),
         cmd(Icon::Info, "Tutorials", "Help", Action::Tutorials),
-        cmd(Icon::Film, "Open the example film", "Film", Action::ExampleFilm),
+        cmd(Icon::Film, "Example film: Two travellers", "Film", Action::ExampleFilm(Example::Travellers)),
+        cmd(Icon::Film, "Example film: The One Who Carried Me", "Film", Action::ExampleFilm(Example::Carried)),
         cmd(Icon::Key, "Shortcuts", "F1", Action::Shortcuts),
         cmd(Icon::Folder, "Choose the Sky folder", "", Action::ChooseGameFolder),
     ];

@@ -381,9 +381,7 @@ fn tutorials(app: &mut App, ui: &mut egui::Ui) {
     ui.allocate_ui(vec2(ui.available_width(), room), |ui| super::guide::list(app, ui));
     ui.add_space(space::M);
     ui.horizontal(|ui| {
-        if ui::icon::icon_text_button(ui, Icon::Film, "Open the example film").on_hover_text("A short film to play, take apart and change").clicked() {
-            app.actions.push(Action::ExampleFilm);
-        }
+        crate::sections::film::example::menu(ui, &mut |a| app.actions.push(a));
         ui.with_layout(Layout::right_to_left(Align::Center), |ui| ui.label(Type::Caption.weak("The ? at the top explains the open section")));
     });
 }

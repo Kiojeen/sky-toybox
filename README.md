@@ -12,7 +12,7 @@ and print figures. It reads everything from your own copy of the game and ships 
 
 | Section | For |
 | :-- | :-- |
-| **Home** | Recent projects, work found after a crash, tutorials, an example film |
+| **Home** | Recent projects, work found after a crash, tutorials, two example films |
 | **Avatar** | Every piece of clothing and every emote in the game, dyes, joint posing, 26 drawing styles, pictures up to 8K, models for Blender and other programs |
 | **World** | Levels with their own light, weather, water, clouds, grass and flowers. Walk or glide through them, move the sun, place kids and scenery |
 | **Spaces** | Furnish your nest and the shrines where the game lets you build: every item with its points, snapping, sets and a check against the game's limits. Plan shared memories, write messages, and share designs as files. Optional: load your nest from the game and put a design into it; see [docs/spaces.md](docs/spaces.md) before using that |

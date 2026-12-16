@@ -266,9 +266,7 @@ fn welcome(ui: &mut egui::Ui, cx: &mut Cx) {
             if icon_text_button(ui, Icon::Help, "Tutorials").clicked() {
                 cx.act(Action::Tutorials);
             }
-            if icon_text_button(ui, Icon::Film, "Example film").on_hover_text("A short film to play, take apart and change").clicked() {
-                cx.act(Action::ExampleFilm);
-            }
+            super::film::example::menu(ui, &mut |a| cx.act(a));
         });
         return;
     }
@@ -284,9 +282,7 @@ fn welcome(ui: &mut egui::Ui, cx: &mut Cx) {
             if ui.button("All tutorials").clicked() {
                 cx.act(Action::Tutorials);
             }
-            if ui.button("Example film").clicked() {
-                cx.act(Action::ExampleFilm);
-            }
+            super::film::example::menu(ui, &mut |a| cx.act(a));
             if ui.button("Not now").clicked() {
                 cx.prefs.seen.insert("welcome".into());
             }

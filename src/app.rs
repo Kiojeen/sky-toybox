@@ -2,7 +2,7 @@
 
 use crate::core::cx::Notes;
 use crate::core::session::{EXTENSION, projects_dir};
-use crate::core::{Action, Audio, Cx, DIRS, Jobs, Library, Pick, Prefs, Project, Scene, Section, Session, pick, thumbs};
+use crate::core::{Action, Audio, Cx, DIRS, Example, Jobs, Library, Pick, Prefs, Project, Scene, Section, Session, pick, thumbs};
 use crate::sections::Sections;
 use crate::shell::{self, Shell};
 use crate::stage::Stage;
@@ -16,7 +16,7 @@ pub enum Then {
     New,
     AskOpen,
     Open(PathBuf),
-    ExampleFilm,
+    ExampleFilm(Example),
     Quit,
 }
 
@@ -210,9 +210,9 @@ impl App {
                 self.pick = Some((Asking::Open, Some(Pick::open(ctx, &dir, "Open a project", Some(filter)))));
             }
             Then::Open(path) => self.open(ctx, &path),
-            Then::ExampleFilm => {
+            Then::ExampleFilm(e) => {
                 self.stage.reset();
-                self.session.replace(crate::sections::film::example::project(&self.lib), None);
+                self.session.replace(crate::sections::film::example::open(e, &self.lib), None);
                 self.go(ctx, Section::Film);
                 self.sections.film.rewind();
             }
@@ -397,9 +397,9 @@ impl App {
                     self.go(ctx, g.section);
                 }
             }
-            Action::ExampleFilm => {
+            Action::ExampleFilm(e) => {
                 self.shell.show = None;
-                self.leave_project(ctx, Then::ExampleFilm);
+                self.leave_project(ctx, Then::ExampleFilm(e));
             }
             Action::About => self.shell.show = Some(shell::Window::About),
             Action::Palette => self.shell.search.open(),
