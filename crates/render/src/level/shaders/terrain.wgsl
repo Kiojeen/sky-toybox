@@ -113,9 +113,6 @@ fn shade_rock(i: TerrainOutInv, l: Layer) -> vec4f {
     let v = normalize(frame.eye.xyz - i.world);
     let sun = frame.sun_color.rgb * (i.sun_vis * occ) * sun_term(albedo, metal, spec_color, n, v, rough);
     let amb = ambient_light(i) * ambient_term(albedo, metal, spec_color, n, v, i.light2, occ, rough);
-    if i.weight < 0.1 {
-        discard;
-    }
     return vec4f(sun + amb, smoothstep(0.1, 0.5, i.weight));
 }
 
@@ -155,9 +152,6 @@ fn shade_sand(i: TerrainOutInv, l: Layer) -> vec4f {
     let sheen = (nv + ((r2 * r2) / (PI * d2 * d2 + 0.001)) * (0.8 * pow(1.051 - nv, 5.0) + 0.2)
         / (h2s * (1.001 - r2 * 0.25) + r2 * 0.25)) / (max(dot(n0 * 5.0 + ripple, v), 0.0) * 0.2 + 0.06);
     let color = (sun + ambient_light(i) * sheen) * l.color.rgb;
-    if a < 0.001 {
-        discard;
-    }
     return vec4f(color, a);
 }
 
@@ -202,9 +196,6 @@ fn shade_snow(i: TerrainOutInv, l: Layer) -> vec4f {
     let below = 0.5 * l.color.rgb * (around + frame.sun_color.rgb * vis * sunward);
     let lit = 0.35 * vis + 0.05;
     let through = below * ((2.0 - lit) * (soft * lit + 0.8) * max(1.0 - dot(v, n0), 0.0) + flash * 5.0 * (2.0 - vis));
-    if a < 0.001 {
-        discard;
-    }
     return vec4f((sun + around * sheen + through) * l.color.rgb, a);
 }
 
@@ -240,9 +231,6 @@ fn shade_grass(i: TerrainOutInv, l: Layer) -> vec4f {
     let sun = frame.sun_color.rgb * i.sun_vis * (albedo * (1.0 - metal) * max(dot(n2, l_sun), 0.0) + spec);
     let amb = ambient_light(i) * albedo * (3.0 * exp2(-(10.0 - 4.0 * rough) * max(dot(n2, v), 0.0)) + (1.0 - metal));
     let c = sun + amb;
-    if a < 0.001 {
-        discard;
-    }
     return vec4f(c + c * (a * (a - 1.0)), a);
 }
 
@@ -275,6 +263,11 @@ fn shade(baked: TerrainOutInv, l: Layer) -> vec4f {
 fn fs_main(i: TerrainOutInv) -> @location(0) vec4f {
     let l = layers[i.layer];
     let c = shade(i, l);
+    // The layers fade out through alpha. Discarding here, not inside the functions, is what
+    // DirectX's shader compiler accepts.
+    if c.a < 0.001 {
+        discard;
+    }
     if (l.info.x & FLAG_SELECTED) != 0u {
         return vec4f(highlight(c.rgb), c.a);
     }
