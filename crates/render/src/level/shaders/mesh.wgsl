@@ -24,6 +24,7 @@ const PORTAL: u32 = 12u;
 const TRAIL: u32 = 13u;
 const EMBER: u32 = 14u;
 // Their colour has its opacity in it.
+const FLAME_CARD: u32 = 15u;
 const FLAG_READY: u32 = 2u;
 const SEE_THROUGH_DUAL: u32 = 3u;
 
@@ -55,7 +56,13 @@ struct MeshOut {
 @vertex
 fn vs_main(v: MeshIn, @builtin(instance_index) object: u32) -> MeshOut {
     let m = objects[object].model;
-    let world = m * vec4f(v.position, 1.0);
+    var world = m * vec4f(v.position, 1.0);
+    if objects[object].info.z == FLAME_CARD {
+        // Upright, and turned to the camera.
+        let at = m[3].xyz;
+        let side = normalize(cross(vec3f(0.0, 1.0, 0.0), frame.eye.xyz - at) + vec3f(1e-5, 0.0, 0.0));
+        world = vec4f(at + (side * v.position.x + vec3f(0.0, v.position.y, 0.0)) * length(m[1].xyz), 1.0);
+    }
     // Normal matrix from cross products, as the game does (handles mirroring).
     let nm = mat3x3f(cross(m[1].xyz, m[2].xyz), cross(m[2].xyz, m[0].xyz), cross(m[0].xyz, m[1].xyz));
     var o: MeshOut;
@@ -104,7 +111,9 @@ fn flame(at: vec2f, v: f32, props: vec4f, outer: vec3f, inner: vec3f) -> Surface
     let body = max(length(at * vec2f(1.8 + 1.5 * at.y, 0.75)) - n * max(at.y + 0.25, 0.0), 0.0);
     let shape = 1.0 - 16.0 * pow(body, 1.2);
     let core = clamp(n * shape * (1.5 - 2.0 * v * v), 0.0, 1.0);
-    let alpha = clamp(shape * (1.0 - pow(max(v, 0.0), 0.3)), 0.0, 1.0);
+    // Narrow towards the tip, so that no wisp is cut by the edge of the card.
+    let inside = 1.0 - smoothstep(0.45, 0.95, abs(at.x) / mix(0.2, 0.06, clamp(v, 0.0, 1.0)));
+    let alpha = clamp(shape * (1.0 - pow(max(v, 0.0), 0.3)), 0.0, 1.0) * inside;
     // The foot of it is blue, around the wick.
     let foot = (at + vec2f(0.0, 0.08)) * 10.0;
     let wick = min(pow(dot(foot, foot), 2.0), 1.0);
@@ -148,7 +157,7 @@ fn kid(i: MeshOut, front: bool) -> Surface {
     // Light that has found its way through skin and cloth.
     let through = exp2(-inverse * sqrt(4.0 * shut.x)) * 0.666 * albedo * (1.0 - metal);
     let sun = frame.sun_color.rgb * (albedo * (0.5 * sunny * (1.0 - metal) * lit) + spec * sunny + through);
-    let around = i.light0.rgb + frame.point_light.rgb * i.light0.w;
+    let around = i.light0.rgb + frame.point_light.rgb * i.light0.w + flame_light(i.world, n);
     let sky = around * 1.5 * exp2(-inverse * sqrt(1.25 * shut.y)) * albedo * (1.0 - metal);
     var c = sun + sky + around * spec_color * (1.0 - rough);
     let side = abs(dot(n, v));
@@ -195,6 +204,12 @@ fn special(i: MeshOut, front: bool) -> Surface {
         }
         case FLAME: {
             return flame(i.uv01.zw, uv.y, i.color, obj.glow.rgb, obj.uv.rgb);
+        }
+        case FLAME_CARD: {
+            // As bright as the surroundings ask for, so that it glows by day and by night.
+            let beat = fract(f32(i.object) * 0.618);
+            let s = flame(i.uv01.zw, uv.y, vec4f(i.color.xyz, beat), obj.glow.rgb, obj.uv.rgb);
+            return Surface(s.color * max(frame.post.z, 0.004) * 4.0, s.alpha);
         }
         case AURA: {
             let p = uv * 1.1 + vec2f(0.0, 0.35);
@@ -303,9 +318,9 @@ fn shade(i: MeshOut, front: bool) -> Surface {
         color = albedo * max(1.0, emissive * 4.0);
     } else {
         let sun = frame.sun_color.rgb * (i.sun_vis * occ) * lt.y * sun_term(albedo_s, metal, spec_color, n, v, rough);
-        let amb = (i.light0.rgb + frame.point_light.rgb * i.light0.w)
+        let amb = (i.light0.rgb + frame.point_light.rgb * i.light0.w + flame_light(i.world, n))
             * ambient_term(albedo_s, metal, spec_color, n, v, i.light2, occ, rough) * lt.x;
-        color = sun + amb + albedo_s * (PI * emissive * emissive) * (frame.sky_color.rgb + frame.sun_color.rgb) * 0.5;
+        color = sun + amb + albedo_s * (PI * emissive * emissive) * frame.post.z;
     }
     if obj.info.z >= SEE_THROUGH && obj.glow.x > 0.0 {
         // Bright parts glow; how far down from white counts as bright is the first number.

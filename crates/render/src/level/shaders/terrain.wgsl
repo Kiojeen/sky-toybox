@@ -85,7 +85,7 @@ fn vs_main(v: TerrainIn, @builtin(instance_index) layer: u32) -> TerrainOutInv {
 }
 
 fn ambient_light(i: TerrainOutInv) -> vec3f {
-    return i.light0.rgb + frame.point_light.rgb * i.light0.w;
+    return i.light0.rgb + frame.point_light.rgb * i.light0.w + flame_light(i.world, normalize(i.normal));
 }
 
 fn shade_rock(i: TerrainOutInv, l: Layer) -> vec4f {

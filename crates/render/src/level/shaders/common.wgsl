@@ -14,13 +14,20 @@ struct Frame {
     fog: vec4f,            // x = fog density, y = fog height, z = bright-pixel fog bypass, w = fog enabled
     point_light: vec4f,    // u_pointLight
     earth: vec4f,          // u_earthPosRad
-    tints: array<vec4f, 5>, // atmosphere LUT, index 0 = bottom .. 4 = top
+    tints: array<vec4f, 5>, // the sky's gradient, index 0 = bottom .. 4 = top
     viewport: vec4f,       // width, height, 1/width, 1/height
     misc: vec4f,           // x = exposure scale, y = night (0..1), z = cloud undulation, w = previous frame valid
     sun: vec4f,            // xy = u_sunSizeIntMoonPhase.xy (size, intensity), zw = u_sunAccess
+    cheap: vec4f,          // the painted haze: near, far (m), 1 / (far - near), enabled
+    cheap2: vec4f,         // x = height it gathers below, y = how thick it gets there, z = flames
+    post: vec4f,           // x = weight of the picture, y = of the bloom, z = u_averageProbeColor.w, w = bloom spreads
     prev_view_proj: mat4x4f, // last frame's unjittered eye-relative view-projection (u_viewProjOld)
     taa: vec4f,            // xyz = eye - last eye, w = weight of this frame (1 = no history, < 0 = plain average)
+    flames: array<vec4f, FLAMES>, // where, and how tall
+    glows: array<vec4f, FLAMES>,  // x = how much of its light counts
 };
+
+const FLAMES: u32 = 32u;
 
 struct Object {
     model: mat4x4f,
@@ -67,6 +74,28 @@ fn decode_light0(l0: vec4f, l1: vec4f) -> vec4f {
     let irr = (l0.rgb * l0.rgb) / max(l0.a, 1e-4) * mix(frame.sky_color.rgb, frame.sun_color.rgb, l1.x);
     return vec4f(irr, l1.w * exp2(255.0 * l1.z - 128.0));
 }
+
+// What the flames around add to the light that falls on a surface. Full up close, gone
+// FLAME_REACH away, and by the square in between, as the game has it. The game's own number for a
+// flame's brightness is not known: this one follows how dark the picture is, like the flame.
+fn flame_light(p: vec3f, n: vec3f) -> vec3f {
+    var sum = 0.0;
+    for (var i = 0u; i < u32(frame.cheap2.z); i++) {
+        let f = frame.flames[i];
+        let to = f.xyz - p;
+        let d2 = dot(to, to);
+        let full = 0.1 + 0.2 * f.w;
+        let reach = FLAME_REACH * (0.6 + 0.4 * f.w);
+        let edge = full / (reach * reach);
+        let there = clamp((full / max(d2, 1e-4) - edge) / (1.0 - edge), 0.0, 1.0);
+        let flicker = 1.0 + 0.06 * sin(frame.eye.w * 9.0 + f.x * 7.0) + 0.04 * sin(frame.eye.w * 23.0 + f.z * 5.0);
+        sum += there * flicker * frame.glows[i].x * (0.5 + 0.5 * dot(n, to * inverseSqrt(max(d2, 1e-4))));
+    }
+    return FLAME_GLOW * sum * max(frame.post.z, 0.004);
+}
+
+const FLAME_GLOW: vec3f = vec3f(14.0, 5.6, 1.7);
+const FLAME_REACH: f32 = 5.0;
 
 fn decode_light2(l2: vec4f) -> vec4f {
     return vec4f(l2.xyz * 2.007874 - vec3f(1.007874), l2.w);
@@ -130,10 +159,17 @@ fn sun_term(albedo: vec3f, metal: f32, spec_color: vec3f, n: vec3f, v: vec3f, ro
 // ---------------------------------------------------------------------------
 // Atmosphere (port of FogUpsample's analytic scattering).
 
-fn atmosphere_lut(t: f32) -> vec3f {
-    let x = clamp(t, 0.0, 1.0) * 4.0;
-    let i = min(u32(x), 3u);
-    return mix(frame.tints[i].rgb, frame.tints[i + 1u].rgb, x - f32(i));
+// The sky's gradient: every tint has a say, by a bell curve around its place. The first and the
+// last count twice, the second time a step outside.
+fn gradient(t: f32) -> vec3f {
+    let x = clamp(t, 0.0, 1.0);
+    let at = vec4f(x, x - 0.25, x - 0.5, x - 0.75);
+    var w = exp(-10.0 * at * at);
+    let ends = exp(-10.0 * vec3f((x + 0.25) * (x + 0.25), (x - 1.0) * (x - 1.0), (x - 1.25) * (x - 1.25)));
+    w.x += ends.x;
+    let last = ends.y + ends.z;
+    return (frame.tints[0].rgb * w.x + frame.tints[1].rgb * w.y + frame.tints[2].rgb * w.z + frame.tints[3].rgb * w.w
+        + frame.tints[4].rgb * last) / (dot(w, vec4f(1.0)) + last);
 }
 
 struct Atmo {
@@ -141,9 +177,43 @@ struct Atmo {
     alpha: f32,
 };
 
+// The haze some places have instead: even between two distances, denser below a height, coloured
+// from the gradient by how far up one looks, with a glow around the sun.
+fn painted_haze(dir: vec3f, dist: f32) -> Atmo {
+    let eye_y = frame.eye.y;
+    let p_y = eye_y + dir.y * dist;
+    let h = frame.cheap2.x;
+    let below = eye_y <= h;
+    let other_side = min(select(p_y - h, h - p_y, below), 0.0);
+    let under = select(0.0, eye_y + p_y - 2.0 * h, below) - other_side * other_side / (abs(eye_y - p_y) + 0.001);
+    let gathered = max(-0.5 * dist * frame.cheap2.y * under, 0.0);
+    let alpha = clamp(max((dist - frame.cheap.x) * frame.cheap.z, 0.0) + 1.0 - exp2(-0.25 * gathered), 0.0, 1.0);
+
+    let mu = dot(dir, -frame.sun_dir.xyz);
+    let moon = frame.sun_dir.w;
+    let up = pow(abs(dir.y), (0.8 * frame.sun_dir.y + 1.0) / (4.0 - 3.0 * mu));
+    // Close by the colours of the gradient run into each other.
+    let row = 63.0 * (1.0 - 0.001 * min(min(dist, frame.cheap.y), 1000.0));
+    let spread = 0.002 * pow(row, 1.5);
+    let mean = (frame.tints[0].rgb + frame.tints[1].rgb + frame.tints[2].rgb + frame.tints[3].rgb + frame.tints[4].rgb) * 0.2;
+    let colour = mix(gradient(sqrt(up)), mean, spread * spread / (spread * spread + 0.05));
+
+    let reach = 1000.0 * (1.0 + 1000.0 * moon);
+    let b = -reach * mu;
+    let s = inverseSqrt(max(reach * reach - b * b, 0.001));
+    let glow = max(s * (atan((dist + b) * s) - atan(b * s)), 0.0);
+    var out: Atmo;
+    out.alpha = alpha;
+    out.inscatter = colour * (glow * (40.0 - 30.0 * moon) + 1.0 - 0.5 * moon) * alpha;
+    return out;
+}
+
 // dir: normalized view ray; dist: distance to the surface (>= 256000 = sky).
 // frame.fog.x is already the game's uniform value (EnvNode fogDensity * 0.01).
 fn atmosphere(dir: vec3f, dist: f32) -> Atmo {
+    if frame.cheap.w > 0.5 {
+        return painted_haze(dir, dist);
+    }
     let eye = frame.eye.xyz;
     var p: vec3f;
     if dist >= 256000.0 {
@@ -175,7 +245,7 @@ fn atmosphere(dir: vec3f, dist: f32) -> Atmo {
     let g = 1.0 / (2000.0 * frame.sun_dir.w + 200.0);
     let dist_frac = min(dist * 3.90625e-6, 1.0);
 
-    let rayleigh = frame.atmo_sun.rgb * atmosphere_lut(exp2((-0.4 - phase) * dr * frame.atmo_sun.w * 0.15))
+    let rayleigh = frame.atmo_sun.rgb * gradient(exp2((-0.4 - phase) * dr * frame.atmo_sun.w * 0.15))
         * (dr * (1.0 + mu * mu) * p4 * a_r);
     let mie = (frame.skybox_color.rgb * 3.0 + vec3f(max(mu * mu * mu - frame.sun_dir.w, 0.0))) * frame.sun_color.rgb
         * mix(min(6400.0, 3333.3 * dm * (g / max(1e-5, g - (mu - 1.0))) * dist_frac), p4, a_m);

@@ -11,7 +11,8 @@ use super::share::Share;
 use crate::core::Cx;
 use crate::core::jobs::Job;
 use data::game::ktx::Upload;
-use data::game::level::Level;
+use data::game::flames;
+use data::game::level::{Level, Special};
 use data::game::{GameInstall, LevelInfo};
 use egui_wgpu::RenderState;
 use glam::{Mat4, Vec2, Vec3};
@@ -53,6 +54,8 @@ pub struct Object {
     pub middle: Vec3,
     /// It is there when the level starts.
     pub enabled: bool,
+    /// A flame of the level's file, which the game's own takes the place of.
+    flame: bool,
     /// Above 0 while the game is known to have it switched on.
     seen: u8,
     moved: bool,
@@ -99,6 +102,8 @@ pub struct Shown {
     taken: Option<u64>,
     drawn: Vec<bool>,
     hidden: Vec<bool>,
+    /// Flames of the level that the game draws itself now, or has put out.
+    replaced: Vec<bool>,
     /// Keys of the guests on the card, and the textures there with them.
     guests: Vec<u64>,
     textures: HashSet<String>,
@@ -204,6 +209,7 @@ impl Shown {
         self.stands = match level {
             Ok(l) => {
                 self.drawn = vec![false; l.objects.len()];
+                self.replaced = vec![false; l.objects.len()];
                 self.hidden = l.objects.iter().map(|o| !o.enabled).collect();
                 self.version += 1;
                 Stands::Ready(Box::new(l))
@@ -229,6 +235,7 @@ impl Shown {
         let Some(renderer) = &mut self.renderer else { return };
         let mut elsewhere: HashMap<usize, Mat4> = m.moved.iter().copied().collect();
         let camera = m.view.as_ref().map(|v| v.camera);
+        let burning: Vec<Vec3> = m.guests.iter().filter(|g| matches!(g.params.special, Some(Special::Flame { .. }))).flat_map(|g| g.shape.copies.iter().map(|c| (c.min + c.max) * 0.5)).collect();
         for (i, o) in l.objects.iter_mut().enumerate() {
             if let Some(to) = elsewhere.remove(&i) {
                 renderer.set_object_model(&gpu.queue, i, to);
@@ -240,6 +247,10 @@ impl Shown {
             let in_view = || camera.is_some_and(|c| c.sees(o.middle) && c.eye.distance(o.middle) < CLEAR);
             if !self.drawn[i] && o.seen > 0 && in_view() {
                 o.seen -= 1;
+            }
+            if o.flame {
+                // Where the game looks it shows its flames itself, and what it does not show is out.
+                self.replaced[i] = in_view() || burning.iter().any(|b| b.distance(o.middle) < 1.0);
             }
         }
     }
@@ -327,8 +338,8 @@ impl Shown {
             self.target = Some(t);
         }
         let target = self.target.as_ref()?;
-        for ((h, o), drawn) in self.hidden.iter_mut().zip(&l.objects).zip(&self.drawn) {
-            *h = if live && prefs.only_drawn { !drawn } else { !o.enabled && o.seen == 0 };
+        for ((h, o), (drawn, replaced)) in self.hidden.iter_mut().zip(&l.objects).zip(self.drawn.iter().zip(&self.replaced)) {
+            *h = if live && prefs.only_drawn { !drawn } else { (!o.enabled && o.seen == 0) || (live && *replaced) };
         }
         self.time += dt;
         let input = FrameInput {
@@ -349,6 +360,9 @@ impl Shown {
             screen_reflections: !gentle,
             undulation: lamp.undulation,
             exposure: lamp.exposure,
+            bloom: lamp.bloom,
+            bloom_over: lamp.bloom_over,
+            cheap_fog: lamp.cheap_fog,
             fog: prefs.fog,
             // `hidden` says what is switched on.
             show_disabled: true,
@@ -441,7 +455,7 @@ fn loaded(info: LevelInfo, scene: SceneData) -> Loaded {
         .iter()
         .map(|o| {
             let p = &scene.level.objects[o.object];
-            Object { of_level: o.object, transform: p.transform, middle: (o.world_min + o.world_max) * 0.5, enabled: p.enabled, seen: 0, moved: false }
+            Object { of_level: o.object, transform: p.transform, middle: (o.world_min + o.world_max) * 0.5, enabled: p.enabled, flame: p.shader == flames::FLAME, seen: 0, moved: false }
         })
         .collect();
     let ground: usize = scene.terrain.iter().flat_map(|t| &t.layers).map(|l| l.indices.len()).sum();

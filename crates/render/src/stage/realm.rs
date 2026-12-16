@@ -193,7 +193,7 @@ fn light_from(out: &mut ExportSceneData, data: &SceneData, src: &LevelSource, bl
     out.look.realm = Some(Arc::new(ExportRealm {
         origin: src.origin,
         derived: d,
-        exposure: 0.18 * env.exposure * src.exposure / src.luminance,
+        exposure: env.key() * env.exposure * src.exposure / src.luminance,
         env,
         textures: ground,
     }));

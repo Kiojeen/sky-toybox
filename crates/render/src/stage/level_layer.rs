@@ -13,6 +13,7 @@ use data::scene::{LEVEL_SCALE, LevelPiece, MapMeshPlacement, level_to_studio};
 use crate::camera::OrbitCamera;
 use glam::{Mat4, Vec3};
 use data::game::env::{EnvZone, Environment};
+use data::game::flames;
 use data::game::level::LevelEvent;
 use data::game::terrain::TerrainKind;
 use crate::level::scene::{SceneData, event_state};
@@ -80,6 +81,9 @@ struct Loaded {
     /// Terrain layers drawn as cloud banks (hidden with [`LevelPiece::Clouds`]).
     cloud_layers: Vec<usize>,
     layer_count: usize,
+    /// Scene objects that are a flame, and the candle each burns on if it has one. Flames have no
+    /// mesh file and so no placement of their own.
+    flames: Vec<(usize, Option<usize>)>,
     hidden: Vec<bool>,
     hidden_layers: Vec<bool>,
     /// Whether any piece is shown; with none (all hidden, e.g. a subject-only capture) the
@@ -169,6 +173,7 @@ impl LevelLayer {
             object_models: scene.objects.iter().map(|o| scene.level.objects[o.object].transform).collect(),
             cloud_layers,
             layer_count,
+            flames: flames_of(scene),
             hidden: vec![false; scene.objects.len()],
             hidden_layers: vec![false; layer_count + 1],
             any_shown: true,
@@ -243,6 +248,14 @@ impl LevelLayer {
                 }
             }
         }
+        let anything = level.hidden.iter().chain(&level.hidden_layers).any(|h| !h);
+        for &(flame, candle) in &level.flames {
+            level.hidden[flame] = !anything || candle.is_some_and(|c| level.hidden[c]);
+            if let Some((c, m)) = candle.and_then(|c| Some((c, models[c]?))) {
+                // Along with a candle that was moved.
+                models[flame] = Some(m * level.object_models[c].inverse() * level.object_models[flame]);
+            }
+        }
         level.any_shown = level.hidden.iter().chain(&level.hidden_layers).any(|h| !h);
         let Some(renderer) = self.renderer.as_mut() else {
             return;
@@ -306,7 +319,7 @@ impl LevelLayer {
         let look = &self.look;
         let env = level.light_at(look, eye);
         let hidden = level.hidden_now(look);
-        let derived = env.derived();
+        let derived = env.derived_at(eye.y);
         let input = FrameInput {
             view,
             proj,
@@ -331,6 +344,9 @@ impl LevelLayer {
             screen_reflections: !(frame.frozen && camera.crop.is_some()),
             undulation: env.undulation_scale,
             exposure: env.exposure * frame.exposure,
+            bloom: env.bloom,
+            bloom_over: env.bloom_over,
+            cheap_fog: env.cheap_fog,
             fog: look.fog,
             // `hidden` has the last word on what an event brings.
             show_disabled: true,
@@ -389,12 +405,21 @@ fn srgb_capped(c: Vec3, max: f32) -> [f32; 3] {
     })
 }
 
+fn flames_of(scene: &SceneData) -> Vec<(usize, Option<usize>)> {
+    let shader = |o: usize| scene.level.objects[o].shader.as_str();
+    let by_object: std::collections::HashMap<usize, usize> = scene.objects.iter().enumerate().map(|(i, o)| (o.object, i)).collect();
+    // The level lists the flame of a candle right after the candle.
+    let candle = |o: usize| o.checked_sub(1).filter(|c| shader(*c) == flames::CANDLE).and_then(|c| by_object.get(&c).copied());
+    scene.objects.iter().enumerate().filter(|(_, o)| shader(o.object) == flames::FLAME).map(|(i, o)| (i, candle(o.object))).collect()
+}
+
 /// The studio's light setup from a level environment: the sun as the key light, the sky's
 /// average radiance for the sky and fill, the sun's atmosphere colour for the rim.
 fn atmosphere_of(env: &Environment) -> MapAtmosphere {
     let d = env.derived();
-    // The level's tonemapper brings its own exposure; the studio's lights are in 0..1.
-    let sun = d.sun_color.max(Vec3::splat(1e-4));
+    // The level's picture is exposed for its surroundings, so a dim sun in a dark level is still
+    // a light to see by. The studio's lights are in 0..1.
+    let sun = d.sun_color.max(Vec3::splat(1e-6)) * (0.25 / d.surroundings.max(1e-5)).max(1.0);
     let sun = sun / sun.max_element().max(1.0);
     let sky = d.skybox_color.max(d.sky_color);
     let sky_scale = 1.0 / sky.max_element().max(1e-4);

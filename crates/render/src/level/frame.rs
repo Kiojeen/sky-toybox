@@ -2,6 +2,7 @@
 
 use glam::{Mat3, Mat4, Vec2, Vec3, Vec4};
 
+use data::game::env::EARTH_RADIUS;
 use data::game::level::ShaderFamily;
 use data::game::terrain::TerrainKind;
 
@@ -12,13 +13,17 @@ use super::plants::GpuMeadow;
 use super::targets::Targets;
 use super::upload::{CloudGpu, DrawItem, GpuScene, TerrainDraw};
 
-const EARTH_RADIUS: f32 = 6_360_000.0;
 /// Speed the cloud erosion noise scrolls through the clouds, m/s (`u_cloudWindScrollSpace`):
 /// Sky.exe's default `noiseScrollVelocity` (`CloudNoiseVelocity` node), which makes the cloud
 /// surface boil like steam.
 const CLOUD_WIND: Vec3 = Vec3::new(10.0, 0.0, 0.0);
 /// `u_cloudWindMoveNoise.w`: how deep the noise erodes the cloud surface, metres.
 pub(super) const CLOUD_NOISE: f32 = 1.5;
+
+/// Flames that light what is around them in one frame (`FLAMES` in `common.wgsl`).
+const FLAMES: usize = 32;
+/// Metres from the eye beyond which a flame lights nothing.
+const FLAMES_REACH: f32 = 90.0;
 
 /// `Frame` in `common.wgsl`.
 #[repr(C)]
@@ -39,10 +44,17 @@ pub(super) struct FrameUniform {
     viewport: [f32; 4],
     misc: [f32; 4],
     sun: [f32; 4],
+    /// The painted haze, as `common.wgsl` lists it.
+    cheap: [f32; 4],
+    cheap2: [f32; 4],
+    post: [f32; 4],
     /// Last frame's unjittered rotation-only view-projection (reprojection).
     prev_view_proj: [[f32; 4]; 4],
     /// xyz = eye - last eye, w = weight of the current frame (see `temporal::Pass`).
     taa: [f32; 4],
+    /// The flames that light this frame: place, size; then strength.
+    flames: [[f32; 4]; FLAMES],
+    glows: [[f32; 4]; FLAMES],
 }
 
 /// `Object` in `common.wgsl`.
@@ -229,6 +241,9 @@ fn color_pass<'a>(
     })
 }
 
+/// How much of each bloom level the smaller ones replace, from the largest level on.
+const BLOOM_SHARE: [f64; super::BLOOM_LEVELS - 1] = [0.7115, 0.696, 0.672, 0.634, 0.5676, 0.4286];
+
 const CLEAR: wgpu::LoadOp<wgpu::Color> = wgpu::LoadOp::Clear(wgpu::Color::BLACK);
 
 impl LevelRenderer {
@@ -259,6 +274,7 @@ impl LevelRenderer {
         let all = FrameInput { hidden: &[], hidden_layers: &[], selected: &[], ..*input };
         let guests = self.guests.as_ref().map(|s| Visible::new(s, &all, height)).unwrap_or_default();
         let reflects = input.screen_reflections && visible.water.is_some() && self.scene.as_ref().is_some_and(|s| s.clear_water);
+        let burning = burning(&[(self.scene.as_ref(), input.hidden, input.show_disabled), (self.guests.as_ref(), &[], true)], input.eye);
         let plan = self.temporal.plan(input, reflects);
         if let Some(c) = visible.clouds {
             let wind = CLOUD_WIND * input.time;
@@ -279,7 +295,8 @@ impl LevelRenderer {
             let (before, eye_moved) = self.temporal.advance(here, input.eye, keep, reflects);
             let ndc = pass.jitter * Vec2::new(2.0 / targets.width as f32, 2.0 / targets.height as f32);
             let proj = Mat4::from_translation(ndc.extend(0.0)) * input.proj;
-            let uniform = frame_uniform(input, targets, proj, rotation, before, eye_moved.extend(pass.weight), pass.reflect);
+            let mut uniform = frame_uniform(input, targets, proj, rotation, before, eye_moved.extend(pass.weight), pass.reflect);
+            uniform.light_up(&burning);
             set_buffer(device, encoder, &self.frame_buf, bytemuck::bytes_of(&uniform));
             self.temporal.last_shift = Vec2::new(pass.jitter.x, -pass.jitter.y);
             self.draw_scene(encoder, targets, &visible, &guests, input.eye, reflects);
@@ -302,7 +319,20 @@ impl LevelRenderer {
             let mut pass = color_pass(encoder, "adapt", &self.lum1_view, wgpu::LoadOp::Load, None);
             self.triangle(&mut pass, &self.pipelines.adapt, &targets.adapt_bg);
         }
-        self.full(encoder, "tonemap", &targets.output_view, &self.pipelines.tonemap, &targets.tonemap_bg);
+        if input.screen_reflections {
+            self.full(encoder, "bloom start", &targets.bloom[0].view, &self.pipelines.bloom_start, &targets.tonemap_bg);
+            for pair in targets.bloom.windows(2) {
+                self.full(encoder, "bloom down", &pair[1].view, &self.pipelines.bloom_down, &pair[0].bg);
+            }
+            for (pair, share) in targets.bloom.windows(2).zip(BLOOM_SHARE).rev() {
+                let mut pass = color_pass(encoder, "bloom up", &pair[0].view, wgpu::LoadOp::Load, None);
+                pass.set_blend_constant(wgpu::Color { r: share, g: share, b: share, a: share });
+                self.triangle(&mut pass, &self.pipelines.bloom_up, &pair[1].bg);
+            }
+        }
+        let mut pass = color_pass(encoder, "tonemap", &targets.output_view, CLEAR, None);
+        pass.set_bind_group(2, &targets.bloom[0].bg, &[]);
+        self.triangle(&mut pass, &self.pipelines.tonemap, &targets.tonemap_bg);
         true
     }
 
@@ -372,6 +402,7 @@ impl LevelRenderer {
         if !guests.blended.is_empty() {
             blended.sort_by(|a, b| far(b.1).total_cmp(&far(a.1)));
         }
+        around_sheets(&mut blended, eye, |d| (d.1.min, d.1.max));
         let depth = Some((&targets.depth_view, None));
         let mut pass = color_pass(encoder, "blended", &targets.hdr2_view, wgpu::LoadOp::Load, depth);
         pass.set_bind_group(2, &targets.solid_bg, &[]);
@@ -440,6 +471,91 @@ impl LevelRenderer {
     }
 }
 
+/// A see-through floor, pane or curtain reaches far to both sides of its middle, so how far that is
+/// from the eye says little about what it lies over: what is on the eye's side of such a sheet goes
+/// after it, what is behind it before it.
+fn around_sheets<T>(back_to_front: &mut Vec<T>, eye: Vec3, bounds: impl Fn(&T) -> (Vec3, Vec3)) {
+    /// Metres a sheet is wide and long at least.
+    const BROAD: f32 = 8.0;
+    let thin = |(lo, hi): (Vec3, Vec3)| {
+        let size = hi - lo;
+        let axis = size.min_position();
+        (size[axis] < 0.05 * size[(axis + 1) % 3].min(size[(axis + 2) % 3]) && size[(axis + 1) % 3].min(size[(axis + 2) % 3]) > BROAD).then_some(axis)
+    };
+    let mut at = 0;
+    // Each sheet once: the ones a move puts later in the list do not come up again.
+    let mut left = back_to_front.len();
+    while left > 0 && at < back_to_front.len() {
+        left -= 1;
+        let (lo, hi) = bounds(&back_to_front[at]);
+        let Some(axis) = thin((lo, hi)) else {
+            at += 1;
+            continue;
+        };
+        let level = (lo[axis] + hi[axis]) * 0.5;
+        // 1 on the eye's side, -1 beyond, 0 through it or beside it.
+        let place = |t: &T| {
+            let (l, h) = bounds(t);
+            let beside = (0..3).any(|a| a != axis && (h[a] < lo[a] || l[a] > hi[a]));
+            // A beam that sinks a little into the floor still stands on it.
+            let slack = 0.2 * (h[axis] - l[axis]);
+            if beside || (h[axis] - slack > level && l[axis] + slack < level) {
+                0
+            } else if ((l[axis] + h[axis]) * 0.5 > level) == (eye[axis] > level) {
+                1
+            } else {
+                -1
+            }
+        };
+        let after = back_to_front.split_off(at + 1);
+        let sheet = back_to_front.pop();
+        let (near, mut list): (Vec<T>, Vec<T>) = std::mem::take(back_to_front).into_iter().partition(|t| place(t) == 1);
+        let (beyond, rest): (Vec<T>, Vec<T>) = after.into_iter().partition(|t| place(t) == -1);
+        list.extend(beyond);
+        list.extend(sheet);
+        at = list.len();
+        list.extend(near);
+        list.extend(rest);
+        *back_to_front = list;
+    }
+}
+
+/// The flames nearest to `eye`: where each is, how tall, and how much of its light to take, so that
+/// the ones that do not fit in go out before they are dropped.
+fn burning(scenes: &[(Option<&GpuScene>, &[bool], bool)], eye: Vec3) -> Vec<(Vec3, f32, f32)> {
+    let mut all: Vec<(Vec3, f32, f32)> = Vec::new();
+    for (scene, hidden, disabled) in scenes {
+        let Some(scene) = scene else { continue };
+        for &(i, lo, hi) in &scene.flames {
+            let d = &scene.draws[i];
+            // From the box of the mesh to that of the object; many flames come in one, unturned.
+            let scale = (d.max - d.min) / (d.local.1 - d.local.0).max(Vec3::splat(1e-4));
+            let at = d.min + ((lo + hi) * 0.5 - d.local.0) * scale;
+            let far = at.distance(eye);
+            if far < FLAMES_REACH && (d.enabled || *disabled) && !hidden.get(d.object).copied().unwrap_or(false) {
+                all.push((at, ((hi.y - lo.y) * scale.y).clamp(0.05, 5.0), far));
+            }
+        }
+    }
+    all.sort_by(|a, b| a.2.total_cmp(&b.2));
+    let edge = all.get(FLAMES).map_or(FLAMES_REACH, |f| f.2);
+    all.truncate(FLAMES);
+    for f in &mut all {
+        f.2 = ((1.0 - f.2 / edge.max(0.01)) * 5.0).clamp(0.0, 1.0);
+    }
+    all
+}
+
+impl FrameUniform {
+    fn light_up(&mut self, flames: &[(Vec3, f32, f32)]) {
+        self.cheap2[2] = flames.len() as f32;
+        for (i, (at, size, part)) in flames.iter().enumerate() {
+            self.flames[i] = at.extend(*size).to_array();
+            self.glows[i] = [*part, 0.0, 0.0, 0.0];
+        }
+    }
+}
+
 fn frame_uniform(
     input: &FrameInput,
     targets: &Targets,
@@ -453,6 +569,8 @@ fn frame_uniform(
     let to_sun = env.to_sun.normalize_or(Vec3::Y);
     let v4 = |v: Vec3, w: f32| v.extend(w).to_array();
     let (w, h) = (targets.width as f32, targets.height as f32);
+    let cheap = &input.cheap_fog;
+    let part = input.bloom * 0.5;
     let mut tints = [[0.0f32; 4]; 5];
     for (out, t) in tints.iter_mut().zip(&env.lut) {
         *out = v4(*t, 1.0);
@@ -463,20 +581,25 @@ fn frame_uniform(
         // which keeps them precise far from the origin.
         inv_view_proj: (proj * rotation).inverse().to_cols_array_2d(),
         eye: v4(input.eye, input.time),
-        sun_dir: v4(-to_sun, env.sun_glow),
+        sun_dir: v4(-to_sun, env.moon),
         sun_color: v4(env.sun_color, 0.0),
         sky_color: v4(env.sky_color, 0.0),
         atmo_sun: v4(env.atmosphere_sun, env.atmosphere_sample),
         skybox_color: v4(env.skybox_color, input.atmosphere_density),
-        fog: [input.fog_density, input.fog_height, 0.002, if input.fog { 1.0 } else { 0.0 }],
+        fog: [input.fog_density, input.fog_height, if cheap.enabled { cheap.lum_reduction } else { 0.002 }, if input.fog { 1.0 } else { 0.0 }],
         point_light: v4(env.point_light, 0.0),
-        earth: [input.eye.x, -EARTH_RADIUS, input.eye.z, EARTH_RADIUS],
+        earth: [0.0, -EARTH_RADIUS, 0.0, EARTH_RADIUS],
         tints,
         viewport: [w, h, 1.0 / w, 1.0 / h],
         misc: [input.exposure, env.night, input.undulation, if reflect { 1.0 } else { 0.0 }],
         sun: [input.sun_size, input.sun_intensity, 1.0, sun_disc_cos(input.sun_size, to_sun.y)],
+        cheap: [cheap.near, cheap.far, 1.0 / (cheap.far - cheap.near).max(0.1), if cheap.enabled { 1.0 } else { 0.0 }],
+        cheap2: [cheap.height, cheap.height_density, 0.0, 0.0],
+        post: [(1.0 - part) * 0.25, part + input.bloom_over, env.surroundings, if input.screen_reflections { 1.0 } else { 0.0 }],
         prev_view_proj: before.to_cols_array_2d(),
         taa: taa.to_array(),
+        flames: [[0.0; 4]; FLAMES],
+        glows: [[0.0; 4]; FLAMES],
     }
 }
 
@@ -486,4 +609,21 @@ fn frame_uniform(
 fn sun_disc_cos(sun_size: f32, sun_height: f32) -> f32 {
     let t = (1200.0 - 600.0 * sun_height.abs()) * sun_size;
     30000.0 / (t * t + 30000.0 * 30000.0).sqrt()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_floor_is_drawn_between_what_is_under_and_over_it() {
+        let eye = Vec3::new(0.0, 5.0, 40.0);
+        let floor = ("floor", Vec3::new(-100.0, -0.1, -100.0), Vec3::new(100.0, 0.1, 100.0));
+        let cube = |name: &'static str, y: f32, z: f32| (name, Vec3::new(-1.0, y - 1.0, z - 1.0), Vec3::new(1.0, y + 1.0, z + 1.0));
+        let outside = ("outside", Vec3::new(200.0, 3.0, 0.0), Vec3::new(201.0, 4.0, 1.0));
+        let mut list = vec![cube("beam", 3.0, -60.0), outside, floor, cube("below", -3.0, 30.0), cube("lamp", 3.0, 20.0)];
+        around_sheets(&mut list, eye, |t| (t.1, t.2));
+        let names: Vec<_> = list.iter().map(|t| t.0).collect();
+        assert_eq!(names, ["outside", "below", "floor", "beam", "lamp"]);
+    }
 }

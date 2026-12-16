@@ -1,7 +1,7 @@
 //! What a host asks of a frame.
 
 use glam::{Mat4, Vec3};
-use data::game::env::Derived;
+use data::game::env::{CheapFog, Derived};
 
 /// How a frame relates to the ones before it.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -43,13 +43,20 @@ pub struct FrameInput<'a> {
     /// Temporal anti-aliasing of live frames: jitter the projection each frame and blend with
     /// the reprojected history (the game does the same). Stills use their `samples` instead.
     pub taa: bool,
-    /// Reflect what is on screen in clear water, not only the sky. Turn it off for a picture
-    /// drawn in tiles: each tile only knows its own part of the screen.
+    /// Reflect what is on screen in clear water, not only the sky, and let bright things bloom
+    /// over their neighbours. Turn it off for a picture drawn in tiles: each tile only knows its
+    /// own part of the screen.
     pub screen_reflections: bool,
     /// `undulationScale` of the environment: cloud surface wobble, metres.
     pub undulation: f32,
     /// Linear exposure multiplier (level exposure x user EV).
     pub exposure: f32,
+    /// How much of the picture the bloom takes over, and how much it adds on top
+    /// (`bloomIntensity`, `bloomOverbright`).
+    pub bloom: f32,
+    pub bloom_over: f32,
+    /// The air that stands in for the scattering one where it is enabled.
+    pub cheap_fog: CheapFog,
     pub fog: bool,
     pub show_disabled: bool,
     pub show_clouds: bool,

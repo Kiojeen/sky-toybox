@@ -39,7 +39,7 @@ pub(super) struct DrawItem {
     pub min: Vec3,
     pub max: Vec3,
     /// The mesh's own bounds, to place `min`/`max` again when the object moves.
-    local: (Vec3, Vec3),
+    pub local: (Vec3, Vec3),
 }
 
 pub(super) struct TerrainDraw {
@@ -100,6 +100,8 @@ pub(super) struct GpuScene {
     pub water_bg: wgpu::BindGroup,
     pub frame_bg: wgpu::BindGroup,
     selected: Vec<usize>,
+    /// Flames, which light what is around them: the draw, and one flame's box in its own space.
+    pub flames: Vec<(usize, Vec3, Vec3)>,
 }
 
 impl GpuScene {
@@ -253,6 +255,12 @@ impl LevelRenderer {
                 local: (mesh.bbox_min, mesh.bbox_max),
             });
         }
+        let burns = |d: &DrawItem| matches!(scene.level.objects[scene.objects[d.object].object].params.special, Some(Special::Flame { .. }));
+        let single = |(i, d): (usize, &DrawItem)| {
+            let mesh = &scene.meshes[scene.objects[d.object].mesh];
+            single_flames(mesh.vertices.iter().map(|v| Vec3::from(v.position))).into_iter().map(move |(lo, hi)| (i, lo, hi))
+        };
+        let flames = draws.iter().enumerate().filter(|(_, d)| burns(d)).flat_map(single).collect();
         let terrain = Terrain::new(scene, textures);
         let layers_buf = make.of("terrain layers", U::STORAGE | U::COPY_DST, &terrain.layers)?;
         let objects_buf = make.of("objects", U::STORAGE | U::COPY_DST, &object_data)?;
@@ -297,6 +305,7 @@ impl LevelRenderer {
             clear_water,
             water_bg: textures.group(device, "water textures", &self.layouts.water_tex, &[scene.ocean_normal]),
             selected: Vec::new(),
+            flames,
         })
     }
 
@@ -392,15 +401,33 @@ fn material(placed: &PlacedObject, masks: u32) -> (ObjectGpu, ShaderFamily) {
         uv2: [p.uv_offset2.x, p.uv_offset2.y, p.uv_scroll2.x, p.uv_scroll2.y],
     };
     let family = if unlit_alpha { ShaderFamily::Translucent } else { placed.family };
-    let family = special(&mut object, p, family);
+    let family = special(&mut object, p, family, placed.mesh == data::game::flames::CARD);
     (object, family)
+}
+
+/// The game draws many flames at once: the boxes of those that stand apart.
+fn single_flames(points: impl Iterator<Item = Vec3>) -> Vec<(Vec3, Vec3)> {
+    const APART: f32 = 0.5;
+    const MOST: usize = 64;
+    let mut out: Vec<(Vec3, Vec3)> = Vec::new();
+    for p in points {
+        let near = |b: &&mut (Vec3, Vec3)| p.distance(p.clamp(b.0, b.1)) < APART;
+        if let Some(b) = out.iter_mut().find(near) {
+            *b = (b.0.min(p), b.1.max(p));
+        } else if out.len() < MOST {
+            out.push((p, p));
+        }
+    }
+    out
 }
 
 /// `info.y` of an object whose colour has its opacity in it.
 const FLAG_READY: u32 = 2;
+/// `info.z` of a flame of the level's own, on a card that turns to the camera.
+const FLAME_CARD: u32 = 15;
 
 /// What only the running game says about a thing: an effect of its own, and how it blends.
-fn special(o: &mut ObjectGpu, p: &MaterialParams, family: ShaderFamily) -> ShaderFamily {
+fn special(o: &mut ObjectGpu, p: &MaterialParams, family: ShaderFamily, card: bool) -> ShaderFamily {
     // The numbers are those of `mesh.wgsl`.
     let kind = match p.special {
         None => None,
@@ -413,7 +440,7 @@ fn special(o: &mut ObjectGpu, p: &MaterialParams, family: ShaderFamily) -> Shade
         Some(Special::Beam) => Some(9),
         Some(Special::Flame { outer, inner }) => {
             (o.glow, o.uv) = (outer.extend(0.0).to_array(), inner.extend(0.0).to_array());
-            Some(10)
+            Some(if card { FLAME_CARD } else { 10 })
         }
         Some(Special::Aura) => Some(11),
         Some(Special::Portal { glow, edge }) => {
@@ -553,15 +580,19 @@ impl<'a> Terrain<'a> {
     }
 }
 
-/// Water surfaces and the open ocean as triangles (xyz, then 1 for ooze), placed as Sky.exe's
+/// Water surfaces and the open ocean as triangles (xyz, 1 for ooze, the way up), placed as Sky.exe's
 /// ocean system places them: a Water volume is a unit box ([-0.5, 0.5] on each axis of its
 /// transform) whose surface is the top face; the open ocean is a 10 km square at height 0 around
 /// the world origin. Also whether any of it is clear.
-fn water_surfaces(scene: &SceneData) -> (Vec<[f32; 4]>, bool) {
-    let mut verts: Vec<[f32; 4]> = Vec::new();
+fn water_surfaces(scene: &SceneData) -> (Vec<[f32; 8]>, bool) {
+    let mut verts: Vec<[f32; 8]> = Vec::new();
     let mut quad = |origin: Vec3, x: Vec3, z: Vec3, ooze: bool| {
         let c = [origin - x - z, origin + x - z, origin + x + z, origin - x + z];
-        verts.extend([0, 1, 2, 0, 2, 3].map(|i: usize| c[i].extend(if ooze { 1.0 } else { 0.0 }).to_array()));
+        let up = z.cross(x).normalize_or(Vec3::Y);
+        verts.extend([0, 1, 2, 0, 2, 3].map(|i: usize| {
+            let p = c[i];
+            [p.x, p.y, p.z, if ooze { 1.0 } else { 0.0 }, up.x, up.y, up.z, 0.0]
+        }));
     };
     let level = &scene.level;
     for w in &level.waters {
@@ -612,5 +643,13 @@ mod tests {
         for s in ["MeshSh", "LitAlphaTest", "CloudCard"] {
             assert!(material(&placed(s), 0).0.info[2] < 2, "{s}");
         }
+    }
+
+    #[test]
+    fn flames_drawn_together_are_told_apart() {
+        let flame = |x: f32| [Vec3::new(x, 0.0, 0.0), Vec3::new(x + 0.1, 0.4, 0.0)];
+        let all = single_flames([flame(0.0), flame(3.0), flame(6.0)].into_iter().flatten());
+        assert_eq!(all.len(), 3);
+        assert_eq!(all[1], (Vec3::new(3.0, 0.0, 0.0), Vec3::new(3.1, 0.4, 0.0)));
     }
 }

@@ -16,6 +16,7 @@ pub(super) struct Layouts {
     pub luminance: wgpu::BindGroupLayout,
     pub adapt: wgpu::BindGroupLayout,
     pub tonemap: wgpu::BindGroupLayout,
+    pub bloom: wgpu::BindGroupLayout,
     pub taa: wgpu::BindGroupLayout,
     pub ssr: wgpu::BindGroupLayout,
     pub solid: wgpu::BindGroupLayout,
@@ -45,6 +46,10 @@ pub(super) struct Pipelines {
     pub taa: wgpu::RenderPipeline,
     pub luminance: wgpu::RenderPipeline,
     pub adapt: wgpu::RenderPipeline,
+    /// The scene at its exposure, half as large; then each size from the one before; then back.
+    pub bloom_start: wgpu::RenderPipeline,
+    pub bloom_down: wgpu::RenderPipeline,
+    pub bloom_up: wgpu::RenderPipeline,
     pub tonemap: wgpu::RenderPipeline,
 }
 
@@ -133,7 +138,8 @@ impl Layouts {
             atmosphere: layout("atmosphere", &[tex_entry(0, false), depth_entry(1, f)]),
             luminance: layout("luminance", &[tex_entry(2, true)]),
             adapt: layout("adapt", &[tex_entry(2, false), buffer_entry(3, f, uniform)]),
-            tonemap: layout("tonemap", &[tex_entry(2, true), tex_entry(4, false)]),
+            tonemap: layout("tonemap", &[tex_entry(2, true), tex_entry(4, false), sampler_entry(6)]),
+            bloom: layout("bloom", &[tex_entry(0, true), sampler_entry(6)]),
             taa: layout("taa", &[tex_entry(0, false), depth_entry(1, f), tex_entry(5, true), sampler_entry(6)]),
             ssr: layout("water reflections", &[tex_entry(0, true), tex_entry(1, false), sampler_entry(2)]),
             solid: layout("solid depth", &[depth_entry(0, f)]),
@@ -164,6 +170,16 @@ const ADDITIVE: wgpu::BlendState = wgpu::BlendState {
         dst_factor: wgpu::BlendFactor::One,
         operation: wgpu::BlendOperation::Add,
     },
+};
+
+/// Mixed into what is there by the pass's blend constant.
+const SHARE: wgpu::BlendState = {
+    let mixed = wgpu::BlendComponent {
+        src_factor: wgpu::BlendFactor::Constant,
+        dst_factor: wgpu::BlendFactor::OneMinusConstant,
+        operation: wgpu::BlendOperation::Add,
+    };
+    wgpu::BlendState { color: mixed, alpha: mixed }
 };
 
 fn depth_state(write: bool, compare: wgpu::CompareFunction) -> Option<wgpu::DepthStencilState> {
@@ -229,8 +245,8 @@ const MESH_ATTRS: [wgpu::VertexAttribute; 6] = wgpu::vertex_attr_array![
     0 => Float32x3, 1 => Snorm8x4, 2 => Unorm8x4, 3 => Float32x2, 4 => Float32x2, 5 => Float32x2
 ];
 const LIGHT_ATTRS: [wgpu::VertexAttribute; 3] = wgpu::vertex_attr_array![6 => Unorm8x4, 7 => Unorm8x4, 8 => Unorm8x4];
-/// Position, then 1 for ooze (`OceanDarkMesh`) or 0 for clear water.
-const WATER_ATTRS: [wgpu::VertexAttribute; 2] = wgpu::vertex_attr_array![0 => Float32x3, 1 => Float32];
+/// Position, 1 for ooze (`OceanDarkMesh`) or 0 for clear water, and the way up.
+const WATER_ATTRS: [wgpu::VertexAttribute; 3] = wgpu::vertex_attr_array![0 => Float32x3, 1 => Float32, 2 => Float32x3];
 
 /// Position, colour and rank, baked light, size and growth.
 const PLANT_ATTRS: [wgpu::VertexAttribute; 5] =
@@ -269,7 +285,7 @@ impl Pipelines {
         };
         let terrain_buffers = [vertex(36, &TERRAIN_ATTRS)];
         let mesh_buffers = [vertex(std::mem::size_of::<MeshVertex>() as u64, &MESH_ATTRS), vertex(12, &LIGHT_ATTRS)];
-        let water_buffers = [vertex(16, &WATER_ATTRS)];
+        let water_buffers = [vertex(32, &WATER_ATTRS)];
 
         let terrain = |label: &str, kind: TerrainKind, blend, depth| {
             pipeline(device, PipeDesc {
@@ -393,7 +409,21 @@ impl Pipelines {
             taa: fullscreen("taa", &layouts.taa, "fs_taa", HDR_FORMAT, None),
             luminance: fullscreen("luminance", &layouts.luminance, "fs_luminance", LUM_FORMAT, None),
             adapt: fullscreen("adapt", &layouts.adapt, "fs_adapt", LUM_FORMAT, Some(ALPHA_BLEND)),
-            tonemap: fullscreen("tonemap", &layouts.tonemap, "fs_tonemap", OUTPUT_FORMAT, None),
+            bloom_start: fullscreen("bloom start", &layouts.tonemap, "fs_bloom_start", HDR_FORMAT, None),
+            bloom_down: fullscreen("bloom down", &layouts.bloom, "fs_bloom_down", HDR_FORMAT, None),
+            bloom_up: fullscreen("bloom up", &layouts.bloom, "fs_bloom_up", HDR_FORMAT, Some(SHARE)),
+            tonemap: pipeline(device, PipeDesc {
+                label: "tonemap",
+                layout: &layout("tonemap", &[&layouts.frame, &layouts.tonemap, &layouts.bloom]),
+                module: &post_sh,
+                vs: "vs_fullscreen",
+                fs: Some("fs_tonemap"),
+                buffers: &[],
+                format: OUTPUT_FORMAT,
+                blend: None,
+                depth: None,
+                constants: &[],
+            }),
         }
     }
 }

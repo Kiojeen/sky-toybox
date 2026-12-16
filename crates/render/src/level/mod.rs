@@ -58,6 +58,8 @@ pub const OUTPUT_FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::Rgba8UnormSr
 const PREV_DEPTH_FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::R32Float;
 const LUM_FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::Rg16Float;
 const LUM_SIZE: u32 = 16;
+/// Pictures of half the size each that bright things are spread over.
+const BLOOM_LEVELS: usize = 7;
 /// Where a view ray may first meet a cloud, and how far it can go, in metres.
 const REACH_FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::Rg32Float;
 /// One texel of it stands for this many pixels each way (`CLOUD_TILE` in `clouds.wgsl`).

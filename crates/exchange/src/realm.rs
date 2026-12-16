@@ -59,9 +59,13 @@ pub(crate) fn realm_json(realm: &ExportRealm, png: impl Fn(u32, u32, &[u8]) -> a
         "zero": y_up_to_blender(at),
         "unit": LEVEL_SCALE * EXPORT_SCALE,
         "to_sun": v(d.to_sun), "sun": v(d.sun_color), "sky": v(d.sky_color), "skybox": v(d.skybox_color),
-        "air_sun": v(d.atmosphere_sun), "air_sample": d.atmosphere_sample, "sun_glow": d.sun_glow,
+        "air_sun": v(d.atmosphere_sun), "air_sample": d.atmosphere_sample, "moon": d.moon,
         "lut": d.lut.map(v), "air": env.atmosphere_density, "fog": env.fog_density_uniform(), "fog_height": env.fog_height,
-        "night": d.night, "exposure": realm.exposure,
+        "night": d.night, "around": d.surroundings,
+        "painted": env.cheap_fog.enabled.then(|| {
+            let c = &env.cheap_fog;
+            serde_json::json!({ "near": c.near, "far": c.far, "height": c.height, "thick": c.height_density, "bright": c.lum_reduction })
+        }), "exposure": realm.exposure,
         "sun_size": env.sun_size, "sun_intensity": env.sun_intensity, "sun_disc": 30000.0 / (turn * turn + 9e8).sqrt(),
         "textures": textures,
     }))

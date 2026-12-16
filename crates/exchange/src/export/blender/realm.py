@@ -24,11 +24,45 @@ def to_display(c):
                 op('greater', c.z, 0.0031308))
 
 
+def gradient(t):
+    """The sky's colours at `t`, 0 at the bottom: each by a bell curve around its place."""
+    t = clamp(t)
+    total, weights = vec3(0.0), val(0.0)
+    for i, places in enumerate(((-0.25, 0.0), (0.25,), (0.5,), (0.75,), (1.0, 1.25))):
+        w = sum((exp((t - at) * (t - at) * -10.0) for at in places), val(0.0))
+        total, weights = total + val(REALM['lut'][i]) * w, weights + w
+    return total / weights
+
+
+def painted_haze(way, dist, height):
+    """The simpler haze of some realms: even between two distances, denser low down."""
+    c = REALM['painted']
+    dist = val(1e7) if dist is None else dist
+    there = height + way.y * dist
+    below = 1.0 - op('greater', height, c['height'])
+    other = vmin(mix(there - c['height'], c['height'] - there, below), 0.0)
+    under = below * (height + there - 2.0 * c['height']) - other * other / (vabs(height - there) + 0.001)
+    hides = clamp(vmax((dist - c['near']) / max(c['far'] - c['near'], 0.1), 0.0)
+                  + 1.0 - exp2(vmax(dist * under * (-0.5 * c['thick']), 0.0) * -0.25))
+    mu, moon = dot(way, REALM['to_sun']), REALM['moon']
+    up = power(vabs(way.y), (1.0 - 0.8 * REALM['to_sun'][1]) / (4.0 - 3.0 * mu))
+    spread = power(63.0 * (1.0 - 0.001 * vmin(dist, min(c['far'], 1000.0))), 1.5) * 0.002
+    mean = [sum(t[i] for t in REALM['lut']) / 5.0 for i in range(3)]
+    colour = mix(gradient(sqrt(up)), mean, spread * spread / (spread * spread + 0.05))
+    far = 1000.0 * (1.0 + 1000.0 * moon)
+    b = mu * -far
+    s = 1.0 / sqrt(vmax(far * far - b * b, 0.001))
+    glow = vmax(s * (op('atan2', (dist + b) * s, 1.0) - op('atan2', b * s, 1.0)), 0.0)
+    return colour * (glow * (40.0 - 30.0 * moon) + 1.0 - 0.5 * moon) * hides, hides
+
+
 def air(way, dist, height):
     """Light the air adds along `way`, and how much it hides at `dist` (None: the open sky)."""
+    if REALM['painted']:
+        return painted_haze(way, dist, height)
     far = dist is None
-    reach = vmax(sqrt(height * height + height * 12720000.0), 15000.0) if far else dist
-    rise = way.y * reach + reach * reach / 12720000.0
+    reach = vmax(sqrt(height * height + height * 1280000.0), 15000.0) if far else dist
+    rise = way.y * reach + reach * reach / 1280000.0
     if not far:
         rise = vmax(height + rise, 0.0) - height
     up = sign(rise) * vmax(vabs(rise), 0.1)
@@ -44,12 +78,9 @@ def air(way, dist, height):
     mu = dot(way, REALM['to_sun'])
     phase = mu * mu * 0.2 + mu * 0.4
     a_r, a_m = 1.0 - exp2(dr * -5.0), 1.0 - exp2(dm * -20.0)
-    glow = REALM['sun_glow']
+    glow = REALM['moon']
     g = 1.0 / (2000.0 * glow + 200.0)
-    at = clamp(exp2((-0.4 - phase) * dr * (REALM['air_sample'] * 0.15))) * 4.0
-    tint = val(REALM['lut'][0])
-    for i in range(4):
-        tint = mix(tint, REALM['lut'][i + 1], clamp(at - float(i)))
+    tint = gradient(exp2((-0.4 - phase) * dr * (REALM['air_sample'] * 0.15)))
     rayleigh = tint * REALM['air_sun'] * (dr * (1.0 + mu * mu) * (phase + 0.4) * a_r)
     peak = dm * 3333.3 * (g / vmax(g + 1.0 - mu, 1e-5)) * (1.0 if far else vmin(dist * 3.90625e-6, 1.0))
     mie = (val(REALM['skybox']) * 3.0 + vec3(vmax(mu * mu * mu - glow, 0.0))) * air_now.sun_color * mix(vmin(peak, 6400.0), phase + 0.4, a_m)
@@ -79,8 +110,9 @@ def build_realm():
         glow, hides = air(g['Way'], vmax(g['Distance'], 0.01), g['Height'])
         light = g['Light']
         # Lamps and glowing things cut through.
-        bright = realm_luma(light) * 0.002
-        g['Light'] = light * (1.0 - vmax(hides - bright * bright, 0.0)) + glow
+        bright = realm_luma(light) * (REALM['painted']['bright'] if REALM['painted'] else 0.002)
+        left = vmax(hides - bright * bright, 0.0)
+        g['Light'] = light * (1.0 - left) + (glow * (left / vmax(hides, 1e-4)) if REALM['painted'] else glow)
         g['Clear'] = 1.0 - hides
     REALM_GROUPS['haze'] = g
 
@@ -94,7 +126,7 @@ def realm_backdrop(way):
     height = (val(SKY['eye']).z - REALM['zero'][2]) / REALM['unit']
     c = realm_sky(way, height)
     mu = dot(way, REALM['to_sun'])
-    c = c + val(REALM['sun']) * (smoothstep(0.99996, 0.99999, mu) * 40.0)
+    c = c + val(REALM['sun']) * (smoothstep(0.99996, 0.99999, mu) * 40.0 * min(REALM['sun_size'], 1.0))
     if REALM['night'] > 0.0:
         p = way * 380.0
         there, spot = white(floor(p))
@@ -259,7 +291,7 @@ def shade_object(k, names):
     spec = mix(k.paint * 0.015 + 0.035, k.paint, k.metal)
     c = k.sun_color * k.sunlit * sun_term(albedo, k.metal, spec, k.n, k.v, k.rough)
     c = c + k.light * around_term(albedo, k.metal, spec, k.n, k.v, k.bounce, k.through, k.rough)
-    return c + albedo * (val(REALM['sky']) + k.sun_color) * (glow * glow * math.pi * 0.5), k.alpha
+    return c + albedo * (glow * glow * math.pi * REALM['around']), k.alpha
 
 
 def shade_card(k, names):
@@ -287,7 +319,7 @@ def shade_water(k, names, ooze=False):
     hit = hit * hit * (3.0 - 2.0 * hit)
     size = (50.0 - 40.0 * (1.0 - abs(REALM['to_sun'][1])) ** 4) * REALM['sun_intensity'] * REALM['sun_size']
     glint = k.sun_color * (power(hit, c * 70.0 + 100.0) * size)
-    tint = val(REALM['sky']) * (sum(a * b for a, b in zip(REALM['sky'], (0.2126, 0.7152, 0.0722))) * 0.001)
+    tint = val(REALM['sky']) * (REALM['around'] * 0.001)
     body = k.sun_color * tint * (max(REALM['to_sun'][1] + 0.5, 0.0) * 0.6666667)
     shiny = mix(0.01, 0.6, power(clamp(1.0 - dot(v, n)), 3.0))
     if ooze:

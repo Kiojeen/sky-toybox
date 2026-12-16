@@ -322,9 +322,9 @@ fn read_params(arr: &[tgcl::Fields]) -> MaterialParams {
 }
 
 /// Classes [`Level::from_objects`] looks at.
-const CLASSES: [&str; 15] = [
+const CLASSES: [&str; 17] = [
     "LevelMesh", "Beamo", "BeamoDecal", "CloudCard", "LevelMaterial", "Water", "SetOceanRender", "SetEnvDefault", "EnvNode", "FlowerPatch",
-    "AvatarSetPos", "Marker", "Clump", "ScheduledEvent", "Enable",
+    "AvatarSetPos", "Marker", "Clump", "ScheduledEvent", "Enable", "Flame", "CandleObject",
 ];
 
 /// The fields read from the two classes that fill most of a level; of the others all are kept.
@@ -399,7 +399,7 @@ impl Level {
         // they are resolved once every material is known.
         let mut beamos: Vec<(usize, &tgcl::Fields)> = Vec::new();
         // Node index -> index into `placed`, for resolving event references.
-        let mut placed_of_node: HashMap<usize, usize> = HashMap::new();
+        let mut placed_of_node: HashMap<usize, Vec<usize>> = HashMap::new();
         let mut materials_by_guid: HashMap<u32, &tgcl::Fields> = HashMap::new();
 
         for (node, obj) in objects.iter().enumerate() {
@@ -419,7 +419,7 @@ impl Level {
                         continue;
                     };
                     let shader = f.str("shaderName").unwrap_or("Mesh").to_string();
-                    placed_of_node.insert(node, placed.len());
+                    placed_of_node.insert(node, vec![placed.len()]);
                     placed.push(PlacedObject {
                         guid: f.u32("bstGuid").unwrap_or(0),
                         family: ShaderFamily::from_shader(&shader),
@@ -440,7 +440,7 @@ impl Level {
                     let (Some(mesh), Some(transform)) = (non_empty(f.str("meshName")), f.mat4("transform")) else {
                         continue;
                     };
-                    placed_of_node.insert(node, placed.len());
+                    placed_of_node.insert(node, vec![placed.len()]);
                     placed.push(PlacedObject {
                         guid: f.u32("bstGuid").unwrap_or(0),
                         mesh,
@@ -544,7 +544,7 @@ impl Level {
                 (name.to_string(), MaterialParams { diffuse1_scale: 1.0, normal_scale: 1.0, ..Default::default() }, Some(id))
             };
             let family = ShaderFamily::from_shader(&shader);
-            placed_of_node.insert(node, placed.len());
+            placed_of_node.insert(node, vec![placed.len()]);
             placed.push(PlacedObject {
                 guid: f.u32("bstGuid").unwrap_or(0),
                 mesh,
@@ -557,6 +557,13 @@ impl Level {
                 terrain_material,
                 beamo: true,
             });
+        }
+
+        // Last, so that the objects before them keep the numbers saved scenes know them by.
+        for (node, obj) in objects.iter().enumerate().filter(|(_, o)| matches!(o.class.as_str(), "Flame" | "CandleObject")) {
+            let made = super::flames::placed(&obj.class, &obj.fields);
+            placed_of_node.insert(node, (placed.len()..placed.len() + made.len()).collect());
+            placed.extend(made);
         }
 
         let events = resolve_events(objects, &placed_of_node);
@@ -643,7 +650,7 @@ fn clump_members(objects: &[Object], node: usize, out: &mut Vec<usize>, seen: &m
 /// What each `ScheduledEvent` switches: its clump's objects come on with the
 /// event, and `Enable` nodes in the clump or the `onActive` chain show or
 /// hide their objects. Events sharing a name are merged.
-fn resolve_events(objects: &[Object], placed_of_node: &HashMap<usize, usize>) -> Vec<LevelEvent> {
+fn resolve_events(objects: &[Object], placed_of_node: &HashMap<usize, Vec<usize>>) -> Vec<LevelEvent> {
     let members = |node: usize| {
         let mut out = Vec::new();
         clump_members(objects, node, &mut out, &mut HashSet::new());
@@ -659,13 +666,13 @@ fn resolve_events(objects: &[Object], placed_of_node: &HashMap<usize, usize>) ->
         let mut hide = Vec::new();
         let clump: Vec<usize> = refs(f, "clump").into_iter().flat_map(members).collect();
         let active: Vec<usize> = refs(f, "onActive").into_iter().flat_map(members).collect();
-        show.extend(clump.iter().filter_map(|n| placed_of_node.get(n)));
+        show.extend(clump.iter().filter_map(|n| placed_of_node.get(n)).flatten());
         for &n in clump.iter().chain(&active) {
             let node = &objects[n];
             if node.class != "Enable" {
                 continue;
             }
-            let targets = refs(&node.fields, "objects").into_iter().flat_map(members).filter_map(|t| placed_of_node.get(&t).copied());
+            let targets = refs(&node.fields, "objects").into_iter().flat_map(members).filter_map(|t| placed_of_node.get(&t)).flatten().copied();
             if node.fields.bool("enable").unwrap_or(true) {
                 show.extend(targets);
             } else {
