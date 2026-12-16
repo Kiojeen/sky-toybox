@@ -1,0 +1,119 @@
+name: Release
+
+# Push a tag such as v0.1.0 to build the app for each system and publish the downloads.
+on:
+  push:
+    tags: ["v*"]
+
+permissions:
+  contents: write
+
+env:
+  CARGO_TERM_COLOR: always
+
+jobs:
+  build:
+    strategy:
+      matrix:
+        include:
+          # The older Ubuntu, so the program also starts on systems with an older glibc.
+          - { os: ubuntu-22.04, name: linux-x86_64 }
+          - { os: windows-latest, name: windows-x86_64 }
+          - { os: macos-latest, name: macos-arm64 }
+    runs-on: ${{ matrix.os }}
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v4
+      - name: The tag matches the version in Cargo.toml
+        run: grep -qxF "version = \"${GITHUB_REF_NAME#v}\"" <(tr -d '\r' < Cargo.toml)
+      - name: Tools for Linux
+        if: runner.os == 'Linux'
+        run: sudo apt-get update && sudo apt-get install -y nasm libasound2-dev libgtk-3-dev libwayland-dev libxkbcommon-dev
+      - name: Tools for Windows
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          choco install nasm -y
+          "C:\Program Files\NASM" | Out-File -FilePath $env:GITHUB_PATH -Append
+          # Carry the C runtime, so nobody has to install it first.
+          "RUSTFLAGS=-C target-feature=+crt-static" | Out-File -FilePath $env:GITHUB_ENV -Append
+      - name: Tools for macOS
+        if: runner.os == 'macOS'
+        run: brew install nasm
+      - uses: Swatinem/rust-cache@v2
+      - run: cargo build --release --locked --bin sky-toybox
+      - name: Pack
+        env:
+          NAME: sky-toybox-${{ github.ref_name }}-${{ matrix.name }}
+        run: |
+          mkdir -p "dist/$NAME/licences"
+          cp LICENSE README.md THIRD-PARTY.md "dist/$NAME/"
+          cp crates/ui/assets/fonts/OFL-*.txt crates/music/assets/OFL-*.txt "dist/$NAME/licences/"
+          case "$RUNNER_OS" in
+            Linux)
+              cp target/release/sky-toybox assets/icon.png assets/sky-toybox.desktop "dist/$NAME/"
+              tar -C dist -czf "dist/$NAME.tar.gz" "$NAME"
+              ;;
+            Windows)
+              cp target/release/sky-toybox.exe "dist/$NAME/"
+              (cd dist && 7z a "$NAME.zip" "$NAME")
+              ;;
+            macOS)
+              app="dist/$NAME/Sky Toybox.app"
+              mkdir -p "$app/Contents/MacOS" "$app/Contents/Resources"
+              cp target/release/sky-toybox "$app/Contents/MacOS/"
+              sips -s format icns -z 256 256 assets/icon.png --out "$app/Contents/Resources/icon.icns"
+              plist="$app/Contents/Info.plist"
+              plutil -create xml1 "$plist"
+              plutil -insert CFBundleName -string "Sky Toybox" "$plist"
+              plutil -insert CFBundleIdentifier -string io.github.kiojeen.sky-toybox "$plist"
+              plutil -insert CFBundleExecutable -string sky-toybox "$plist"
+              plutil -insert CFBundleIconFile -string icon "$plist"
+              plutil -insert CFBundlePackageType -string APPL "$plist"
+              plutil -insert CFBundleShortVersionString -string "${GITHUB_REF_NAME#v}" "$plist"
+              plutil -insert CFBundleVersion -string "${GITHUB_REF_NAME#v}" "$plist"
+              plutil -insert NSHighResolutionCapable -bool true "$plist"
+              codesign --force --sign - "$app"
+              codesign --verify --strict "$app"
+              ditto -c -k --keepParent "dist/$NAME" "dist/$NAME.zip"
+              ;;
+          esac
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ${{ matrix.name }}
+          path: |
+            dist/*.zip
+            dist/*.tar.gz
+          if-no-files-found: error
+          retention-days: 3
+
+  # Only when every system has built, so a release is never half there.
+  publish:
+    needs: build
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          path: dist
+          merge-multiple: true
+      - name: Publish
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          cat > notes.md <<'END'
+          One desktop app for playing with the world of *Sky: Children of the Light*. It needs your own copy of the game and ships none of it.
+
+          | System | Download |
+          | :-- | :-- |
+          | Windows (64-bit) | `windows-x86_64.zip`: unpack it and open `sky-toybox.exe` |
+          | Linux (64-bit) | `linux-x86_64.tar.gz`: unpack it and run `sky-toybox` |
+          | macOS (Apple silicon) | `macos-arm64.zip`: unpack it and open `Sky Toybox.app` |
+
+          The apps are not signed by a registered developer, so Windows and macOS may warn the first time you open them.
+
+          Unofficial and made by a fan. Not affiliated with, endorsed or supported by thatgamecompany.
+          END
+          gh release create "$GITHUB_REF_NAME" dist/* --repo "$GITHUB_REPOSITORY" --verify-tag \
+            --title "Sky Toybox ${GITHUB_REF_NAME#v}" --notes-file notes.md
