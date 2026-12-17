@@ -1340,6 +1340,17 @@ dependencies = [
 ]
 
 [[package]]
+name = "input"
+version = "0.2.0"
+dependencies = [
+ "core-graphics",
+ "serde",
+ "serde_json",
+ "windows-sys 0.61.2",
+ "x11rb",
+]
+
+[[package]]
 name = "itertools"
 version = "0.15.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -1699,6 +1710,7 @@ dependencies = [
  "anyhow",
  "audio",
  "data",
+ "input",
  "midir",
  "serde",
  "serde_json",
@@ -2955,6 +2967,7 @@ dependencies = [
  "exchange",
  "film",
  "glam",
+ "input",
  "jpeg-encoder",
  "live",
  "music",

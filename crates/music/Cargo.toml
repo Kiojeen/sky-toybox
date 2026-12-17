@@ -12,4 +12,5 @@ midir.workspace = true
 serde.workspace = true
 serde_json.workspace = true
 data.workspace = true
+input.workspace = true
 audio.workspace = true

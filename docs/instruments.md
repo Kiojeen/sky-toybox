@@ -38,7 +38,8 @@ alternate circle and diamond. On a computer the fifteen keys are Y to P, H to ; 
 they lie and not by what is printed on them.
 
 Not known: which letters the game uses for eight and four keys (the app takes the same rows from the
-left), and what its "change layout" does.
+left), and what its "change layout" does. Playing a sheet in the game by sending these keys is in
+`autoplay.md`.
 
 ## From a key to a note
 

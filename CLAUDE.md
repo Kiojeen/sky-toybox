@@ -24,7 +24,8 @@ server for AI agents, `docs/agents.md`) and `core/` (project, history, preferenc
 | :-- | :-- | :-- |
 | `data` | File formats, install index, outfits, animation, scene file types, paths | nothing here |
 | `audio` | FMOD banks, decoding, effects, playback | data |
-| `music` | The game's instruments, sheets and their file formats, MIDI keyboards | data, audio |
+| `input` | Synthetic key presses and a look at the screen, per operating system (`docs/autoplay.md`) | nothing here |
+| `music` | The game's instruments, sheets and their file formats, MIDI keyboards, sending a sheet to the game | data, audio, input |
 | `ui` | Theme, icons, widgets, docks | data |
 | `exchange` | Model files in and out (FBX, glTF, OBJ, COLLADA, Blender) | data |
 | `suggest` | Outfit suggestions | data |
