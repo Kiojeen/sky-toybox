@@ -224,6 +224,15 @@ fn a_part_of_the_ruler_goes_round_and_a_click_goes_there() {
     assert_eq!(room(&mut w).stand.round, Some((4 * BEAT, 10 * BEAT)));
     w.press(Key::G, Modifiers::NONE);
     assert!(!room(&mut w).stand.looping);
+    // The marker of the position is taken and dragged along, back and forward.
+    let r = &room(&mut w).roll;
+    let marker = |beat: u32| pos2(r.x(f64::from(beat * BEAT)), r.area.top() - 4.0);
+    let (here, back, ahead) = (marker(10), marker(3), marker(13));
+    w.drag(here, back);
+    assert_eq!(room(&mut w).stand.position(), f64::from(3 * BEAT));
+    w.drag(back, ahead);
+    assert_eq!(room(&mut w).stand.position(), f64::from(13 * BEAT));
+    assert_eq!(room(&mut w).stand.round, Some((4 * BEAT, 10 * BEAT)), "the marked part stays");
 }
 
 #[test]

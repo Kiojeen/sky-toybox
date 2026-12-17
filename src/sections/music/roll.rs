@@ -47,6 +47,8 @@ enum Held {
     Erase { gesture: u64, gone: Picked, last: Pos2 },
     /// A frame around notes, from a tick and a height.
     Frame { tick: f64, y: f32, before: Picked },
+    /// The position, taken by its marker and dragged along.
+    Scrub,
     /// The stretch to go round in, from the end that stays.
     Round { anchor: f64, from: Pos2, began: bool },
 }
@@ -507,17 +509,38 @@ impl Room {
         }
         painter.hline(rect.x_range(), rect.bottom() - 0.5, Stroke::new(1.0, p.hairline));
 
+        let edges = self.stand.round.map(|(a, b)| ((a, self.roll.x(f64::from(a))), (b, self.roll.x(f64::from(b)))));
         let near = |at: Pos2| {
-            let (a, b) = self.stand.round?;
-            [(a, b), (b, a)].into_iter().find(|(edge, _)| (self.roll.x(f64::from(*edge)) - at.x).abs() < HANDLE).map(|(_, other)| f64::from(other))
+            let ((a, xa), (b, xb)) = edges?;
+            [(xa, b), (xb, a)].into_iter().find(|(x, _)| (x - at.x).abs() < HANDLE).map(|(_, other)| f64::from(other))
         };
-        if r.hover_pos().and_then(near).is_some() {
+        // The marker of the position can be taken and dragged, to go forward and back.
+        let marker = self.roll.x(self.stand.position().max(0.0));
+        let on_marker = |at: Pos2| (at.x - marker).abs() < 9.0 && at.y > rect.bottom() - 14.0;
+        if r.hover_pos().is_some_and(on_marker) || matches!(self.roll.held, Some(Held::Scrub)) {
+            ui.set_cursor_icon(CursorIcon::Grab);
+        } else if r.hover_pos().and_then(near).is_some() {
             ui.set_cursor_icon(CursorIcon::ResizeHorizontal);
         }
         let Some(at) = r.interact_pointer_pos() else {
-            r.on_hover_text_at_pointer("Click to go there, drag to choose a part to go round in");
+            r.on_hover_text_at_pointer("Click to go there. Drag the marker to move along, or drag the ruler to choose a part to go round in");
             return;
         };
+        if ui.input(|i| i.pointer.primary_pressed()) && on_marker(at) {
+            self.roll.held = Some(Held::Scrub);
+        }
+        if matches!(self.roll.held, Some(Held::Scrub)) {
+            let free = ui.input(|i| i.modifiers.alt);
+            let step = if free || self.roll.px < 12.0 { 1.0 } else { f64::from(BEAT) / 4.0 };
+            let to = (self.roll.tick(at.x).max(0.0) / step).round() * step;
+            if (to - self.stand.position()).abs() >= 0.5 {
+                self.stand.seek(to);
+            }
+            if r.drag_stopped() || r.clicked() || !ui.input(|i| i.pointer.primary_down()) {
+                self.roll.held = None;
+            }
+            return;
+        }
         if ui.input(|i| i.pointer.primary_pressed()) {
             let edge = near(at);
             self.roll.held = Some(Held::Round { anchor: edge.unwrap_or_else(|| self.roll.tick(at.x)), from: at, began: edge.is_some() });
