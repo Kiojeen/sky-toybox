@@ -525,3 +525,15 @@ fn small_tiles_do_not_break_the_layout() {
         }
     }
 }
+
+#[test]
+fn about_shows_the_maker_and_both_links() {
+    use crate::core::Action;
+    let Some(mut w) = Window::open("about", [1100.0, 700.0]) else { return };
+    w.app.actions.push(Action::About);
+    w.frames(6);
+    w.shot("about");
+    assert!(w.find("GitHub profile").is_some(), "the link to the profile is shown");
+    assert!(w.find("Source code").is_some(), "the link to the source is shown");
+    w.press(Key::Escape, Modifiers::NONE);
+}

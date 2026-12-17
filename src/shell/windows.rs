@@ -40,7 +40,7 @@ pub fn show(app: &mut App, ctx: &egui::Context) {
         Window::Preferences => ("Preferences", vec2(560.0, 620.0)),
         Window::Shortcuts => ("Shortcuts", vec2(620.0, 480.0)),
         Window::Tutorials => ("Tutorials", vec2(560.0, 620.0)),
-        Window::About => ("About", vec2(460.0, 330.0)),
+        Window::About => ("About", vec2(460.0, 420.0)),
     };
     let screen = ctx.content_rect().size();
     let size = size.min(screen - vec2(80.0, 80.0));
@@ -397,6 +397,8 @@ fn about(ui: &mut egui::Ui) {
     ui.label("It holds nothing from the game. Everything you see is read from your own copy of Sky while the app runs.");
     ui.add_space(space::S);
     ui.label("Unofficial and made by fans. Not affiliated with or endorsed by thatgamecompany. Sky: Children of the Light and its content belong to thatgamecompany.");
-    ui.add_space(space::S);
+    ui.add_space(space::M);
+    super::author::card(ui);
+    ui.add_space(space::M);
     ui.label(Type::Body.weak("PolyForm Noncommercial License 1.0.0. With egui, wgpu, OpenH264 by Cisco, IBM Plex Sans and JetBrains Mono, under their own licences; THIRD-PARTY.md lists them."));
 }

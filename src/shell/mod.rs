@@ -2,6 +2,7 @@
 //!
 //! Every bar has a fixed size, so nothing moves when a section or a panel opens.
 
+mod author;
 pub mod guide;
 mod rail;
 mod search;

@@ -2961,14 +2961,17 @@ dependencies = [
  "png",
  "print",
  "render",
+ "rustls",
  "serde",
  "serde_json",
  "spaces",
  "suggest",
  "ui",
+ "ureq",
  "weezl",
  "wgpu",
  "winresource",
+ "zune-jpeg",
 ]
 
 [[package]]

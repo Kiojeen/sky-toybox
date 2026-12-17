@@ -11,7 +11,8 @@
 | `nanomp3` | Reading MP3 | MIT or Apache 2.0 |
 | `jpeg-encoder` | Pictures sent to AI agents | MIT or Apache 2.0, and IJG |
 | `midir` | MIDI keyboards | MIT |
-| `ureq`, `rustls`, `ring` | Encrypted requests to the game's servers, for Spaces | MIT, Apache 2.0, ISC |
+| `ureq`, `rustls`, `ring` | Encrypted requests to the game's servers, for Spaces, and the maker's picture in About | MIT, Apache 2.0, ISC |
+| The GitHub mark in `assets/github.svg`, redrawn from the Octicons mark | The picture in About while the maker's own is not there | MIT (Octicons). GitHub and its mark belong to GitHub, Inc. |
 | `webpki-roots`, the certificate authorities Mozilla trusts | Checking the servers' certificates | CDLA-Permissive 2.0 |
 | egui, wgpu and the other Rust crates | Interface, graphics and the rest | MIT, Apache 2.0, BSD, Zlib, ISC or similar |
 
