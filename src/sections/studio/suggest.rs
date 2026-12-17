@@ -32,13 +32,15 @@ struct Answer {
 pub struct Suggest {
     mode: SuggestMode,
     seed: u64,
+    /// Rolls of the dice so far.
+    rolls: u64,
     colour: [f32; 3],
     answer: Option<(Asked, Answer)>,
 }
 
 impl Default for Suggest {
     fn default() -> Self {
-        Self { mode: SuggestMode::Mix, seed: 1, colour: [0.32, 0.55, 0.78], answer: None }
+        Self { mode: SuggestMode::Mix, seed: 1, rolls: 0, colour: [0.32, 0.55, 0.78], answer: None }
     }
 }
 
@@ -64,9 +66,13 @@ impl Suggest {
     /// The dice: one new look in the current mode.
     pub fn roll(&mut self, lib: &Library, kid: &mut Kid, locked: &HashSet<OutfitSlot>, hidden: bool) -> Option<String> {
         let (c, ix) = (lib.outfits.as_ref()?, lib.styles.as_ref()?);
-        self.seed = self.seed.wrapping_add(1);
+        // The dice has a seed of its own, from the clock, so that no two rolls or launches alike.
+        let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_nanos() as u64);
+        self.rolls = self.rolls.wrapping_add(1);
         let (equipped, dyes) = worn(kid, c);
-        let look = suggest::random_outfit(ix, &self.request(&equipped, &dyes, locked, self.mode, 1, hidden));
+        let mut request = self.request(&equipped, &dyes, locked, self.mode, 1, hidden);
+        request.seed = now ^ self.rolls.wrapping_mul(0x9E37_79B9_7F4A_7C15);
+        let look = suggest::random_outfit(ix, &request);
         put_on(kid, c, &look, locked);
         Some(look.title)
     }

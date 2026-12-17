@@ -51,7 +51,11 @@ impl Playing {
                 wait_until(&clock, wake, &c);
             }
         });
-        Playing { control, thread: thread.ok() }
+        let thread = thread.ok();
+        if let Some(t) = &thread {
+            control.set_waker(t.thread().clone());
+        }
+        Playing { control, thread }
     }
 
     pub fn status(&self) -> Status {
@@ -59,10 +63,7 @@ impl Playing {
     }
 
     pub fn stop(&self) {
-        self.control.stop.store(true, Ordering::Relaxed);
-        if let Some(t) = &self.thread {
-            t.thread().unpark();
-        }
+        self.control.end();
     }
 
     /// Pauses or goes on, by the user's hand.

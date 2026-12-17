@@ -10,7 +10,7 @@ use music::Pad;
 use std::sync::atomic::Ordering;
 use std::sync::Arc;
 use std::time::Duration;
-use ui::icon::{Icon, icon_text_button, primary_button};
+use ui::icon::{Icon, icon_button, icon_text_button, icon_toggle, primary_button};
 use ui::palette;
 use ui::theme::{Type, space};
 use ui::widgets::{ValueFormat, hint, property_with, scroll_body, section_label, segmented, slider_row, toggle_row};
@@ -49,6 +49,39 @@ impl Room {
 
             section_label(ui, "Small window");
             self.game_window_switch(ui, cx);
+        });
+    }
+
+    /// The button of the transport: sends the sheet to the game, or pauses and stops what is being
+    /// sent. The choices behind it are in the panel, which a right click opens.
+    pub fn game_transport(&mut self, ui: &mut egui::Ui, cx: &mut Cx) {
+        let tip = if self.game.running() { "" } else { "Play the sheet in the game" };
+        if let Some(play) = &self.game.playing {
+            let paused = play.is_paused();
+            let (icon, what) = if paused { (Icon::Play, "Go on sending to the game") } else { (Icon::Pause, "Pause sending to the game") };
+            if icon_toggle(ui, true, icon, what).clicked() {
+                play.pause(!paused);
+            }
+            if icon_button(ui, Icon::Stop, "Stop sending to the game (Esc)").clicked() {
+                play.stop();
+            }
+            return;
+        }
+        let ready = self.game_ready(cx);
+        let r = ui.add_enabled_ui(ready.is_ok() && !self.game.busy(), |ui| icon_button(ui, Icon::Piano, tip)).inner;
+        let r = match &ready {
+            Ok(_) => r.on_hover_text("Play the sheet in the game: its keys are pressed after a short count. Right click for the settings"),
+            Err(why) => r.on_disabled_hover_text(format!("{why}. Right click for the settings")),
+        };
+        if r.clicked() {
+            self.game_start(cx);
+        }
+        let want = &mut self.want;
+        r.context_menu(|ui| {
+            if ui.button("Settings for the game").clicked() {
+                *want = Some(super::P::Game);
+                ui.close();
+            }
         });
     }
 
@@ -305,10 +338,10 @@ pub fn small_window(ui: &mut egui::Ui, control: &Control, view: &View) {
         let paused = control.hand.load(Ordering::Relaxed);
         let (icon, name) = if paused { (Icon::Play, "Go on") } else { (Icon::Pause, "Pause") };
         if ui.add_enabled_ui(!over, |ui| icon_text_button(ui, icon, name)).inner.clicked() {
-            control.hand.store(!paused, Ordering::Relaxed);
+            control.hold(!paused);
         }
         if ui.add_enabled_ui(!over, |ui| primary_button(ui, Icon::Stop, "Stop")).inner.clicked() {
-            control.stop.store(true, Ordering::Relaxed);
+            control.end();
         }
     });
 }

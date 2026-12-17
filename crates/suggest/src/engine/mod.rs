@@ -323,11 +323,12 @@ pub fn random_outfit(ix: &StyleIndex, req: &SuggestRequest) -> OutfitSuggestion 
             SuggestMode::MatchingSet,
             SuggestMode::Minimal,
             SuggestMode::Wild,
-        ][rng.weighted(&[0.45, 0.35, 0.1, 0.1])],
+        ][rng.weighted(&[0.3, 0.25, 0.05, 0.4])],
         m => m,
 };
     let mut used = Vec::new();
-    let tries = if mode == SuggestMode::Wild { 1 } else { 2 };
+    // One build, not the best of several: choosing by score would make every roll alike.
+    let tries = 1;
     let mut best: Option<Candidate> = None;
     for k in 0..tries {
         let mut crng = Rng::new(derive_seed(rng.next_u64(), k));

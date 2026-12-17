@@ -335,7 +335,9 @@ impl Room {
         let names: Vec<String> = parts.iter().map(|p| self.layer_name(p.layer)).collect();
         self.game.view = Arc::new(View { layers: names.join(", "), bpm: sheet.bpm, bar: sheet.bar() });
         let set = Settings { count_in: Duration::from_secs(u64::from(prefs.count_in)), ..Settings::default() };
-        self.game.playing = Some(Playing::start(schedule, keys, watch, set));
+        let play = Playing::start(schedule, keys, watch, set);
+        super::remote::publish(Some((play.control(), Arc::clone(&self.game.view))));
+        self.game.playing = Some(play);
         // Where the app's own window has the keyboard now, the count in is the time to leave it.
         cx.ctx.request_repaint();
     }
@@ -387,6 +389,7 @@ impl Room {
                 self.game.said = Some((true, why.clone()));
             }
             self.game.playing = None;
+            super::remote::publish(None);
         }
         // The state is read often enough to count down and to follow the position.
         ctx.request_repaint_after(Duration::from_millis(100));

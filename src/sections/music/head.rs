@@ -137,6 +137,7 @@ impl Room {
         if icon_toggle(ui, cx.prefs.music.click, Icon::Metronome, "Metronome while recording and practising (T)").clicked() {
             cx.prefs.music.click = !cx.prefs.music.click;
         }
+        self.game_transport(ui, cx);
         if wide < 268.0 {
             return;
         }

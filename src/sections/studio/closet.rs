@@ -268,7 +268,7 @@ pub fn kid_bar(ui: &mut egui::Ui, cx: &mut Cx) -> Option<Quick> {
                 ui.selectable_value(&mut scene.active, k.id, &k.name);
             }
         });
-        if icon_button(ui, Icon::Dice, "Surprise me: a new outfit that goes together").clicked() {
+        if icon_button(ui, Icon::Dice, "Surprise me: a random outfit, sometimes tidy, often wild").clicked() {
             out = Some(Quick::Dice);
         }
         if icon_button(ui, Icon::ToStart, "Back to the starter outfit").clicked() {

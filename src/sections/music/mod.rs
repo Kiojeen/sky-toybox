@@ -17,6 +17,7 @@ mod pad;
 mod pages;
 mod panels;
 pub mod prefs;
+pub mod remote;
 mod roll;
 mod score;
 pub mod shelf;
@@ -608,9 +609,6 @@ impl Pane for Music {
         }
         if icon_button(ui, Icon::Import, "Import sheets and MIDI files").clicked() {
             room.ask_import(cx);
-        }
-        if icon_text_button(ui, Icon::Piano, "In the game").on_hover_text(P::Game.purpose()).clicked() {
-            room.want = Some(P::Game);
         }
     }
 

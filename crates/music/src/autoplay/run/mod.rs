@@ -111,6 +111,8 @@ pub struct Control {
     /// A window of the app has the keyboard.
     pub focus: AtomicBool,
     status: Mutex<Status>,
+    /// The thread that sends, so that a stop does not wait for its next sleep to end.
+    waker: Mutex<Option<std::thread::Thread>>,
 }
 
 impl Default for Control {
@@ -120,11 +122,33 @@ impl Default for Control {
             hand: AtomicBool::new(false),
             focus: AtomicBool::new(false),
             status: Mutex::new(Status { state: State::CountIn { left: Duration::ZERO }, tick: 0.0, notes: 0, seen: None }),
+            waker: Mutex::new(None),
         }
     }
 }
 
 impl Control {
+    /// Where to wake the sending thread.
+    pub(super) fn set_waker(&self, t: std::thread::Thread) {
+        *self.waker.lock().unwrap_or_else(|e| e.into_inner()) = Some(t);
+    }
+
+    /// Ends the run, from any thread.
+    pub fn end(&self) {
+        self.stop.store(true, std::sync::atomic::Ordering::Relaxed);
+        if let Some(t) = self.waker.lock().unwrap_or_else(|e| e.into_inner()).as_ref() {
+            t.unpark();
+        }
+    }
+
+    /// Pauses or goes on, from any thread.
+    pub fn hold(&self, on: bool) {
+        self.hand.store(on, std::sync::atomic::Ordering::Relaxed);
+        if let Some(t) = self.waker.lock().unwrap_or_else(|e| e.into_inner()).as_ref() {
+            t.unpark();
+        }
+    }
+
     pub fn status(&self) -> Status {
         self.status.lock().unwrap_or_else(|e| e.into_inner()).clone()
     }

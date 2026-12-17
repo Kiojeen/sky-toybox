@@ -103,8 +103,9 @@ impl Worn {
                 ui.close();
             }
         });
-        if s == OutfitSlot::Wing && item.raw.wing_star.as_deref().is_some_and(|n| !n.is_empty() && n != "None") {
-            cape_level(ui, cx);
+        if s == OutfitSlot::Wing && !none {
+            let emblems = item.raw.wing_star.as_deref().is_some_and(|n| !n.is_empty() && n != "None");
+            cape_level(ui, cx, emblems);
         }
         if self.open == Some(s) && dyes {
             ui.indent(("dyes", s), |ui| {
@@ -174,10 +175,15 @@ impl Worn {
 }
 
 /// How many of the emblems down the back of a cape with levels are there, and how framed.
-fn cape_level(ui: &mut egui::Ui, cx: &mut Cx) {
+fn cape_level(ui: &mut egui::Ui, cx: &mut Cx, emblems: bool) {
     let Some(kid) = cx.session.project.kid_mut() else { return };
     ui.indent("cape-level", |ui| {
         let mut level = kid.cape;
+        if !emblems {
+            ui.label(Type::Caption.weak("Cape level: this cape has no emblems on its back, so there is nothing to set"));
+            return;
+        }
+        section_label(ui, "Cape level");
         let diamonds: Vec<(u8, String)> = (0..=CapeLevel::DIAMONDS).map(|n| (n, n.to_string())).collect();
         property_with(ui, "Diamonds", |ui| segmented(ui, &mut level.diamonds, &diamonds.iter().map(|(n, t)| (*n, t.as_str())).collect::<Vec<_>>()));
         property_with(ui, "Frames", |ui| segmented(ui, &mut level.frames, &[(0, "None"), (1, "One"), (2, "Two")]));
