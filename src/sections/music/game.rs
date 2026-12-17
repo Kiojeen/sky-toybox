@@ -251,7 +251,9 @@ impl Room {
     }
 
     pub fn chosen_layers(&self) -> Vec<usize> {
-        self.game.chosen.iter().enumerate().filter(|(_, c)| **c).map(|(i, _)| i).collect()
+        // A layer may have been removed since the choice was made, before it is brought in step.
+        let n = self.desk.sheet().layers.len();
+        self.game.chosen.iter().enumerate().filter(|(i, c)| **c && *i < n).map(|(i, _)| i).collect()
     }
 
     /// The layers to send with their instruments, and the pad they share.
