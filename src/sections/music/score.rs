@@ -241,7 +241,7 @@ impl Room {
         let (paper, ink) = colours(cx.prefs.music.white);
         let lit = if cx.prefs.music.white == p.is_light() { p.accent } else if cx.prefs.music.white { Color32::from_rgb(0, 110, 190) } else { Color32::from_rgb(90, 190, 255) };
         let position = self.stand.position();
-        let playing = self.stand.is_playing();
+        let playing = self.moving();
         let marked = playing || position > 0.0;
         let view = &mut self.score;
         let shown = &view.shown;

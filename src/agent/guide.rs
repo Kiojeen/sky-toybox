@@ -62,6 +62,8 @@ KIDS AND OUTFITS
 `wear` puts pieces on, `take_off` takes a slot off, `starter` begins again, `dye` takes #colours or dye names, and `cape` sets the emblems of a cape with levels (0 to 5 diamonds, 0 to 2 frames). \
 `suggest` asks the app's engine: looks, pieces for one slot, a look around a colour, the dice, or a score, with a mode, a seed and slots to lock; nothing changes until `wear` names a result. \
 `portrait` pictures a kid from several angles, in an emote, under a light: `angles` [0, 90, 180, -90] goes all the way round. A studio backdrop with `Studio Neutral` light shows colours best. \
+`find spirits` lists the spirits and guides that can be worn whole, and `set_kid` `as_spirit` dresses a kid as one (wear and dye come after it). \
+Instruments and tools in `find clothes` list their own clips: `emote` takes one as `pack/clip`, the kid takes out, holds, plays or puts away. The prop itself stays on the back. \
 `print_check` tells whether a kid would print.
 
 WHAT IS NOT THERE

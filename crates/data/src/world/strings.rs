@@ -295,6 +295,11 @@ impl Strings {
         self.get(&key).and_then(highlighted).map(strip_markup).filter(|s| !s.is_empty())
     }
 
+    /// The game's heading for a group of emotes: `dance` is "Dance".
+    pub fn emote_category(&self, key: &str) -> Option<String> {
+        self.plain(&format!("emote_category_{key}"))
+    }
+
     /// Name of an outfit piece, e.g. `CharSkyKid_Wing_FortuneDragon`, where the shop sells a pack
     /// named after it.
     pub fn item_name(&self, outfit: &str) -> Option<String> {

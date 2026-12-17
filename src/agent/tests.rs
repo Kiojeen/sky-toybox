@@ -283,3 +283,21 @@ fn a_figure_is_checked_and_a_texture_saved() {
     assert!(tool(d, "export_texture", json!({"texture": "tex:NoSuchThing", "folder": dir})).is_err());
     let _ = std::fs::remove_dir_all(&dir);
 }
+
+#[test]
+fn spirits_are_worn_and_instruments_bring_their_clips() {
+    let Some(mut d) = director("agent spirits") else { return };
+    let d = &mut d;
+    tool(d, "set_scene", json!({"name": "Studio"})).unwrap();
+    let (list, _) = tool(d, "find", json!({"what": "spirits", "limit": 400})).unwrap();
+    let first = list.lines().next().and_then(|l| l.split(" (").next()).unwrap().to_owned();
+    assert!(list.lines().count() > 50, "{list}");
+    let (told, _) = tool(d, "set_kid", json!({"name": "Mo", "as_spirit": first, "wear": ["CharSkyKid_Prop_Harp"]})).unwrap();
+    assert!(told.contains("Harp"), "{told}");
+    assert!(tool(d, "set_kid", json!({"name": "Bo", "as_spirit": "Nobody At All"})).unwrap_err().contains("no spirit"));
+
+    let (harp, _) = tool(d, "find", json!({"what": "clothes", "query": "Prop_Harp"})).unwrap();
+    let take_out = harp.split("take out ").nth(1).and_then(|r| r.split([',', ')']).next()).unwrap().to_owned();
+    assert!(take_out.contains('/'), "{harp}");
+    tool(d, "set_kid", json!({"kid": "Mo", "emote": take_out})).unwrap();
+}

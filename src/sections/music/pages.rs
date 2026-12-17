@@ -328,7 +328,7 @@ impl Room {
         let size = PAGE * scale;
         let position = self.stand.position();
         let mut go = None;
-        let playing = self.stand.is_playing();
+        let playing = self.moving();
         // The pad that sounds, counted over all pages.
         let sounds = self.pages.list.iter().flat_map(|p| &p.pads).take_while(|(t, _)| f64::from(*t) <= position + 1.0).count().checked_sub(1);
         let sounds = sounds.filter(|_| playing || position > 0.0);

@@ -1,5 +1,6 @@
 mod icons;
 mod names;
+mod props;
 mod raw;
 
 use anyhow::{Context, Result};
@@ -12,7 +13,8 @@ pub use icons::EmoteIconIndex;
 use icons::{extract_field_quoted, extract_nth_quoted_after};
 pub use names::{humanize_season, season_sort_key};
 use names::humanize_outfit_name;
-pub use raw::{ClipDriverParams, ClipPlaneDef, ClipReceiverParams, ClippingParams, RawOutfitDef, ScaleSpec, ShaderAlphaMode, classify_shader_alpha};
+pub use props::{PropActions, PropUse};
+pub use raw::{ClipDriverParams, RawAbility, ClipPlaneDef, ClipReceiverParams, ClippingParams, RawOutfitDef, ScaleSpec, ShaderAlphaMode, classify_shader_alpha};
 use raw::apply_placeable_meshes;
 
 /// First Sky install found on this machine: `$SKY_PATH` if set, otherwise the

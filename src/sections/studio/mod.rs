@@ -7,15 +7,18 @@ mod cast;
 pub mod closet;
 pub mod emotes;
 mod export;
+mod held;
 pub mod levels;
 pub mod light;
 mod looks;
+pub use looks::{dress_as, dressed};
 mod outfit;
 mod place;
 pub mod playback;
 pub mod pose;
 mod props;
 pub mod spots;
+mod stars;
 pub mod style;
 mod suggest;
 pub mod tiles;
@@ -354,3 +357,6 @@ pub fn no_kid(ui: &mut egui::Ui, cx: &mut Cx) {
         scene.kids.push(kid);
     }
 }
+
+#[cfg(test)]
+mod tests;

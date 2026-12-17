@@ -134,6 +134,12 @@ impl AnimBrowserItem {
         }
     }
 
+    /// The emote level the tile is for: the 1 in `armWaveEmoteLoopLv1`, the 2 in `hopLv2As01`. Emotes
+    /// have clips for levels 1 and 2 only, however many levels the game lets a player reach.
+    pub fn level(&self) -> Option<u8> {
+        level_of_name(&self.icon_entry().name)
+    }
+
     pub fn contains_clip(&self, pack: &str, name: &str) -> bool {
         match self {
             Self::Single(e) => e.pack_name == pack && e.name == name,
@@ -510,4 +516,33 @@ pub(super) fn build_curated_entries(all: &[AnimEntryMeta]) -> Vec<AnimEntryMeta>
         }
     }
     curated
+}
+
+/// The number after `Lv` or `lvl` in a clip's name.
+pub fn level_of_name(name: &str) -> Option<u8> {
+    let lower = name.to_ascii_lowercase();
+    let bytes = lower.as_bytes();
+    (0..bytes.len().saturating_sub(2)).find_map(|i| {
+        let rest = lower.get(i..)?.strip_prefix("lv")?;
+        let rest = rest.strip_prefix('l').unwrap_or(rest);
+        let end = rest.find(|c: char| !c.is_ascii_digit()).unwrap_or(rest.len());
+        let digits = rest.get(..end)?;
+        digits.parse().ok().filter(|n| (1..=9).contains(n))
+    })
+}
+
+#[cfg(test)]
+mod level_tests {
+    use super::level_of_name;
+
+    #[test]
+    fn levels_are_read_from_names() {
+        assert_eq!(level_of_name("armWaveEmoteEnterLv1"), Some(1));
+        assert_eq!(level_of_name("evillaughEmoteLvl2"), Some(2));
+        assert_eq!(level_of_name("hopLv2As01"), Some(2));
+        assert_eq!(level_of_name("dancePoseHuge01"), None);
+        assert_eq!(level_of_name("elves3"), None);
+        assert_eq!(level_of_name("Lv"), None);
+        assert_eq!(level_of_name("kaffeeLv\u{e9}2"), None);
+    }
 }

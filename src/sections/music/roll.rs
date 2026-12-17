@@ -211,7 +211,7 @@ impl Room {
         self.roll.row = (area.height() / pad.keys() as f32).clamp(ROW.0, ROW.1 + if pad == Pad::Fifteen { 0.0 } else { 8.0 });
         let position = self.stand.position();
         let sheet = std::sync::Arc::clone(self.desk.sheet());
-        self.roll.look(ui, &sheet, position, self.stand.is_playing());
+        self.roll.look(ui, &sheet, position, self.moving());
 
         self.ruler(ui, ruler, &sheet);
         self.hands_on(ui, cx, area, &sheet);

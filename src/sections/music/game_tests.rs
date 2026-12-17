@@ -239,6 +239,9 @@ fn a_sheet_is_sent_and_waits_when_the_instrument_is_gone() {
     wait_for(&mut w, 30, "no key was sent", |_| presses(&log) > 0);
     let first = log.lock().unwrap()[0].0.duration_since(begun);
     assert!(first.as_secs_f32() > 2.8, "the count in was kept: {first:?}");
+    // The marker on the roll goes along with what is sent.
+    wait_for(&mut w, 10, "the marker did not move", |w| room(w).stand.position() > 0.0);
+    assert!(!room(&mut w).stand.is_playing() && room(&mut w).moving());
 
     // The instrument is gone: every key is let go and nothing is sent.
     *screen.lock().unwrap() = picture(false);
@@ -253,6 +256,7 @@ fn a_sheet_is_sent_and_waits_when_the_instrument_is_gone() {
     }
     assert_eq!(presses(&log), n);
     assert_eq!(room(&mut w).game.playing.as_ref().unwrap().status().tick, tick, "its place is kept");
+    assert!((room(&mut w).stand.position() - tick).abs() < 2.0, "the marker waits where it is");
 
     // It is back: sending goes on.
     *screen.lock().unwrap() = picture(true);
@@ -263,6 +267,7 @@ fn a_sheet_is_sent_and_waits_when_the_instrument_is_gone() {
     w.press(Key::Escape, Modifiers::NONE);
     wait_for(&mut w, 5, "it did not stop", |w| room(w).game.playing.is_none());
     assert_eq!(room(&mut w).game.ended, Some(State::Stopped));
+    assert!(room(&mut w).stand.position() > 0.0, "the marker stays where it stopped");
     assert!(down(&log).is_empty());
     w.shot("music-game-stopped");
 }

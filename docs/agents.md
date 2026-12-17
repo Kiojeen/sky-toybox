@@ -23,8 +23,8 @@ What the agent looks at, pictures of the game among it, goes to whoever runs the
 | Tools | For |
 | :-- | :-- |
 | `guide` | Units, directions, cameras, light, and a way of working. Agents should read it first |
-| `find` | Levels, emotes (the project's own animations too), clips, clothes (with their dyes), dyes, props, sounds, instruments, sheets, textures; spots, lights and things of one level |
-| `set_film`, `set_scene`, `set_kid`, `set_prop`, `set_shot`, `set_title`, `set_sound` | Make a thing, or change the one that is named. `set_kid` also dresses: pieces on and off, dyes by hex or bench name, size, cape level, the starter outfit. `set_sound` takes the sheet at hand |
+| `find` | Levels, emotes (the project's own animations too), clips, clothes (with their dyes, and for an instrument or tool the clips of taking it out, playing and putting it away), dyes, spirits and guides that can be worn whole, props, sounds, instruments, sheets, textures; spots, lights and things of one level |
+| `set_film`, `set_scene`, `set_kid`, `set_prop`, `set_shot`, `set_title`, `set_sound` | Make a thing, or change the one that is named. `set_kid` also dresses: as one of the spirits (`as_spirit`), pieces on and off, dyes by hex or bench name, size, cape level, the starter outfit. `set_sound` takes the sheet at hand |
 | `look`, `preview`, `listen` | Pictures of a place, pictures of the film, and how loud a sound (or the sheet at hand) is as it goes on |
 | `film`, `remove`, `undo` | The film in words; taking things out; taking back a change (`what: sheet` for the music) |
 | `save_film`, `open_film` | Projects (`.skytoy`) that open in the app |
@@ -81,4 +81,6 @@ already cover them.
   for a pitch.
 - The key of the sheet raises every note, so a pad's name stays the same when the key changes.
 - Wearing a piece takes off the dyes of its slot, as the closet does; give the dyes after it.
+- A held instrument or tool lists `take out`, `hold`, `play` and `put away` as `pack/clip` in `find clothes`; give one of them as `emote`. The prop stays on the back while the kid mimes it.
+- `as_spirit` takes the clothes and height of a spirit; wear and dye after it to change a piece.
 - The dice take their seed from the clock; the answer tells it, so a roll can be asked for again.
