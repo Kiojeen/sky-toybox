@@ -12,6 +12,13 @@ use super::plants::PlantPatch;
 use super::tgcl::{self, FieldsExt, Object, Value};
 use crate::world::tgcl_scan::{Scan, Val};
 
+/// The made-up mesh of a portal: a square about its middle, one unit across, in the plane its
+/// `transform` stands it in. Such a mesh has no file.
+pub const PORTAL_CARD: &str = "<portal>";
+
+/// The picture the game keeps of the first nine worlds, three by three, for the portals to show.
+const PORTAL_PICTURES: &str = "Portal";
+
 /// How a placed object is drawn, derived from the game's shader name.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum ShaderFamily {
@@ -74,8 +81,9 @@ pub enum Special {
     Flame { outer: Vec3, inner: Vec3 },
     /// The ring of light around a candle.
     Aura,
-    /// A window to another place: how bright it is, and its edge.
-    Portal { glow: f32, edge: f32 },
+    /// A window to another place: how bright it is, its edge, and where on its picture it looks
+    /// (left, top and size, as fractions; a size of 0 is the whole picture).
+    Portal { glow: f32, edge: f32, tile: [f32; 3] },
     /// The light a star or a flying kid leaves behind.
     Trail,
     Ember,
@@ -262,10 +270,10 @@ fn read_params(arr: &[tgcl::Fields]) -> MaterialParams {
 }
 
 /// Classes [`Level::from_objects`] looks at.
-const CLASSES: [&str; 21] = [
+const CLASSES: [&str; 22] = [
     "LevelMesh", "Beamo", "BeamoDecal", "CloudCard", "LevelMaterial", "Water", "SetOceanRender", "SetEnvDefault", "EnvNode", "FlowerPatch",
     "AvatarSetPos", "Marker", "Clump", "ScheduledEvent", "Enable", "Delay", "IfEnabled", "SetMeshShaderParam", "SetFlame",
-    "Flame", "CandleObject",
+    "Flame", "CandleObject", "Portal",
 ];
 
 /// The fields read from the two classes that fill most of a level; of the others all are kept.
@@ -369,6 +377,38 @@ impl Level {
                         params: read_params(f.array("shaderParams")),
                         enabled: f.bool("enabled").unwrap_or(true),
                         is_cloud: f.bool("isCloud").unwrap_or(false),
+                        terrain_material: None,
+                        beamo: false,
+                    });
+                }
+                // A window to another world, standing in front of its gate. The game shows a picture
+                // of that world in it; its `enabled` is whether it can be walked through, not seen.
+                "Portal" => {
+                    let Some(transform) = f.mat4("transform") else { continue };
+                    let kind = f.u32("portalType").unwrap_or(0);
+                    let own = non_empty(f.str("texture")).filter(|t| t != PORTAL_PICTURES);
+                    // The portals of other places have pictures of their own that are not here, and one
+                    // is far off in the sky.
+                    if own.is_some() || !(1..=9).contains(&kind) || transform.x_axis.length() > 50.0 {
+                        continue;
+                    }
+                    let at = (kind - 1) as f32;
+                    placed.push(PlacedObject {
+                        guid: f.u32("bstGuid").unwrap_or(0),
+                        mesh: PORTAL_CARD.to_string(),
+                        shader: "Portal".to_string(),
+                        family: ShaderFamily::Translucent,
+                        transform,
+                        params: MaterialParams {
+                            special: Some(Special::Portal { glow: 0.45, edge: 0.4, tile: [(at % 3.0) / 3.0, (at / 3.0).floor() / 3.0, 1.0 / 3.0] }),
+                            blend: Some(Blend::Over),
+                            diffuse1: Some(PORTAL_PICTURES.to_string()),
+                            diffuse1_scale: 1.0,
+                            normal_scale: 1.0,
+                            ..Default::default()
+                        },
+                        enabled: true,
+                        is_cloud: false,
                         terrain_material: None,
                         beamo: false,
                     });
@@ -615,3 +655,4 @@ mod tests {
         assert_eq!(ShaderFamily::from_shader("MeshAlphaOpaqueShadows"), ShaderFamily::Hidden);
     }
 }
+

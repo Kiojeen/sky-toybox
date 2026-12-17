@@ -215,6 +215,8 @@ fn what_is_worn_on_both_ears_shows_on_both() {
         (show.camera.yaw, show.camera.pitch, show.camera.distance) = (0.0, 0.0, 16.0);
         b.shot(&show, name)
     };
+    // Hair that hangs down can lie over an ear piece, which is right; a bun leaves the ears free.
+    b.project.kid_mut().unwrap().outfit.items.insert(OutfitSlot::Hair, "CharSkyKid_Hair_Bun".into());
     let before = b.project.clone();
     let mut bare: HashMap<OutfitSlot, Vec<u8>> = HashMap::new();
     for (slot, name) in both {

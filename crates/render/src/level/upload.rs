@@ -443,8 +443,8 @@ fn special(o: &mut ObjectGpu, p: &MaterialParams, family: ShaderFamily, card: bo
             Some(if card { FLAME_CARD } else { 10 })
         }
         Some(Special::Aura) => Some(11),
-        Some(Special::Portal { glow, edge }) => {
-            (o.glow, o.fade) = ([glow, edge, 0.0, 0.0], [0.0; 4]);
+        Some(Special::Portal { glow, edge, tile }) => {
+            (o.glow, o.fade) = ([glow, edge, 0.0, 0.0], [tile[0], tile[1], tile[2], 0.0]);
             Some(12)
         }
         Some(Special::Trail) => Some(13),

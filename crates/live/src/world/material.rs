@@ -179,7 +179,7 @@ impl Kind {
                 Special::Flame { outer: colour(kind * 2 + 1).unwrap_or(Vec3::new(1.0, 0.25, 0.04)), inner: colour(kind * 2).unwrap_or(Vec3::new(1.0, 0.6, 0.2)) }
             }
             Effect::Aura => Special::Aura,
-            Effect::Portal => Special::Portal { glow: (three("u_colorCorrection").max_element().max(0.05) * one("u_glowIntensity", 1.0) * one("u_lumScale", 1.0)).clamp(0.05, 50.0), edge: (25.0 * one("u_HightlightStrength", 0.1)).clamp(0.0, 100.0) },
+            Effect::Portal => Special::Portal { glow: (three("u_colorCorrection").max_element().max(0.05) * one("u_glowIntensity", 1.0) * one("u_lumScale", 1.0)).clamp(0.05, 50.0), edge: (25.0 * one("u_HightlightStrength", 0.1)).clamp(0.0, 100.0), tile: [0.0; 3] },
             Effect::Trail => Special::Trail,
             Effect::Ember => Special::Ember,
         })

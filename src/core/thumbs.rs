@@ -16,7 +16,7 @@ fn file(project: &Path) -> Option<PathBuf> {
 /// The name a level's picture goes by. The number goes up when levels look different, so that old
 /// pictures are drawn again.
 pub fn level_key(id: &str) -> PathBuf {
-    PathBuf::from(format!("level:{id}:2"))
+    PathBuf::from(format!("level:{id}:3"))
 }
 
 /// When the picture was made.

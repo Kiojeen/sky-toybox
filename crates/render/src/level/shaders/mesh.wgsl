@@ -165,7 +165,9 @@ fn kid(i: MeshOut, front: bool) -> Surface {
 fn portal(i: MeshOut) -> Surface {
     let obj = objects[i.object];
     let time = frame.eye.w;
-    let place = textureSampleLevel(tex_diffuse1, samp, i.uv01.zw, 0.0).rgb;
+    // Part of a picture of several: where it starts and how big it is.
+    let part = obj.fade;
+    let place = textureSampleLevel(tex_diffuse1, samp, part.xy + i.uv01.zw * select(1.0, part.z, part.z > 0.0), 0.0).rgb;
     let p = i.uv01.xy * 2.0 - 1.0;
     let r2 = dot(p, p);
     let around = atan2(p.y, p.x);

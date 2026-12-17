@@ -13,7 +13,7 @@ use data::game::baked::{self, BakedLevel, TerrainVertex};
 use data::game::flames;
 use data::game::install::{GameInstall, LevelInfo};
 use data::game::ktx::{self, Upload};
-use data::game::level::{Level, ShaderFamily};
+use data::game::level::{Level, PORTAL_CARD, ShaderFamily};
 use data::game::mesh;
 use data::game::terrain;
 
@@ -225,6 +225,27 @@ fn flame_card() -> MeshData {
     }
 }
 
+/// The square a portal's picture is shown on: one unit across, about its middle, facing +Z.
+fn portal_card() -> MeshData {
+    let vertices = [(-0.5, -0.5), (0.5, -0.5), (0.5, 0.5), (-0.5, 0.5)].map(|(x, y)| super::scene::MeshVertex {
+        position: [x, y, 0.0],
+        normal: [0, 0, 127, 0],
+        color: [255, 0, 0, 0],
+        uv0: [x + 0.5, 0.5 - y],
+        // Where on its picture the corner looks; the object says which part of the picture.
+        uv1: [x + 0.5, 0.5 - y],
+        uv3: [0.0; 2],
+    });
+    MeshData {
+        name: PORTAL_CARD.into(),
+        vertices: vertices.into(),
+        indices: vec![0, 1, 2, 0, 2, 3],
+        light_remap: Vec::new(),
+        bbox_min: Vec3::new(-0.5, -0.5, -0.01),
+        bbox_max: Vec3::new(0.5, 0.5, 0.01),
+    }
+}
+
 /// The level's placed objects with the files they need.
 struct Placed<'a> {
     level: Level,
@@ -256,7 +277,7 @@ fn load_placed<'a>(install: &'a GameInstall, info: &LevelInfo, bc_supported: boo
     let mut jobs = Vec::new();
     let mut missing_meshes = 0;
     for name in names {
-        if name == flames::CARD {
+        if name == flames::CARD || name == PORTAL_CARD {
             continue;
         }
         let Some(path) = install.mesh_path(name) else {
@@ -308,12 +329,19 @@ fn load_placed<'a>(install: &'a GameInstall, info: &LevelInfo, bc_supported: boo
         meshes.push(flame_card());
         meshes.len() - 1
     });
+    let portal = visible.iter().any(|&i| level.objects[i].mesh == PORTAL_CARD).then(|| {
+        meshes.push(portal_card());
+        meshes.len() - 1
+    });
     let objects = visible
         .iter()
         .zip(object_textures)
         .filter_map(|(&i, tex)| {
             if level.objects[i].mesh == flames::CARD {
                 return Some((i, card?, tex));
+            }
+            if level.objects[i].mesh == PORTAL_CARD {
+                return Some((i, portal?, tex));
             }
             let slot = *slot_of_name.get(level.objects[i].mesh.as_str())?;
             Some((i, mesh_of_slot[slot]?, tex))

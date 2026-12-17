@@ -193,7 +193,7 @@ mod tests {
             (Special::Flame { outer: Vec3::new(1.0, 0.25, 0.04), inner: Vec3::new(1.0, 0.6, 0.2) }, Blend::ReadyOver),
             (Special::Beam, Blend::Add),
             (Special::Aura, Blend::Add),
-            (Special::Portal { glow: 2.0, edge: 2.5 }, Blend::Over),
+            (Special::Portal { glow: 2.0, edge: 2.5, tile: [0.0; 3] }, Blend::Over),
             (Special::Trail, Blend::Add),
             (Special::Ember, Blend::Add),
             (Special::Kid(dyes), Blend::Over),

@@ -553,3 +553,12 @@ fn ground_pictures() {
         }
     }
 }
+
+/// The portals of Home stand in front of their gates and show a picture of the world beyond.
+#[test]
+fn home_has_its_portals() {
+    let Some(rig) = Rig::new("home_has_its_portals") else { return };
+    let scene = rig.load("CandleSpace");
+    let portals = scene.objects.iter().filter(|o| scene.level.objects[o.object].mesh == data::game::level::PORTAL_CARD).count();
+    assert_eq!(portals, 7, "one for each world, and not the ones with pictures that are not here");
+}
