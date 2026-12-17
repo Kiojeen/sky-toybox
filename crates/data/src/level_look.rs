@@ -5,6 +5,12 @@ use crate::game::env::{EnvZone, Environment, environment_at};
 use glam::Vec3;
 use serde::{Deserialize, Serialize};
 
+/// The light a level opens with in place of its own, by its name in `Level::env_presets`. Home's
+/// own is a night that the game keeps for new accounts; the app opens it by day.
+pub fn opening_light(level: &str) -> Option<&'static str> {
+    (level == "CandleSpace").then_some("Golden hour 2")
+}
+
 /// Where a level's light comes from.
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
 pub enum LevelLight {
@@ -67,7 +73,20 @@ impl Default for LevelLook {
 impl LevelLook {
     /// The light at `p` (level space) in a level with these environments.
     pub fn environment(&self, base: &Environment, zones: &[EnvZone], presets: &[(String, Environment)], p: Vec3) -> Environment {
-        let mut env = match &self.light {
+        self.environment_with(&self.light, base, zones, presets, p)
+    }
+
+    /// [`Self::environment`] in level `id`, which may open with a light of its own choosing.
+    pub fn environment_in(&self, id: &str, base: &Environment, zones: &[EnvZone], presets: &[(String, Environment)], p: Vec3) -> Environment {
+        match opening_light(id).filter(|_| self.light == LevelLight::Areas) {
+            Some(name) => self.environment_with(&LevelLight::Area(name.to_owned()), base, zones, presets, p),
+            None => self.environment(base, zones, presets, p),
+        }
+    }
+
+    /// [`Self::environment`] with another source of light.
+    pub fn environment_with(&self, light: &LevelLight, base: &Environment, zones: &[EnvZone], presets: &[(String, Environment)], p: Vec3) -> Environment {
+        let mut env = match light {
             LevelLight::Areas => environment_at(base, zones, p),
             LevelLight::Base => base.clone(),
             LevelLight::Area(name) => presets.iter().find(|(n, _)| n == name).map_or_else(|| base.clone(), |(_, e)| e.clone()),

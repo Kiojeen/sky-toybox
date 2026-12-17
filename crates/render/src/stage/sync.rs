@@ -275,8 +275,16 @@ impl AvatarRenderState {
                 OutfitSlot::Mask => 0.18,
                 _ => 0.0,
             };
-            out_fx
-                .extend(extract_outfit_fx(slot, item, &mesh, is_rigged));
+            // The emblems of a cape with levels are meshes of their own, named for its star.
+            let stars: Vec<StarShape> = match item.raw.wing_star.as_deref().filter(|_| slot == OutfitSlot::Wing) {
+                Some(star) if !star.is_empty() && star != "None" => ["Inner", "Outer", "Extra"]
+                    .into_iter()
+                    .filter_map(|part| self.get_or_load_mesh(catalog, &format!("Avatar{star}Diamond{part}")))
+                    .map(|m| StarShape::of(&m))
+                    .collect(),
+                _ => Vec::new(),
+            };
+            out_fx.extend(extract_outfit_fx(slot, item, &mesh, is_rigged, &stars));
             let flags = [
                 if has_mask { 1.0 } else { 0.0 },
                 if has_attrib { 1.0 } else { 0.0 },

@@ -33,6 +33,8 @@ pub struct Prefs {
     /// Panel arrangements by section, as the docks store them.
     pub docks: HashMap<String, serde_json::Value>,
     pub keys: Keys,
+    /// Walking as the kid: the cape's light never runs out.
+    pub endless_flaps: bool,
     /// Where pictures, films and models go unless the user picks a place.
     pub export_dir: Option<PathBuf>,
     pub volume: f32,
@@ -63,6 +65,7 @@ impl Default for Prefs {
             section: Section::Home,
             docks: HashMap::new(),
             keys: Keys::default(),
+            endless_flaps: false,
             export_dir: None,
             volume: 0.8,
             favourite_emotes: BTreeSet::new(),

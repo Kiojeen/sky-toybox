@@ -126,6 +126,9 @@ icons! {
     Layers = "M8 2 L14 5.4 L8 8.8 L2 5.4 Z M2 8.4 L8 11.8 L14 8.4 M2 11 L8 14.4 L14 11",
     Brush = "M13.6 2.2 L7.4 8.4 L8.8 9.8 L13.8 3.4 Z M7 9 C4.8 8.6 4.2 10.4 4 11.6 C3.8 12.6 3 13 2.2 13.2 C4.8 14.6 8.6 13.8 8.2 10.4",
     Ruler = "M1.8 10.8 L10.8 1.8 L14.2 5.2 L5.2 14.2 Z M4.6 8 L6 9.4 M6.8 5.8 L8.8 7.8 M9 3.6 L10.4 5",
+    // An armchair: the home and shared spaces one furnishes. The cube is for pieces and props, and
+    // is too like the solid model of Print to stand for a section next to it.
+    Nest = "M3.6 7.2 V5.2 C3.6 3.8 4.6 3 5.8 3 H10.2 C11.4 3 12.4 3.8 12.4 5.2 V7.2 R 1.8 7.2 12.4 4.4 1.6 M4 11.6 V13.8 M12 11.6 V13.8",
     Cube = "M8 1.8 L13.6 5 V11 L8 14.2 L2.4 11 V5 Z M2.4 5 L8 8.2 L13.6 5 M8 8.2 V14.2",
     Sparkle = "M8 2 C8.4 6 10 7.6 14 8 C10 8.4 8.4 10 8 14 C7.6 10 6 8.4 2 8 C6 7.6 7.6 6 8 2 Z",
     // Textures and atlases.

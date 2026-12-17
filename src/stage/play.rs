@@ -86,6 +86,8 @@ pub struct Input {
     pub jump_just_pressed: bool,
     pub glide_toggle_just_pressed: bool,
     pub dive_held: bool,
+    /// The cape never runs out of light.
+    pub endless_flaps: bool,
 }
 
 /// The kid while the user walks it.
@@ -109,6 +111,7 @@ fn keys(ctx: &egui::Context) -> Input {
             jump_just_pressed: i.key_pressed(Space),
             glide_toggle_just_pressed: i.key_pressed(F),
             dive_held: i.key_down(C),
+            endless_flaps: false,
         }
     })
 }
@@ -141,9 +144,9 @@ impl Stage {
     }
 
     /// One frame of walking, or of flying the camera.
-    pub fn step_moves(&mut self, project: &mut Project, lib: &Library, ctx: &egui::Context, dt: f32) {
+    pub fn step_moves(&mut self, project: &mut Project, lib: &Library, ctx: &egui::Context, endless_flaps: bool, dt: f32) {
         if self.walk.is_some() {
-            self.step_walk(project, lib, &keys(ctx), dt);
+            self.step_walk(project, lib, &Input { endless_flaps, ..keys(ctx) }, dt);
         } else if self.fly {
             self.step_fly(ctx, dt);
         }
@@ -153,12 +156,17 @@ impl Stage {
         let Some(mut w) = self.walk.take() else { return };
         let Some(k) = project.scene_mut().kid_mut(w.kid) else { return };
         let ground = self.floor(w.pos.x, w.pos.z, w.pos.y + 4.5).unwrap_or(0.0);
+        let before = w.pos;
         w.step(dt, self.camera.yaw, self.camera.pitch, input, ground);
         k.at.offset = w.pos.to_array();
         k.at.yaw_deg = w.yaw.to_degrees();
         (k.at.pitch_deg, k.at.roll_deg) = (w.pitch_deg, w.roll_deg);
         // The view keeps up with a kid in flight, which is several times as fast as one on foot.
+        // The view moves with the kid by the very step it took, so that it does not trail at speed
+        // (an easing alone is always one stride behind, and the kid then seems to judder on the
+        // screen); only what is left of the distance eases away.
         let keep_up = if w.flying() { 16.0 } else { 10.0 };
+        self.camera.target += w.pos - before;
         self.camera.target = self.camera.target.lerp(w.pos + Vec3::Y * 7.2, (dt * keep_up).min(1.0));
         let clock = self.clock_mut(w.kid);
         clock.instead = None;

@@ -7,7 +7,7 @@ use crate::core::{APP_NAME, Action, Pick, Section, pick};
 use egui::{Align, Button, Key, Layout, Modal, vec2};
 use ui::icon::{Icon, icon_button};
 use ui::theme::{Group, Type, UiThemeId, RADIUS, height, space};
-use ui::widgets::{ValueFormat, dialog_frame, hint, key_hint, property_with, section_label, segmented, slider_row, tab_strip};
+use ui::widgets::{ValueFormat, dialog_frame, hint, key_hint, property_with, section_label, segmented, slider_row, tab_strip, toggle_row};
 use ui::{apply_scaled, palette};
 
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
@@ -138,6 +138,9 @@ fn preferences(app: &mut App, ui: &mut egui::Ui) {
             if let Some(p) = pick::chosen(&mut app.shell.prefs_ui.folder) {
                 app.prefs.export_dir = Some(p);
             }
+            section_label(ui, "Walking and flying");
+            toggle_row(ui, "Endless flaps", &mut app.prefs.endless_flaps);
+            hint(ui, "The cape's light never runs out, so the kid can flap and dive for as long as it likes.");
         }
         Tab::Look => {
             let before = (app.prefs.theme, app.prefs.accent, app.prefs.font_size, app.prefs.ui_scale);

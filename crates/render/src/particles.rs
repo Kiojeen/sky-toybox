@@ -38,10 +38,12 @@ mod atlas {
 
 #[derive(Clone, Debug)]
 pub enum OutfitFxKind {
+    /// The emblems down the back of a cape that has levels: each place is where the emblem sits
+    /// on the cape in the bind pose, and `shapes` are its parts, from the inner emblem out to
+    /// the frames that come with higher levels.
     CapeStars {
-        star_offsets: Vec<Vec3>,
-        color: [f32; 3],
-        scale: f32,
+        places: Vec<Mat4>,
+        shapes: Vec<StarShape>,
     },
     HeadOrb {
         color: [f32; 3],
@@ -59,52 +61,73 @@ pub enum OutfitFxKind {
     },
 }
 
+/// How far a cape's emblem floats off the cloth so that it is not inside it, model units.
+const STAR_LIFT: f32 = 0.35;
+/// How big an emblem is on the cape: the game's pieces are about a unit across, a cape about seven.
+const STAR_SIZE: f32 = 0.5;
+/// Down the middle of the back, in model units from the chest: the emblems are one apart.
+const STAR_ROW: [f32; 5] = [1.55, 0.55, -0.45, -1.45, -2.45];
+
+/// Inside the filled square of the particle atlas, where every point is opaque.
+const SOLID: [f32; 2] = [0.0625, 0.1875];
+
+/// One part of a cape emblem: a flat picture in the plane of the cloth, one unit or so across.
+#[derive(Clone, Debug)]
+pub struct StarShape {
+    pub points: Vec<[f32; 2]>,
+    pub indices: Vec<u32>,
+}
+
+impl StarShape {
+    pub fn of(mesh: &GameMesh) -> Self {
+        Self { points: mesh.positions.iter().map(|p| [p.x, p.y]).collect(), indices: mesh.indices.clone() }
+    }
+}
+
 /// Extract cape wing-star placements, `outfit_event` emitters, and glowing light attachments.
 pub fn extract_outfit_fx(
     slot: OutfitSlot,
     item: &OutfitItem,
     mesh: &GameMesh,
     is_rigged: bool,
+    stars: &[StarShape],
 ) -> Vec<OutfitFxKind> {
     let mut out = Vec::new();
     let nl = item.raw.name.to_ascii_lowercase();
 
-    if slot == OutfitSlot::Wing
-        && let Some(star_name) = &item.raw.wing_star
-            && !star_name.is_empty() && star_name != "None" {
-                let color = item.raw.wing_star_tint_rgb();
-                let scale = item.raw.wing_star_scale.unwrap_or(1.0).clamp(0.4, 2.0);
-                let mut markers: Vec<(String, Vec3)> = mesh
-                    .markers
-                    .iter()
-                    .filter(|m| m.name.to_ascii_lowercase().contains("capestar"))
-                    .map(|m| (m.name.clone(), m.pos))
-                    .collect();
-                markers.sort_by(|a, b| a.0.cmp(&b.0));
-
-                let chest_bind = find_bone_bind_pos(&mesh.bones, "M_chest")
-                    .unwrap_or(Vec3::new(0.0, 9.58, -0.68));
-
-                let star_offsets = if !markers.is_empty() {
-                    markers.into_iter().map(|(_, p)| p - chest_bind).collect()
-                } else {
-                    // Standard 5-star vertical back-cape diamond row in M_chest space
-                    let z_back = (mesh.bbox_max.z * 0.72).max(0.85).min(1.55);
-                    [
-                        Vec3::new(0.0, 1.55, z_back - 0.10),
-                        Vec3::new(-0.36, 0.80, z_back),
-                        Vec3::new(0.36, 0.80, z_back),
-                        Vec3::new(0.0, 0.05, z_back + 0.06),
-                        Vec3::new(0.0, -0.78, z_back + 0.14),
-                    ]
-                    .to_vec()
-                };
-                out.push(OutfitFxKind::CapeStars {
-                    star_offsets,
-                    color,
-                    scale,
-                });
-            }
+    if slot == OutfitSlot::Wing && !stars.is_empty() && item.raw.wing_star.as_deref().is_some_and(|n| !n.is_empty() && n != "None") {
+        let scale = item.raw.wing_star_scale.unwrap_or(1.0).clamp(0.4, 2.0) * STAR_SIZE;
+        let chest = find_bone_bind_pos(&mesh.bones, "M_chest").unwrap_or(Vec3::new(0.0, 9.58, -0.68));
+        // Where the cloth is at the back, found from the cape itself: the cape is thicker than the
+        // body under it, and an emblem inside it would be hidden from every side.
+        let back = |y: f32| {
+            mesh.positions
+                .iter()
+                .filter(|p| p.x.abs() < 0.7 && (p.y - y).abs() < 0.5)
+                .map(|p| p.z)
+                .fold(None, |m: Option<f32>, z| Some(m.map_or(z, |m| m.max(z))))
+        };
+        let places = STAR_ROW
+            .iter()
+            .filter_map(|dy| {
+                let y = chest.y + dy;
+                let z = back(y)?;
+                // The cloth slopes outwards towards the hem; lie along it.
+                let slope = (back(y + 0.5).unwrap_or(z) - back(y - 0.5).unwrap_or(z)) / 1.0;
+                let up = Vec3::new(0.0, 1.0, slope).normalize();
+                let out = Vec3::new(0.0, -slope, 1.0).normalize();
+                Some(Mat4::from_cols(
+                    (Vec3::X * scale).extend(0.0),
+                    (up * scale).extend(0.0),
+                    out.extend(0.0),
+                    Vec3::new(chest.x, y, z + STAR_LIFT).extend(1.0),
+                ))
+            })
+            .collect::<Vec<_>>();
+        if !places.is_empty() {
+            out.push(OutfitFxKind::CapeStars { places, shapes: stars.to_vec() });
+        }
+    }
 
     if let Some(ev) = &item.raw.outfit_event {
         match ev.as_str() {
@@ -498,37 +521,22 @@ impl ParticleSim {
         // 2. Render outfit FX (cape wing stars, glowing antler orbs, petals/fire sparks)
         for fx in outfit_fx {
             match fx {
-                OutfitFxKind::CapeStars {
-                    star_offsets,
-                    color,
-                    scale,
-                } => {
-                    let chest_m = resolve_bone_world_mat(ref_bones, ref_posed_world, "M_chest")
-                        .unwrap_or_else(|| Mat4::from_translation(Vec3::new(0.0, 9.58, -0.68)));
-                    for (idx, &local_off) in star_offsets.iter().enumerate() {
-                        let wp = chest_m.transform_point3(local_off);
-                        let pulse = 0.85 + 0.15 * (time_sec * 2.4 + idx as f32 * 0.9).sin();
-                        let s = 0.28 * *scale * pulse;
-                        push_quad(
-                            &mut add_v,
-                            &mut add_i,
-                            wp,
-                            cam_right,
-                            cam_up,
-                            s,
-                            atlas::STAR,
-                            [color[0], color[1], color[2], 0.95],
-                        );
-                        push_quad(
-                            &mut add_v,
-                            &mut add_i,
-                            wp,
-                            cam_right,
-                            cam_up,
-                            s * 1.55,
-                            atlas::GLOW,
-                            [color[0], color[1], color[2], 0.45 * pulse],
-                        );
+                OutfitFxKind::CapeStars { places, shapes } => {
+                    // From where an emblem is in the bind pose to where the chest has taken it.
+                    let chest = resolve_bone_skin_mat(ref_bones, ref_posed_world, "M_chest").unwrap_or(Mat4::IDENTITY);
+                    // White, as on the game's capes, whatever light the star has when it is used.
+                    let ink = [1.0, 1.0, 1.0, 0.95];
+                    for place in places {
+                        let on = chest * *place;
+                        for shape in shapes {
+                            let base = add_v.len() as u32;
+                            add_v.extend(shape.points.iter().map(|p| ParticleVertexGpu {
+                                pos: on.transform_point3(Vec3::new(p[0], p[1], 0.0)).to_array(),
+                                uv: SOLID,
+                                color: ink,
+                            }));
+                            add_i.extend(shape.indices.iter().map(|i| base + i));
+                        }
                     }
                 }
                 OutfitFxKind::HeadOrb { color } => {
@@ -713,6 +721,13 @@ fn resolve_bone_world_mat(
             bones.iter().position(|b| b.name == trimmed)
         })?;
     posed_world.get(idx).copied()
+}
+
+/// What a bone does to a point of the bind pose: its posed matrix after the inverse of its own.
+fn resolve_bone_skin_mat(bones: Option<&[Bone]>, posed_world: &[Mat4], bone_name: &str) -> Option<Mat4> {
+    let bones = bones?;
+    let idx = bones.iter().position(|b| b.name == bone_name)?;
+    Some(*posed_world.get(idx)? * bones[idx].inv_bind)
 }
 
 fn resolve_bone_world_pos(

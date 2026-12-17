@@ -60,7 +60,7 @@ fn light_from(out: &mut ExportSceneData, data: &SceneData, src: &LevelSource, bl
     let to_level = level_to_studio(Vec3::from(src.origin)).inverse();
     let eye = to_level.transform_point3(Vec3::from(out.camera_eye));
     let areas = data::game::events::areas(&data.level.env_zones, &data.level.events, |e| src.look.is_running(e));
-    let env = src.look.environment(&data.level.env, &areas, &data.level.env_presets, eye);
+    let env = src.look.environment_in(&data.level.info.id, &data.level.env, &areas, &data.level.env_presets, eye);
     let d = env.derived();
     let texture = |name: &str| {
         let img = ktx::load(src.install.image_path(name)?).ok()?;

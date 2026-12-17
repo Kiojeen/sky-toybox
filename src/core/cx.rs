@@ -67,7 +67,7 @@ impl Section {
             Self::Home => Icon::Home,
             Self::Avatar => Icon::Kid,
             Self::World => Icon::World,
-            Self::Spaces => Icon::Cube,
+            Self::Spaces => Icon::Nest,
             Self::Live => Icon::Live,
             Self::Animate => Icon::Animate,
             Self::Film => Icon::Film,

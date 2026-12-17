@@ -313,6 +313,9 @@ impl Walk {
 
     pub fn step(&mut self, dt: f32, cam_yaw: f32, cam_pitch: f32, input: &Input, floor_y: f32) {
         let dt = dt.clamp(0.001, 0.05);
+        if input.endless_flaps {
+            self.wing_energy = self.max_wing_energy;
+        }
         self.flap_timer = (self.flap_timer - dt).max(0.0);
         self.flap_cooldown = (self.flap_cooldown - dt).max(0.0);
         self.coyote_timer = if self.grounded { 0.14 } else { (self.coyote_timer - dt).max(0.0) };

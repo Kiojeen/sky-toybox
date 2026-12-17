@@ -161,7 +161,7 @@ impl Stage {
         }
         if opts.steer && opts.show.is_none() {
             let before = self.camera.target;
-            self.step_moves(&mut cx.session.project, cx.lib, &ctx, cx.dt);
+            self.step_moves(&mut cx.session.project, cx.lib, &ctx, cx.prefs.endless_flaps, cx.dt);
             out.steered |= before != self.camera.target;
         }
 
@@ -375,7 +375,7 @@ impl Stage {
                         if icon_toggle(ui, false, Icon::Focus, &format!("Frame the selection ({})", keys.frame)).clicked() {
                             self.frame_selection(cx.session.project.scene());
                         }
-                        let camera = icon_toggle(ui, false, Icon::Camera, "Camera angles and lens");
+                        let camera = icon_toggle(ui, false, Icon::Aperture, "Camera angles and lens");
                         egui::Popup::menu(&camera)
                             .close_behavior(egui::PopupCloseBehavior::CloseOnClickOutside)
                             .show(|ui| self.camera_menu(ui, cx));

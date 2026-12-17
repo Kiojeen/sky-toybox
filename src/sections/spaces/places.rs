@@ -113,7 +113,7 @@ impl PlacePage {
                     let s = cx.session.project.scene_by_id(*id)?;
                     let sp = s.space.as_ref()?;
                     let used = items.as_ref().map(|i| model::tally(s, sp, i)).map(|t| format!("{} of {} points", t.used, t.limit)).unwrap_or_default();
-                    Some(Card { level: sp.place.level.clone(), title: s.name.clone(), about: title_of(cx.lib, &sp.place), note: used, icon: Icon::Cube })
+                    Some(Card { level: sp.place.level.clone(), title: s.name.clone(), about: title_of(cx.lib, &sp.place), note: used, icon: Icon::Nest })
                 });
                 ask = ask.take().or(hit.map(|i| Ask::Open(mine[i])));
             }
@@ -257,7 +257,7 @@ impl PlacePage {
             });
         });
         if list.is_empty() {
-            empty_state(ui, Icon::Cube, "None yet", "What you make is kept in the project and can be shared as a file.", None);
+            empty_state(ui, Icon::Nest, "None yet", "What you make is kept in the project and can be shared as a file.", None);
             return;
         }
         let open = cx.session.project.open;

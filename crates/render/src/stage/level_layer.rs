@@ -88,6 +88,9 @@ struct Loaded {
     /// Scene objects that are a flame, and the candle each burns on if it has one. Flames have no
     /// mesh file and so no placement of their own.
     flames: Vec<(usize, Option<usize>)>,
+    /// Scene objects that are the picture in a gate. They are no piece of the set, so they follow
+    /// whether any piece is shown.
+    portals: Vec<usize>,
     hidden: Vec<bool>,
     hidden_layers: Vec<bool>,
     /// Whether any piece is shown; with none (all hidden, e.g. a subject-only capture) the
@@ -121,7 +124,8 @@ pub struct EventPlace {
 
 impl Loaded {
     fn light_at(&self, look: &LevelLook, p: Vec3) -> Environment {
-        look.environment(&self.env, &events::areas(&self.zones, &self.events, |e| look.is_running(e)), &self.presets, p)
+        let zones = events::areas(&self.zones, &self.events, |e| look.is_running(e));
+        look.environment_in(&self.id, &self.env, &zones, &self.presets, p)
     }
 
     /// Per scene object: what the user hid, then what the running events bring and take away.
@@ -191,6 +195,7 @@ impl LevelLayer {
             cloud_layers,
             layer_count,
             flames: flames_of(scene),
+            portals: scene.objects.iter().enumerate().filter(|(_, o)| scene.level.objects[o.object].mesh == data::game::level::PORTAL_CARD).map(|(i, _)| i).collect(),
             hidden: vec![false; scene.objects.len()],
             hidden_layers: vec![false; layer_count + 1],
             any_shown: true,
@@ -274,6 +279,9 @@ impl LevelLayer {
                 // Along with a candle that was moved.
                 models[flame] = Some(m * level.object_models[c].inverse() * level.object_models[flame]);
             }
+        }
+        for &p in &level.portals {
+            level.hidden[p] = !anything;
         }
         level.any_shown = level.hidden.iter().chain(&level.hidden_layers).any(|h| !h);
         let Some(renderer) = self.renderer.as_mut() else {

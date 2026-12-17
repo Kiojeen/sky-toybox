@@ -44,7 +44,9 @@ fn vs_particle(in: ParticleIn) -> ParticleOut {
 fn fs_particle(in: ParticleOut) -> @location(0) vec4<f32> {
     let tex = textureSample(tex_atlas, tex_sampler, in.uv);
     let lum = max(tex.a, dot(tex.rgb, vec3<f32>(0.299, 0.587, 0.114)));
-    let col = tex.rgb * in.color.rgb;
+    // The game's particle pictures keep their shape in the alpha and are black in the colour, and
+    // the colour of a particle is the one it is given; multiplying them would paint it black.
+    let col = in.color.rgb;
     let alpha = clamp(tex.a * in.color.a, 0.0, 1.0);
     if (lum < 0.01 || alpha < 0.01) {
         discard;

@@ -25,7 +25,7 @@ mod wind_tests;
 mod uniforms;
 
 use crate::camera::OrbitCamera;
-use crate::particles::{OutfitFxKind, PARTICLE_WGSL, ParticleSim, ParticleVertexGpu, extract_outfit_fx};
+use crate::particles::{OutfitFxKind, PARTICLE_WGSL, ParticleSim, ParticleVertexGpu, StarShape, extract_outfit_fx};
 use bytemuck::{Pod, Zeroable};
 use egui_wgpu::wgpu;
 use glam::{EulerRot, Mat3, Mat4, Quat, Vec2, Vec3};

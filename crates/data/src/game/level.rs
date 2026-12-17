@@ -326,6 +326,19 @@ fn owned(scan: &Scan, value: Val) -> Value {
     }
 }
 
+/// Home's gates in the file are as an account starts: each doorway is a few rocks floating loose
+/// (`_02b`), and the arch (`_02a`) comes once the realm is unlocked. The app shows Home as a
+/// full account sees it, so the arches stand and the loose rocks are gone.
+fn open_gates(placed: &mut [PlacedObject]) {
+    for o in placed.iter_mut().filter(|o| o.mesh.starts_with("LevelGates")) {
+        if o.mesh.ends_with("_02a") {
+            o.enabled = true;
+        } else if o.mesh.ends_with("_02b") {
+            o.enabled = false;
+        }
+    }
+}
+
 impl Level {
     pub fn load(info: &LevelInfo) -> Result<Self> {
         let path = info.dir.join("Objects.level.bin");
@@ -554,6 +567,7 @@ impl Level {
             placed.extend(things);
         }
 
+        open_gates(&mut placed);
         made.off = made.objects.iter().filter(|(_, o)| o.first().is_some_and(|o| !placed[*o].enabled || placed[*o].params.alpha_fade >= 1.0)).map(|(n, _)| *n).collect();
         let mut events = events::resolve(objects, &made);
         // Many only confirm what is there anyway.
@@ -654,5 +668,15 @@ mod tests {
         assert_eq!(ShaderFamily::from_shader("MeshSlNoShadowsFlag"), ShaderFamily::Lit);
         assert_eq!(ShaderFamily::from_shader("MeshAlphaOpaqueShadows"), ShaderFamily::Hidden);
     }
-}
 
+    #[test]
+    fn homes_gates_stand_open() {
+        let Some(root) = crate::testing::game_root("homes_gates_stand_open") else { return };
+        let install = crate::game::install::GameInstall::open(&root).expect("install opens");
+        let info = install.levels.iter().find(|i| i.id == "CandleSpace").expect("Home");
+        let level = Level::load(info).expect("loads");
+        let arches: Vec<_> = level.objects.iter().filter(|o| o.mesh.starts_with("LevelGates") && o.mesh.ends_with("_02a")).collect();
+        assert!(arches.len() >= 5 && arches.iter().all(|o| o.enabled));
+        assert!(level.objects.iter().filter(|o| o.mesh.starts_with("LevelGates") && o.mesh.ends_with("_02b")).all(|o| !o.enabled));
+    }
+}

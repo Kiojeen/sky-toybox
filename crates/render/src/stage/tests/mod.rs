@@ -517,8 +517,9 @@ fn anim_and_outfit_particles_and_lights_are_discovered() {
     let cape_mesh =
         load_mesh_file(catalog.resolve_mesh_path(&cape.raw.mesh).expect("mesh")).expect("load");
 
-    let mut fx = extract_outfit_fx(OutfitSlot::Face, antler, &antler_mesh, true);
-    fx.extend(extract_outfit_fx(OutfitSlot::Wing, cape, &cape_mesh, true));
+    let star = crate::particles::StarShape { points: vec![[0.0, 0.5], [0.4, 0.0], [-0.4, 0.0]], indices: vec![0, 1, 2] };
+    let mut fx = extract_outfit_fx(OutfitSlot::Face, antler, &antler_mesh, true, &[]);
+    fx.extend(extract_outfit_fx(OutfitSlot::Wing, cape, &cape_mesh, true, &[star]));
     assert!(
         fx.iter().any(|f| matches!(f, OutfitFxKind::HeadOrb { .. })),
         "AntlerHelm should produce HeadOrb FX"
