@@ -152,3 +152,134 @@ fn a_moment_looks_the_same_whatever_was_drawn_before() {
         assert!((a - b).abs() < 0.02, "{first:?} then {again:?}");
     }
 }
+
+fn scratch(name: &str) -> PathBuf {
+    let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("target").join("agent-tests").join(format!("{name}-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    dir
+}
+
+#[test]
+fn a_tune_is_written_read_back_and_kept() {
+    let Some(mut d) = director("agent sheet") else { return };
+    let d = &mut d;
+    let dir = scratch("sheet");
+    assert!(tool(d, "find", json!({"what": "instruments"})).unwrap().0.to_lowercase().contains("piano"));
+    assert!(tool(d, "set_notes", json!({"text": "A1"})).is_err() || d.draft.sheet().count() == 1);
+    tool(d, "set_sheet", json!({"new": true, "name": "Rise", "bpm": 90, "beats_per_bar": 4, "key": "D"})).unwrap();
+    let (told, _) = tool(d, "set_notes", json!({"text": "A1 B1 C1:2 @2 A2+C2:2!70 . B3"})).unwrap();
+    assert!(told.contains("A1"), "{told}");
+    let notes = d.draft.sheet().count();
+    assert_eq!(notes, 6);
+    // What is read is what can be written back.
+    let (read, _) = tool(d, "sheet", json!({})).unwrap();
+    assert!(read.contains("Rise") && read.contains("90"), "{read}");
+    tool(d, "set_notes", json!({"clear": true, "text": "A1 B1 C1:2 @2 A2+C2:2!70 . B3"})).unwrap();
+    assert_eq!(d.draft.sheet().count(), notes);
+
+    // Edits by place, and a request that goes wrong changes nothing.
+    tool(d, "set_notes", json!({"add": [{"bar": 3, "beat": 2.5, "key": "A4", "len": 0.5}]})).unwrap();
+    assert_eq!(d.draft.sheet().count(), notes + 1);
+    let was = d.draft.sheet().clone();
+    for (args, why) in [
+        (json!({"text": "A1 Z9"}), "Z9"),
+        (json!({"add": [{"bar": 1, "key": "A1"}], "text": "@0 A1"}), "bar"),
+        (json!({"add": [{"bar": 1, "key": "A1", "loud": 101}]}), "loud"),
+        (json!({"layer": "Nothing", "text": "A1"}), "Nothing"),
+    ] {
+        let e = tool(d, "set_notes", args).unwrap_err();
+        assert!(e.to_lowercase().contains(&why.to_lowercase()), "{e}");
+        assert!(*d.draft.sheet() == was, "{why} left something behind");
+    }
+    tool(d, "undo", json!({"what": "sheet"})).unwrap();
+    assert_eq!(d.draft.sheet().count(), notes);
+    assert!(tool(d, "set_sheet", json!({"bpm": 9})).is_err());
+    assert!(tool(d, "set_sheet", json!({"key": "H"})).is_err());
+
+    // Heard, and kept in files that are not the game's.
+    let (heard, _) = tool(d, "listen", json!({"sheet": true})).unwrap();
+    assert!(heard.contains("dB"), "{heard}");
+    let game = d.lib.root.clone().unwrap();
+    assert!(tool(d, "export_sheet", json!({"format": "midi", "path": game.join("made by a test.mid")})).unwrap_err().contains("never written"));
+    assert!(!game.join("made by a test.mid").exists());
+    let midi = dir.join("rise.mid");
+    tool(d, "export_sheet", json!({"format": "midi", "path": midi})).unwrap();
+    assert!(std::fs::metadata(&midi).unwrap().len() > 20);
+    let wav = dir.join("rise.wav");
+    tool(d, "export_sheet", json!({"format": "wav", "path": wav})).unwrap();
+    assert!(std::fs::metadata(&wav).unwrap().len() > 1000);
+    assert!(tool(d, "export_sheet", json!({"format": "midi", "path": midi})).unwrap_err().contains("already"));
+    let own = dir.join("rise.json");
+    tool(d, "save_sheet", json!({"path": own})).unwrap();
+    tool(d, "set_sheet", json!({"new": true})).unwrap();
+    let (opened, _) = tool(d, "open_sheet", json!({"path": own})).unwrap();
+    assert!(opened.contains("Rise"), "{opened}");
+    assert_eq!(d.draft.sheet().count(), notes);
+    // A MIDI file comes back as a sheet too.
+    tool(d, "set_sheet", json!({"new": true})).unwrap();
+    tool(d, "open_sheet", json!({"path": midi})).unwrap();
+    assert!(d.draft.sheet().count() > 0);
+
+    // As a sound in a film.
+    tool(d, "set_film", json!({"new": true, "name": "Scored"})).unwrap();
+    let (told, _) = tool(d, "set_sound", json!({"sheet": true, "start": 0})).unwrap_or_else(|e| panic!("{e}"));
+    assert!(!told.is_empty());
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn a_kid_is_dressed_suggested_and_pictured() {
+    let Some(mut d) = director("agent outfit") else { return };
+    let d = &mut d;
+    tool(d, "set_scene", json!({"name": "Studio"})).unwrap();
+    tool(d, "set_kid", json!({"name": "Mo", "starter": true, "cape": {"diamonds": 3, "frames": 1}})).unwrap();
+    let kid = d.project.scenes[0].kids[0].clone();
+    assert_eq!((kid.cape.diamonds, kid.cape.frames), (3, 1));
+    let (told, _) = tool(d, "set_kid", json!({"kid": "Mo", "dye": {"Wing": ["#3a7bc8"]}})).unwrap();
+    assert!(told.contains("dye") || told.contains("#3a7bc8") || told.contains("3a7bc8"), "{told}");
+    let e = tool(d, "set_kid", json!({"kid": "Mo", "cape": {"diamonds": 9}})).unwrap_err();
+    assert!(e.contains("diamonds"), "{e}");
+    assert_eq!(d.project.scenes[0].kids[0].cape.diamonds, 3);
+
+    let (told, _) = tool(d, "suggest", json!({"kid": "Mo", "by": "looks", "seed": 4, "count": 3})).unwrap();
+    let (again, _) = tool(d, "suggest", json!({"kid": "Mo", "by": "looks", "seed": 4, "count": 3})).unwrap();
+    assert_eq!(told, again);
+    let before = d.project.scenes[0].kids[0].outfit.clone();
+    tool(d, "suggest", json!({"kid": "Mo", "by": "colour", "colour": "#3a7bc8"})).unwrap();
+    tool(d, "suggest", json!({"kid": "Mo", "by": "dice", "seed": 3, "lock": ["Wing"]})).unwrap();
+    assert!(tool(d, "suggest", json!({"kid": "Mo", "by": "colour", "colour": "blue"})).unwrap_err().contains("colour"));
+    assert!(d.project.scenes[0].kids[0].outfit == before, "suggesting changed the kid");
+    tool(d, "suggest", json!({"kid": "Mo", "by": "looks", "seed": 4, "wear": 1})).unwrap();
+    tool(d, "undo", json!({})).unwrap();
+    assert!(d.project.scenes[0].kids[0].outfit == before);
+    tool(d, "set_kid", json!({"kid": "Mo", "take_off": ["Hat"]})).unwrap();
+
+    let (told, pictures) = tool(d, "portrait", json!({"kids": ["Mo"], "angles": [0, 90, 180], "width": 160, "lighting": "Studio Neutral"})).unwrap();
+    assert_eq!(pictures, 1);
+    assert!(!told.is_empty());
+    assert!(tool(d, "portrait", json!({"kids": ["Nobody"]})).is_err());
+}
+
+#[test]
+fn a_figure_is_checked_and_a_texture_saved() {
+    let Some(mut d) = director("agent print") else { return };
+    let d = &mut d;
+    tool(d, "set_scene", json!({"name": "Studio"})).unwrap();
+    tool(d, "set_kid", json!({"name": "Mo", "starter": true})).unwrap();
+    let (told, _) = tool(d, "print_check", json!({"kid": "Mo", "height_mm": 80})).unwrap();
+    assert!(told.contains("mm"), "{told}");
+    assert!(tool(d, "print_check", json!({"kid": "Mo", "height_mm": 5})).is_err());
+
+    let (found, _) = tool(d, "find", json!({"what": "textures", "limit": 3})).unwrap();
+    let first = found.lines().find_map(|l| l.split_whitespace().find(|w| w.starts_with("tex:"))).map(|w| w.trim_end_matches([':', ',']).to_owned());
+    let dir = scratch("texture");
+    let game = d.lib.root.clone().unwrap();
+    if let Some(name) = first {
+        let e = tool(d, "export_texture", json!({"texture": name, "folder": game})).unwrap_err();
+        assert!(e.contains("never written"), "{name}: {e}");
+        tool(d, "export_texture", json!({"texture": name, "folder": dir})).unwrap();
+        assert!(std::fs::read_dir(&dir).unwrap().count() >= 1);
+    }
+    assert!(tool(d, "export_texture", json!({"texture": "tex:NoSuchThing", "folder": dir})).is_err());
+    let _ = std::fs::remove_dir_all(&dir);
+}

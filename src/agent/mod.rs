@@ -6,15 +6,26 @@
 //! * [`guide`]: what an agent has to know of units, directions and filming.
 //! * [`find`]: what the game has. [`cast`]: scenes, kids, props, titles and sounds. [`shot`]:
 //!   cameras and what happens before them. [`see`]: pictures back to the agent. [`write`]: files.
+//! * Music: [`sheet`] (the sheet at hand), [`sheet_edit`] (its notes), [`sheet_text`] (notes as
+//!   text) and [`sheet_files`] (open, save, export, sound). Kids: [`outfit`] (suggestions) and
+//!   [`portrait`] (pictures). [`printing`] checks a kid for a printer, [`textures`] saves one.
 
 mod cast;
 mod find;
 mod guide;
+mod outfit;
+mod portrait;
+mod printing;
 mod rpc;
 mod see;
+mod sheet;
+mod sheet_edit;
+mod sheet_files;
+mod sheet_text;
 mod shot;
 #[cfg(test)]
 mod tests;
+mod textures;
 mod tools;
 mod write;
 
@@ -25,6 +36,7 @@ use rpc::Reply;
 use serde::Deserialize;
 use serde::de::DeserializeOwned;
 use serde_json::Value;
+use std::collections::HashMap;
 use std::path::PathBuf;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
@@ -70,6 +82,22 @@ pub struct Director {
     writing: Option<write::Writing>,
     /// How the last export ended.
     written: Option<Result<String, String>>,
+    /// The sheet of music at hand, with its own way back.
+    draft: music::sheet::Draft,
+    /// The file it is kept in, once it was saved.
+    sheet_path: Option<PathBuf>,
+    /// The game's instruments and the recordings of those that were played, read when first needed.
+    instruments: Option<Arc<::music::Instruments>>,
+    kits: HashMap<String, Arc<::music::Loaded>>,
+    textures: Option<Arc<data::game::texture::items::Items>>,
+}
+
+/// What `undo` takes back.
+#[derive(Default, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Undo {
+    /// `film` (the default: scenes, kids, props, shots, titles and sounds) or `sheet`.
+    what: Option<String>,
 }
 
 /// A thing by its name or its number.
@@ -133,6 +161,11 @@ impl Director {
             past: Vec::new(),
             writing: None,
             written: None,
+            draft: music::sheet::Draft::new(music::Sheet::default()),
+            sheet_path: None,
+            instruments: None,
+            kits: HashMap::new(),
+            textures: None,
         }
     }
 
@@ -147,7 +180,7 @@ impl Director {
         }
         self.lib.follow_animations(&self.project.animations);
         self.fresh_text();
-        let busy = matches!(tool, "look" | "preview" | "set_scene" | "set_kid" | "set_prop" | "set_shot" | "open_film" | "set_film" | "undo" | "find" | "film" | "export");
+        let busy = matches!(tool, "look" | "preview" | "portrait" | "suggest" | "print_check" | "set_scene" | "set_kid" | "set_prop" | "set_shot" | "open_film" | "set_film" | "undo" | "find" | "film" | "export");
         ensure!(!(busy && self.is_writing()), "the film is being written ({}); wait with export_status, or stop it with export_stop", self.progress());
         let before = self.project.clone();
         let reply = match tool {
@@ -161,7 +194,17 @@ impl Director {
             "set_title" => self.set_title(read(args)?),
             "set_sound" => self.set_sound(read(args)?),
             "remove" => self.remove(read(args)?),
-            "undo" => self.undo(),
+            "undo" => self.undo(read(args)?),
+            "set_sheet" => self.set_sheet(read(args)?),
+            "set_notes" => self.set_notes(read(args)?),
+            "sheet" => self.read_sheet(read(args)?),
+            "open_sheet" => self.open_sheet(read(args)?),
+            "save_sheet" => self.save_sheet(read(args)?),
+            "export_sheet" => self.export_sheet(read(args)?),
+            "suggest" => self.suggest(read(args)?),
+            "portrait" => self.portrait(read(args)?),
+            "print_check" => self.print_check(read(args)?),
+            "export_texture" => self.export_texture(read(args)?),
             "look" => self.look(read(args)?),
             "preview" => self.preview(read(args)?),
             "listen" => self.listen(read(args)?),
@@ -194,7 +237,13 @@ impl Director {
         }
     }
 
-    fn undo(&mut self) -> Result<Reply> {
+    fn undo(&mut self, u: Undo) -> Result<Reply> {
+        if u.what.as_deref() == Some("sheet") {
+            let was = self.draft.step(false).context("there is nothing to take back in the sheet")?;
+            let s = (**self.draft.sheet()).clone();
+            return Ok(format!("Took back \u{201c}{was}\u{201d}.\n{}", self.sheet_head(&s)?).into());
+        }
+        ensure!(matches!(u.what.as_deref(), None | Some("film")), "`what` is film or sheet");
         self.project = self.past.pop().context("there is nothing to take back")?;
         Ok(format!("Took back the last change.\n{}", self.outline()?.text).into())
     }

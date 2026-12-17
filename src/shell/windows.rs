@@ -175,12 +175,12 @@ fn preferences(app: &mut App, ui: &mut egui::Ui) {
     });
 }
 
-/// How an AI agent is told about this program, so that it can make films with it.
+/// How an AI agent is told about this program, so that it can work with it.
 fn agents(app: &mut App, ui: &mut egui::Ui) {
     let (program, args) = command();
     let line: Vec<String> = std::iter::once(&program).chain(&args).map(|w| quoted(w)).collect();
-    section_label(ui, "Films by an agent");
-    ui.label("An AI agent that speaks MCP, such as Claude Code, can make films here for you: it chooses levels, dresses and directs kids, moves the camera, adds music, looks at the result and saves the video.");
+    section_label(ui, "Work by an agent");
+    ui.label("An AI agent that speaks MCP, such as Claude Code, can work here for you: it makes films, writes music and picks outfits. For a film it chooses levels, dresses and directs kids, moves the camera, adds music, looks at the result and saves the video.");
     hint(ui, "It works beside this window, on films of its own, and reads your install like the app does. What it sees of your game goes to the agent's maker.");
     for (title, about, text) in [
         ("Claude Code", "Run this once in a terminal, then ask for a film.", format!("claude mcp add --scope user sky-toybox -- {}", line.join(" "))),

@@ -1,11 +1,12 @@
-//! What an agent has to know before it films. Sent by the server itself, so that it always fits
-//! the program it comes with.
+//! What an agent has to know before it films, makes music or dresses a kid. Sent by the server
+//! itself, so that it always fits the program it comes with.
 
 /// Sent when a client connects.
-pub const SHORT: &str = "Make short films with the world and the characters (\"kids\") of Sky: Children of the Light, from the user's own copy of the game. \
-Read `guide` first: it has the units, directions and a way of working. Find material with `find`, build scenes with `set_scene`, `set_kid` and `set_prop`, \
+pub const SHORT: &str = "Make short films, music and outfits with the world, the instruments and the characters (\"kids\") of Sky: Children of the Light, from the user's own copy of the game. \
+Read `guide` first: it has the units, directions and a way of working. Find material with `find`. Films: build scenes with `set_scene`, `set_kid` and `set_prop`, \
 look around with `look`, make shots with `set_shot`, then `set_title` and `set_sound`, check with `preview`, `save_film`, and `export`. \
-You see pictures of what you make: look at them and mend what is wrong before you go on.";
+Music: `set_sheet`, `set_notes`, read it back with `sheet`, hear how it sounds with `listen`, `save_sheet`, `export_sheet`, and put it in a film with `set_sound`. \
+Outfits: `set_kid`, `suggest`, and pictures with `portrait`. You see pictures of what you make: look at them and mend what is wrong before you go on.";
 
 const GUIDE: &str = "\
 HOW A FILM IS MADE UP
@@ -45,6 +46,23 @@ A WAY OF WORKING
 6. After each shot, `preview` it and look: is the kid in the picture, is anything before it, is it too dark, is the camera in a hill? Then preview the whole film and look at it as a row.
 7. Few titles and short ones, in quiet pictures. Pictures should tell the story without them.
 8. `save_film`, so the person can go on in the app, then `export`, and ask `export_status` with wait until it is done. An export takes from as long as the film to ten times that.
+
+MUSIC
+A sheet is layers, each played by an instrument (find instruments) on its pad of keys: fifteen for melodies, eight for drums, bells and handpans, four for the fortune drum and cymbals. \
+A note is a key, not a pitch: the sheet's key (key: C to B) raises every key, as in the game, and every instrument plays one major scale over two octaves. Time is bars and beats, from 1; beats are quarter notes. \
+Keys are named by the pad, A1 at the top left to C5 at the bottom right (A1 to B4 for eight keys). `sheet` says what each key sounds, for instruments that have pitches, and `=C4` or `pitch: \"C4\"` picks the key that sounds it. \
+`set_notes` takes notes as text, one word for keys that sound together: `A1`, `A1+C3` for a chord, `:0.5` after it for how many beats it lasts (1 if left out), `!70` for how loud (1 to 100), `.` for a rest, `@4` to go to bar 4 or `@4:2.5` to beat 2.5 of it. \
+Each word begins where the last ended. Example, two bars in 4/4: `@1 A1 A1 B3 B3 B4:0.5 B3:0.5 A1:2 | @2 C1+C3:4`. `sheet` writes the notes back in the same text, a bar to a line. \
+Plucked and struck instruments ring out by themselves; winds, strings and the voice hold a note as long as it lasts, so give them lengths. \
+A way of working: `set_sheet` (name, bpm, key, layers); `set_notes` a few bars at a time; `sheet` to read it back; `listen` with `sheet` to hear how loud it is and whether it clips; mend; `save_sheet`; `export_sheet` for others; `set_sound` with `sheet` to put it in the film. \
+`undo` with what sheet takes back the last change to the sheet. The server cannot play the game or press its keys.
+
+KIDS AND OUTFITS
+`set_kid` with only `scene` and `kid` says what the kid wears. `find clothes` lists pieces by slot (Body is pants, Wing capes, Hat hair accessories, Horn head accessories), `find dyes` the dye bench. \
+`wear` puts pieces on, `take_off` takes a slot off, `starter` begins again, `dye` takes #colours or dye names, and `cape` sets the emblems of a cape with levels (0 to 5 diamonds, 0 to 2 frames). \
+`suggest` asks the app's engine: looks, pieces for one slot, a look around a colour, the dice, or a score, with a mode, a seed and slots to lock; nothing changes until `wear` names a result. \
+`portrait` pictures a kid from several angles, in an emote, under a light: `angles` [0, 90, 180, -90] goes all the way round. A studio backdrop with `Studio Neutral` light shows colours best. \
+`print_check` tells whether a kid would print.
 
 WHAT IS NOT THERE
 No speech or lip movement, no creatures that can be directed (but the level's own move), no fire or rain to place; levels with rain or snow have their own. \

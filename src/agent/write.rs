@@ -101,7 +101,12 @@ impl Director {
     /// Where to write: inside `dir` unless the path is a full one, never into the game, and never
     /// over another file unasked.
     fn target(&self, path: Option<PathBuf>, dir: PathBuf, ext: Option<&str>, overwrite: bool) -> Result<PathBuf> {
-        let name = || PathBuf::from(data::paths::safe_file_name(&self.project.name));
+        self.target_named(path, dir, ext, overwrite, &self.project.name)
+    }
+
+    /// As `target`, with the name of what is written for when no path says.
+    pub(super) fn target_named(&self, path: Option<PathBuf>, dir: PathBuf, ext: Option<&str>, overwrite: bool, name: &str) -> Result<PathBuf> {
+        let name = || PathBuf::from(data::paths::safe_file_name(name));
         let mut p = dir.join(path.unwrap_or_else(name));
         if let Some(ext) = ext
             && !p.extension().is_some_and(|e| e.eq_ignore_ascii_case(ext))
@@ -110,14 +115,20 @@ impl Director {
         }
         ensure!(!p.components().any(|c| matches!(c, std::path::Component::ParentDir)), "give the path without ..");
         let parent = p.parent().context("that is not a place for a file")?;
-        if let Some(game) = &self.lib.root {
-            // Looked at before anything is made, through links, at the nearest folder there is.
-            let full = |p: &Path| p.ancestors().find_map(|a| a.canonicalize().ok()).unwrap_or_else(|| p.to_path_buf());
-            ensure!(!full(parent).starts_with(full(game)), "the game's folder is never written to");
-        }
+        self.keep_out(parent)?;
         std::fs::create_dir_all(parent).with_context(|| format!("could not make {}", parent.display()))?;
         ensure!(overwrite || !p.exists(), "{} is there already; choose another name, or set overwrite if it may go", p.display());
         Ok(p)
+    }
+
+    /// Refuses a folder that is the game's, or inside it. Looked at before anything is made, through
+    /// links, at the nearest folder there is.
+    pub(super) fn keep_out(&self, dir: &Path) -> Result<()> {
+        if let Some(game) = &self.lib.root {
+            let full = |p: &Path| p.ancestors().find_map(|a| a.canonicalize().ok()).unwrap_or_else(|| p.to_path_buf());
+            ensure!(!full(dir).starts_with(full(game)), "the game's folder is never written to");
+        }
+        Ok(())
     }
 
     pub fn save(&mut self, s: Save) -> Result<Reply> {
