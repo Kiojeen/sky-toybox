@@ -457,6 +457,7 @@ fn names_on_screen() {
         w.frames(3);
         w.settle();
         if section == Section::Film {
+            w.hit("New film");
             w.hit("Add this view as a shot");
         }
         for i in 0..w.tabs().len() {

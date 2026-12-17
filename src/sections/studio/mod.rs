@@ -258,7 +258,10 @@ impl Pane for Studio {
         panels.export.show(cx);
     }
 
-    fn bar(&mut self, ui: &mut egui::Ui, _cx: &mut Cx, _stage: &mut Stage) {
+    fn bar(&mut self, ui: &mut egui::Ui, cx: &mut Cx, stage: &mut Stage) {
+        if cx.session.project.scene().level.is_some() && icon_text_button(ui, Icon::Home, "Studio").on_hover_text("Leave the level and go back to the studio").clicked() {
+            levels::to_studio(cx, stage);
+        }
         if icon_text_button(ui, Icon::Export, "Export").on_hover_text("Save the kid or the scene as a 3D model  Ctrl+E").clicked() {
             self.panels.export.open = true;
         }

@@ -32,7 +32,7 @@ use serde::{Deserialize, Serialize};
 use film::camera::Pose;
 use film::{Act, CameraTrack, ClipRef, Shot, ShotLook, Title};
 use ui::dock::{Dock, DockLayout, Edge, Panel, Side, Stack, panels_menu};
-use ui::icon::{Icon, primary_button};
+use ui::icon::{Icon, icon_text_button, primary_button};
 use std::collections::HashMap;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
@@ -545,6 +545,14 @@ fn is_sound(p: &std::path::Path) -> bool {
 
 impl Pane for Film {
     fn show(&mut self, ui: &mut egui::Ui, cx: &mut Cx, stage: &mut Stage) {
+        if !cx.session.project.has_film() {
+            self.pause(cx);
+            let text = "A film is made of shots cut from the scenes of this project, with emotes, sounds and titles on its timeline.";
+            if ui::widgets::empty_state(ui, Icon::Film, "No film open", text, Some("New film")) {
+                cx.session.project.film_open = true;
+            }
+            return;
+        }
         self.check(cx);
         if !self.export.is_running() {
             self.keys(cx);
@@ -576,6 +584,17 @@ impl Pane for Film {
     }
 
     fn bar(&mut self, ui: &mut egui::Ui, cx: &mut Cx, _stage: &mut Stage) {
+        if !cx.session.project.has_film() {
+            return;
+        }
+        let busy = self.export.is_running();
+        let r = ui.add_enabled_ui(!busy, |ui| icon_text_button(ui, Icon::Close, "Close film")).inner;
+        if r.on_hover_text("Put the film away. Undo brings it back").on_disabled_hover_text("The film is being written").clicked() {
+            self.pause(cx);
+            cx.session.project.close_film();
+            self.sel = Sel::Shot;
+            self.at = 0.0;
+        }
         ui.add_enabled_ui(!cx.session.project.film.is_empty(), |ui| {
             if primary_button(ui, Icon::Export, "Export film").on_hover_text("Write the film as a video  Ctrl+E").on_disabled_hover_text("Add a shot first").clicked() {
                 self.export.open = true;

@@ -80,6 +80,7 @@ fn animate_at_every_size() {
         w.press(egui::Key::Escape, Modifiers::NONE);
         w.app.actions.push(Action::Go(Section::Film));
         w.settle();
+        w.hit("New film");
         w.hit("Add this view as a shot");
         w.tab("Emotes");
         w.pictures();

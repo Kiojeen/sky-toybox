@@ -159,6 +159,12 @@ pub const GUIDES: &[Guide] = &[
         section: Section::Film,
         steps: &[
             Step {
+                title: "Start a film",
+                text: "A film is only there once you start it. Press New film, and Close film in the bar above puts it away again.",
+                at: &[At::Named("New film")],
+                done: Done::When(|app| app.session.project.has_film()),
+            },
+            Step {
                 title: "A film is a row of shots",
                 text: "A shot is a few seconds of one scene, seen by a camera that you place. Put several after each other and you have a film. The timeline at the bottom shows them from left to right.",
                 at: &[At::Panel("Timeline")],

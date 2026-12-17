@@ -79,6 +79,11 @@ fn every_step_finds_its_control() {
                     w.app.actions.push(Action::ShowTexture(name));
                     w.settle();
                 }
+                // A film is there from the step after the one that starts it.
+                if g.id == "film" {
+                    w.app.session.project.film_open = i > 0;
+                    w.settle();
+                }
                 if let Some(run) = &mut w.app.shell.guide {
                     run.turn(i);
                 }
@@ -109,32 +114,35 @@ fn the_film_guide_can_be_followed() {
     w.app.actions.push(Action::Guide("film"));
     w.settle();
     assert_eq!((w.app.section, at(&w)), (Section::Film, Some(0)));
+    w.hit("New film");
+    w.frames(90);
+    assert_eq!(at(&w), Some(1), "a finished step goes on by itself");
     w.hit("Next");
     w.hit("Next");
     w.hit("Add this view as a shot");
     assert_eq!(w.app.session.project.film.shots.len(), 1);
     w.frames(90);
-    assert_eq!(at(&w), Some(3), "a finished step goes on by itself");
+    assert_eq!(at(&w), Some(4), "a finished step goes on by itself");
     w.hit("Push in");
     w.frames(90);
-    assert_eq!(at(&w), Some(4));
+    assert_eq!(at(&w), Some(5));
     w.tab("Emotes");
     w.settle();
     w.hit("Bow");
     w.frames(90);
-    assert_eq!(at(&w), Some(5));
+    assert_eq!(at(&w), Some(6));
     w.press(egui::Key::Space, egui::Modifiers::NONE);
     w.frames(90);
-    assert_eq!(at(&w), Some(6));
+    assert_eq!(at(&w), Some(7));
     w.hit("Shot");
     w.frames(90);
     w.hit("Title");
     w.frames(90);
-    assert_eq!(at(&w), Some(8));
+    assert_eq!(at(&w), Some(9));
     w.hit("Skip");
     w.hit("Export film");
     w.frames(90);
-    assert_eq!(at(&w), Some(10));
+    assert_eq!(at(&w), Some(11));
     w.press(egui::Key::Escape, egui::Modifiers::NONE);
     w.hit("Finish");
     assert_eq!(at(&w), None);

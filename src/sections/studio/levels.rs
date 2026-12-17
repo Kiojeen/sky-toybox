@@ -60,16 +60,7 @@ impl Levels {
         scroll_body(ui, "levels", |ui| {
             if self.text.trim().is_empty() {
                 if text_row(ui, now.is_none(), Some(Icon::Home), "No level", "studio and small sets").clicked() && now.is_some() {
-                    let scene = cx.session.project.scene_mut();
-                    scene.level = None;
-                    scene.pedestal = true;
-                    for k in &mut scene.kids {
-                        k.at.offset[1] = 0.0;
-                    }
-                    stage.camera = Default::default();
-                    if let Some(k) = scene.active_kid() {
-                        stage.camera.target += glam::Vec3::from(k.at.offset);
-                    }
+                    to_studio(cx, stage);
                 }
                 let mut realm = "";
                 for l in levels.iter() {
@@ -290,5 +281,19 @@ fn about(ui: &mut egui::Ui, cx: &Cx, l: &LevelInfo) {
     let spots = w.spots_in(&l.id).count();
     if spots > 0 {
         ui.label(format!("{spots} of the game's cameras, under Camera"));
+    }
+}
+
+/// Leaves the level for the studio: the kid on the floor again, the view where the kid is.
+pub fn to_studio(cx: &mut Cx, stage: &mut Stage) {
+    let scene = cx.session.project.scene_mut();
+    scene.level = None;
+    scene.pedestal = true;
+    for k in &mut scene.kids {
+        k.at.offset[1] = 0.0;
+    }
+    stage.camera = Default::default();
+    if let Some(k) = scene.active_kid() {
+        stage.camera.target += glam::Vec3::from(k.at.offset);
     }
 }

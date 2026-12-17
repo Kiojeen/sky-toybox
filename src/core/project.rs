@@ -32,6 +32,8 @@ pub struct Project {
     /// Id of the scene on the stage.
     pub open: u64,
     pub film: Film,
+    /// The user started a film, even if it has no shot yet. Set by `New film`, cleared by `Close film`.
+    pub film_open: bool,
     pub print: PrintPlan,
     /// Messages for other players, to put up in the game by hand.
     pub messages: Vec<spaces::Message>,
@@ -61,6 +63,7 @@ impl Default for Project {
             scenes: vec![Scene { id: 1, name: "Studio".into(), ..Scene::default() }],
             open: 1,
             film: Film::default(),
+            film_open: false,
             print: PrintPlan::default(),
             messages: Vec::new(),
             repaints: BTreeMap::new(),
@@ -72,6 +75,17 @@ impl Default for Project {
 }
 
 impl Project {
+    /// Whether there is a film to work on: one that was started, or any film that has something in it.
+    pub fn has_film(&self) -> bool {
+        self.film_open || !self.film.is_empty() || !self.film.sounds.is_empty() || !self.film.titles.is_empty()
+    }
+
+    /// Puts the film away. It can be taken back with undo.
+    pub fn close_film(&mut self) {
+        self.film = Film::default();
+        self.film_open = false;
+    }
+
     /// A new project with one kid in the starter outfit.
     pub fn starter() -> Self {
         let mut p = Self::default();

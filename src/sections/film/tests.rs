@@ -26,6 +26,7 @@ fn sample_film(w: &mut Window) {
     let (kid, other, scene) = (scene.kids[0].id, scene.kids[1].id, scene.id);
     w.app.actions.push(Action::Go(Section::Film));
     w.frames(3);
+    w.hit("New film");
     w.hit("Add this view as a shot");
     let film = &mut w.app.session.project.film;
     let near = Pose { eye: [4.0, 11.0, -26.0], target: [3.0, 8.0, 0.0], ..Pose::default() };
