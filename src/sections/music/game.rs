@@ -344,6 +344,12 @@ impl Room {
         cx.ctx.request_repaint();
     }
 
+    /// The roll, the score and the pages follow the marker, for the app's own playing and for a run
+    /// in the game.
+    pub fn moving(&self) -> bool {
+        self.stand.is_playing() || self.game.playing.is_some()
+    }
+
     pub fn game_stop(&mut self) {
         self.game.stop();
     }
@@ -385,6 +391,11 @@ impl Room {
         let focused = ctx.input(|i| i.focused) || self.game.window_focus.load(Ordering::Relaxed);
         play.focus(focused);
         let status = play.status();
+        // The marker of the position goes along with what is sent, as it does with the app's own
+        // playing. A run that was stopped leaves it where it stopped.
+        if status.tick.is_finite() && (status.tick - self.stand.position()).abs() >= 0.5 {
+            self.stand.seek(status.tick);
+        }
         if status.state.is_over() || play.is_over() {
             self.game.ended = Some(status.state.clone());
             if let State::Failed(why) = &status.state {
@@ -394,7 +405,7 @@ impl Room {
             super::remote::publish(None);
         }
         // The state is read often enough to count down and to follow the position.
-        ctx.request_repaint_after(Duration::from_millis(100));
+        ctx.request_repaint_after(Duration::from_millis(33));
     }
 
     /// Learning, and a single look, as they come to an end.
