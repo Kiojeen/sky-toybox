@@ -57,14 +57,9 @@ fn kid(ui: &mut egui::Ui, cx: &mut Cx, stage: &mut Stage) {
         }
     });
     section_label(ui, "Take it further");
-    ui.horizontal_wrapped(|ui| {
-        if icon_text_button(ui, Icon::Film, "Film this view").clicked() {
-            cx.act(Action::ShotFromView);
-        }
-        if icon_text_button(ui, Icon::Print, "Print as a figure").clicked() {
-            cx.act(Action::PrintKid(id));
-        }
-    });
+    if icon_text_button(ui, Icon::Print, "Print as a figure").clicked() {
+        cx.act(Action::PrintKid(id));
+    }
 }
 
 fn name(ui: &mut egui::Ui, name: &mut String) {

@@ -387,6 +387,7 @@ impl Stage {
                 custom_pose: s.pose.as_ref().unwrap_or(&k.pose),
                 size: size_of(k.height, k.chibi || w.tiny),
                 wind: s.wind,
+                cape: k.cape,
             })
             .collect();
         self.render.light_rig = show.rig;

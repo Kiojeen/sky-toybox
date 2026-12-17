@@ -1,6 +1,6 @@
 //! Everything in the scene as a list: kids, props in groups, and the level's pieces.
 
-use crate::core::{Action, Cx};
+use crate::core::Cx;
 use crate::stage::place::{prop_name, pretty_name};
 use crate::stage::{Selection, Stage};
 use egui::{Rect, vec2};
@@ -110,9 +110,6 @@ impl Cast {
                 }
                 if ui.button("Look at").clicked() {
                     stage.frame_selection(project.scene());
-                }
-                if ui.button("Print as a figure").clicked() {
-                    cx.actions.push(Action::PrintKid(id));
                 }
                 ui.separator();
                 if ui.button("Delete").clicked() {

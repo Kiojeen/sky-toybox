@@ -2,10 +2,10 @@
 
 use super::tiles::{caption_row, dye_name, item_face, same_colour, slot_icon, swatch};
 use super::{closet, tiles};
-use crate::core::{Action, Cx, Section};
+use crate::core::{Action, Cx};
 use egui::{Align, Layout, Rect, Sense, Stroke, pos2, vec2};
 use data::kid::catalog::{AssetCatalog, OutfitItem, OutfitSlot};
-use data::kid::pose::SIZE_RANGE;
+use data::kid::pose::{CapeLevel, SIZE_RANGE};
 use ui::icon::{Icon, icon_button, icon_toggle};
 use ui::theme::{Type, height, space};
 use ui::widgets::{ValueFormat, paint_text, property_with, scroll_body, section_label, segmented, slider_row, toggle_row};
@@ -103,6 +103,9 @@ impl Worn {
                 ui.close();
             }
         });
+        if s == OutfitSlot::Wing && item.raw.wing_star.as_deref().is_some_and(|n| !n.is_empty() && n != "None") {
+            cape_level(ui, cx);
+        }
         if self.open == Some(s) && dyes {
             ui.indent(("dyes", s), |ui| {
                 for (primary, can) in [(true, item.raw.dyeable_primary), (false, item.raw.dyeable_secondary)] {
@@ -170,6 +173,20 @@ impl Worn {
     }
 }
 
+/// How many of the emblems down the back of a cape with levels are there, and how framed.
+fn cape_level(ui: &mut egui::Ui, cx: &mut Cx) {
+    let Some(kid) = cx.session.project.kid_mut() else { return };
+    ui.indent("cape-level", |ui| {
+        let mut level = kid.cape;
+        let diamonds: Vec<(u8, String)> = (0..=CapeLevel::DIAMONDS).map(|n| (n, n.to_string())).collect();
+        property_with(ui, "Diamonds", |ui| segmented(ui, &mut level.diamonds, &diamonds.iter().map(|(n, t)| (*n, t.as_str())).collect::<Vec<_>>()));
+        property_with(ui, "Frames", |ui| segmented(ui, &mut level.frames, &[(0, "None"), (1, "One"), (2, "Two")]));
+        if level != kid.cape {
+            kid.cape = level;
+        }
+    });
+}
+
 /// Every colour Sky's dye bench can make: a row for each dye, alone and then mixed with each of
 /// the others.
 fn bench(ui: &mut egui::Ui, c: &AssetCatalog, now: Option<[f32; 3]>) -> Option<[f32; 3]> {
@@ -199,7 +216,6 @@ fn bench(ui: &mut egui::Ui, c: &AssetCatalog, now: Option<[f32; 3]>) -> Option<[
 fn body(ui: &mut egui::Ui, cx: &mut Cx, c: &AssetCatalog) {
     section_label(ui, "Body");
     let Some(kid) = cx.session.project.kid_mut() else { return };
-    let id = kid.id;
     property_with(ui, "Name", |ui| ui.add(egui::TextEdit::singleline(&mut kid.name).desired_width(f32::INFINITY)));
     let masked = wears_chibi_mask(c, kid);
     ui.add_enabled_ui(!kid.chibi && !masked, |ui| {
@@ -214,20 +230,6 @@ fn body(ui: &mut egui::Ui, cx: &mut Cx, c: &AssetCatalog) {
     if umbrella {
         property_with(ui, "Umbrella", |ui| segmented(ui, &mut kid.pose.prop_in_hand, &[(false, "On the back"), (true, "Held open")]));
     }
-    section_label(ui, "Take this kid to");
-    ui.horizontal(|ui| {
-        for (s, icon, tip) in [
-            (Section::World, Icon::World, "Into a level"),
-            (Section::Film, Icon::Film, "In front of the film camera"),
-        ] {
-            if ui::icon::icon_text_button(ui, icon, s.title()).on_hover_text(tip).clicked() {
-                cx.go(s);
-            }
-        }
-        if ui::icon::icon_text_button(ui, Icon::Print, "Print").on_hover_text("Onto a stand, as a solid model").clicked() {
-            cx.act(Action::PrintKid(id));
-        }
-    });
     ui.add_space(height::ROW);
 }
 

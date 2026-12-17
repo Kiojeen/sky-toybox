@@ -545,11 +545,21 @@ fn anim_and_outfit_particles_and_lights_are_discovered() {
             Some(&sparkler),
             local_f,
             &fx,
+            data::kid::pose::CapeLevel::default(),
         );
         total_add += add_i.len();
         pt_col = col;
     }
     assert!(total_add > 0, "expected additive particle/star quads");
+    // The emblems on the cape follow the level the user sets.
+    let drawn = |cape| {
+        let mut sim = ParticleSim::new();
+        sim.step_and_build(1.0, Vec3::X, Vec3::Y, Some(&cape_mesh.bones), &posed_world, None, local_f, &fx, cape).3.len()
+    };
+    let all = drawn(data::kid::pose::CapeLevel::default());
+    let some = drawn(data::kid::pose::CapeLevel { diamonds: 2, frames: 0 });
+    let none = drawn(data::kid::pose::CapeLevel { diamonds: 0, frames: 2 });
+    assert!(none < some && some < all, "{none} {some} {all}");
     assert!(pt_col[3] > 0.5, "expected active point light intensity, got {}", pt_col[3]);
 }
 
@@ -693,6 +703,7 @@ fn finish_pass_mixes_dips_and_blurs() {
             custom_pose: &pose,
             size: AvatarSize::default(),
             wind: None,
+            cape: Default::default(),
 };
         let mut frame = SceneFrame {
             camera: &camera,

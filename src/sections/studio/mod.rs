@@ -27,7 +27,7 @@ use crate::stage::{Stage, view::ViewOpts};
 use egui::UiBuilder;
 use serde::{Deserialize, Serialize};
 use ui::dock::{Dock, DockLayout, Edge, Panel, Side, Stack, panels_menu};
-use ui::icon::{Icon, icon_button, icon_text_button};
+use ui::icon::{Icon, icon_text_button};
 use ui::widgets::{empty_state, progress_bar};
 use ui::theme::{Type, space};
 
@@ -261,9 +261,6 @@ impl Pane for Studio {
     fn bar(&mut self, ui: &mut egui::Ui, _cx: &mut Cx, _stage: &mut Stage) {
         if icon_text_button(ui, Icon::Export, "Export").on_hover_text("Save the kid or the scene as a 3D model  Ctrl+E").clicked() {
             self.panels.export.open = true;
-        }
-        if icon_button(ui, Icon::Camera, "Pictures and recordings").clicked() {
-            self.dock().reveal(P::Capture, Edge::Right);
         }
     }
 

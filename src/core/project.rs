@@ -353,6 +353,8 @@ pub struct Kid {
     /// Sky's height value, -2 (short) to 2 (tall).
     pub height: f32,
     pub chibi: bool,
+    /// The emblems on a cape with levels.
+    pub cape: data::kid::pose::CapeLevel,
     pub visible: bool,
 }
 
@@ -367,6 +369,7 @@ impl Default for Kid {
             at: AvatarSceneTransform::default(),
             height: 0.0,
             chibi: false,
+            cape: Default::default(),
             visible: true,
         }
     }
@@ -542,6 +545,7 @@ pub fn import_old_scene(text: &str, project: &mut Project) -> anyhow::Result<Sce
             at: a.transform,
             height: a.height,
             chibi: a.chibi,
+            cape: Default::default(),
             visible: true,
         });
     }

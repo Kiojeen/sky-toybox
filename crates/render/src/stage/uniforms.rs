@@ -192,6 +192,8 @@ pub struct AvatarRenderInput<'a> {
     pub size: AvatarSize,
     /// The wind on this kid; `None` is still air.
     pub wind: Option<WindFrame>,
+    /// How much of the emblems on a cape with levels is lit.
+    pub cape: CapeLevel,
 }
 
 /// What one frame shows, besides the outfits and set given to the `sync_` calls.

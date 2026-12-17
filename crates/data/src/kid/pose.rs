@@ -444,6 +444,26 @@ pub const SIZE_RANGE: f32 = 2.0;
 /// `ChibiFormBuff` (`0x1411a4120`) forces both sizing values to this.
 pub const CHIBI_SIZE: f32 = -2.0;
 
+/// How much of the emblems down the back of a cape with levels is lit: how many of the five
+/// there are, and how many frames they have (none, one, two) as the cape levels up.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+#[serde(default)]
+pub struct CapeLevel {
+    pub diamonds: u8,
+    pub frames: u8,
+}
+
+impl CapeLevel {
+    pub const DIAMONDS: u8 = 5;
+    pub const FRAMES: u8 = 2;
+}
+
+impl Default for CapeLevel {
+    fn default() -> Self {
+        Self { diamonds: Self::DIAMONDS, frames: Self::FRAMES }
+    }
+}
+
 /// Sky's two avatar sizing values. `height` scales the whole kid, `build` reshapes the bones.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct AvatarSize {

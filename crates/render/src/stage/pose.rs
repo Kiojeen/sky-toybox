@@ -354,6 +354,7 @@ impl AvatarSlotGpu {
             clip.map(|c| c.entry),
             clip_local_frame,
             &self.outfit_fx,
+            av_in.cape,
         );
         data::kid::wind::set_frame(None);
         Posed {

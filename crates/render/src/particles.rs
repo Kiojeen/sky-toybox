@@ -2,6 +2,7 @@ use bytemuck::{Pod, Zeroable};
 use glam::{Mat4, Vec3};
 
 use data::kid::anim::AnimEntryMeta;
+use data::kid::pose::CapeLevel;
 use data::kid::catalog::{OutfitItem, OutfitSlot};
 use data::game::mesh::{Bone, GameMesh};
 
@@ -439,6 +440,7 @@ impl ParticleSim {
         anim_entry: Option<&AnimEntryMeta>,
         clip_local_frame: f32,
         outfit_fx: &[OutfitFxKind],
+        cape: CapeLevel,
     ) -> (
         Vec<ParticleVertexGpu>,
         Vec<u32>,
@@ -526,9 +528,10 @@ impl ParticleSim {
                     let chest = resolve_bone_skin_mat(ref_bones, ref_posed_world, "M_chest").unwrap_or(Mat4::IDENTITY);
                     // White, as on the game's capes, whatever light the star has when it is used.
                     let ink = [1.0, 1.0, 1.0, 0.95];
-                    for place in places {
+                    for place in places.iter().take(cape.diamonds as usize) {
                         let on = chest * *place;
-                        for shape in shapes {
+                        // The inner emblem first, then the frames a higher level brings.
+                        for shape in shapes.iter().take(1 + cape.frames as usize) {
                             let base = add_v.len() as u32;
                             add_v.extend(shape.points.iter().map(|p| ParticleVertexGpu {
                                 pos: on.transform_point3(Vec3::new(p[0], p[1], 0.0)).to_array(),

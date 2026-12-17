@@ -37,7 +37,7 @@ use data::kid::catalog::{
     classify_shader_alpha, hsv_deg_pct_to_rgb,
 };
 use data::kid::pose::{
-    AvatarPose, AvatarSize, CustomPoseBase, CustomPoseState, apply_body_build, apply_breeze, apply_custom_bone_overrides,
+    AvatarPose, AvatarSize, CapeLevel, CustomPoseBase, CustomPoseState, apply_body_build, apply_breeze, apply_custom_bone_overrides,
     compute_pose_matrices, mesh_has_breeze_bones, skin_custom_vertices,
 };
 use data::kid::wind::WindFrame;
