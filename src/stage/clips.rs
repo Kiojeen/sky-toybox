@@ -75,11 +75,30 @@ pub struct Clock {
     fading: Option<(Playing, f32)>,
     /// A clip the walk mode plays instead of the kid's own, and its pace.
     pub(crate) instead: Option<(ClipRef, f32)>,
+    /// What the walk mode shows instead, as several clips mixed.
+    pub(crate) mix: Vec<Part>,
+}
+
+/// One clip of a mix, and how much of the picture it makes.
+#[derive(Clone, Debug)]
+pub struct Part {
+    pub clip: ClipRef,
+    pub weight: f32,
+    /// How far through its repeat it is (0 to 1), or `None` for a clip that is played once.
+    pub phase: Option<f32>,
+    /// Seconds into a clip played once, at its stored pace.
+    pub secs: f32,
 }
 
 impl Clock {
     /// Moves on by `dt` seconds and returns the clip to show with the one fading out under it.
-    pub fn step(&mut self, play: &Play, lib: &mut Library, dt: f32) -> (Option<Playing>, Option<(Playing, f32)>) {
+    pub fn step(&mut self, play: &Play, lib: &mut Library, dt: f32) -> (Option<Playing>, Option<(Playing, f32)>, Vec<(Playing, f32)>) {
+        if !self.mix.is_empty() {
+            let (now, layers) = self.mixed(lib);
+            self.now = now.clone();
+            self.fading = None;
+            return (now, None, layers);
+        }
         let own = lib.clips_of(play);
         let walk = self.instead.clone();
         let (clips, looping, rate, paused) = match &walk {
@@ -105,7 +124,31 @@ impl Clock {
             self.fading = None;
         }
         self.now = at(clips, self.secs, looping, lib);
-        (self.now.clone(), self.fading.clone())
+        (self.now.clone(), self.fading.clone(), Vec::new())
+    }
+
+    /// The mix as one clip with the rest laid over it. The heaviest is the one underneath, and
+    /// each of the others takes its share of what is already there.
+    fn mixed(&self, lib: &mut Library) -> (Option<Playing>, Vec<(Playing, f32)>) {
+        let mut parts: Vec<(Playing, f32)> = Vec::new();
+        for p in &self.mix {
+            let Some(entry) = lib.clip(&p.clip).cloned() else { continue };
+            let secs = match p.phase {
+                Some(phase) => lib.anims.as_mut().map_or(0.0, |a| a.pass_secs(&entry, true)) * phase,
+                None => p.secs,
+            };
+            parts.push((Playing { entry, secs, looping: p.phase.is_some() }, p.weight));
+        }
+        parts.sort_by(|a, b| b.1.total_cmp(&a.1));
+        let mut parts = parts.into_iter();
+        let Some((base, first)) = parts.next() else { return (None, Vec::new()) };
+        let mut total = first.max(1e-3);
+        let mut layers = Vec::new();
+        for (p, w) in parts {
+            total += w;
+            layers.push((p, w / total));
+        }
+        (Some(base), layers)
     }
 
     /// Place in the whole emote (0 to 1) and its length in seconds at its own speed.

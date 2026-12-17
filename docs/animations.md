@@ -41,3 +41,19 @@ The way the hips travel is scaled by the height of the hips.
 
 The T-pose comes from the starter body's mesh. The pose the animation packs call their base is a
 different one and does not fit.
+
+## Walking and flying as the kid
+
+`src/stage/walk.rs` moves the kid for the Walk mode and chooses the clips that show it.
+
+- The game's walk and run clips cover 15.8 and 45 units a second at their own pace (the kid is
+  about 15 tall), and a jog 28. The kid walks and runs at those speeds, so its feet stay put on the
+  ground; between them, the walk turns into a jog and the jog into a run as the speed rises.
+- Clips are never swapped: each has a weight that moves toward what is wanted, and the picture is
+  all of them mixed (`AnimLibrary::sample_layers`). The repeating ones are set by how far the kid
+  has gone, not by time.
+- Letting go at speed plays the game's stop for the foot that is forward; turning leans into
+  `dPadWalkL` and the like; a jump plays the rise and the fall of the game.
+- The game keeps single poses for flying: gliding forward, banking, climbing, sinking, diving,
+  boosting and braking. They are mixed by how the kid moves, and the body lies forward the faster
+  it goes. A flap plays over them.

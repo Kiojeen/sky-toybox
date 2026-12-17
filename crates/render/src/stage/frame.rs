@@ -34,7 +34,7 @@ impl AvatarRenderState {
         let wind = (breeze > 1e-3).then(|| {
             wind::current_frame().unwrap_or_else(|| wind::WindFrame::still(wind::WindParams::from_strength(breeze, breeze_speed)))
         });
-        let kid = AvatarRenderInput { visible: true, rest, clip, fade: None, avatar_xf, custom_pose, size, wind };
+        let kid = AvatarRenderInput { visible: true, rest, clip, fade: None, layers: Vec::new(), avatar_xf, custom_pose, size, wind };
         let frame =
             SceneFrame { camera, lighting, style, atmosphere, kids: &[kid], active: 0, pedestal, time, transparent, finish: Finish::default() };
         self.render_scene(device, queue, anim_lib, &frame);

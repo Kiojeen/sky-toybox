@@ -291,23 +291,38 @@ impl AnimLibrary {
         clip: &ClipSample,
         fade: Option<(&ClipSample, f32)>,
     ) -> Option<(Vec<Mat4>, Vec<Mat4>, f32)> {
+        self.sample_layers(bones, clip, fade.as_slice())
+    }
+
+    /// The same with any number of clips mixed over the first, one after the other: each is
+    /// taken by its weight (0 to 1) of what lies under it. A walk that turns into a run, or the
+    /// poses of a flight, are made this way.
+    pub fn sample_layers(
+        &mut self,
+        bones: &[Bone],
+        clip: &ClipSample,
+        layers: &[(&ClipSample, f32)],
+    ) -> Option<(Vec<Mat4>, Vec<Mat4>, f32)> {
         if bones.is_empty() {
             return None;
         }
-        let before = fade.filter(|(_, left)| *left > 1e-3).and_then(|(c, left)| Some((c, left.min(1.0), self.sample_locals(c)?.0)));
+        let mixed: Vec<_> = layers
+            .iter()
+            .filter(|(_, w)| *w > 1e-3)
+            .filter_map(|(c, w)| Some((*c, w.min(1.0), self.sample_locals(c)?.0)))
+            .collect();
         let (mut locals, frame) = self.sample_locals(clip)?;
         let pack = self.loaded_packs.get(&clip.entry.pack_name)?;
-        if let Some((before, left, old)) = before
-            && let Some(old_pack) = self.loaded_packs.get(&before.entry.pack_name)
-        {
+        for (other, w, theirs) in mixed {
+            let Some(other_pack) = self.loaded_packs.get(&other.entry.pack_name) else { continue };
             // Packs order their bones differently, so match them by name.
-            let names = old_pack.bone_names.iter().map(String::as_str);
-            let old: HashMap<&str, &LocalTransform> = names.zip(&old).filter(|(n, _)| !n.is_empty()).collect();
+            let names = other_pack.bone_names.iter().map(String::as_str);
+            let by_name: HashMap<&str, &LocalTransform> = names.zip(&theirs).filter(|(n, _)| !n.is_empty()).collect();
             for (l, name) in locals.iter_mut().zip(&pack.bone_names) {
-                if let Some(o) = old.get(name.as_str()) {
-                    l.scale = l.scale.lerp(o.scale, left);
-                    l.rot = l.rot.slerp(o.rot, left);
-                    l.pos = l.pos.lerp(o.pos, left);
+                if let Some(o) = by_name.get(name.as_str()) {
+                    l.scale = l.scale.lerp(o.scale, w);
+                    l.rot = l.rot.slerp(o.rot, w);
+                    l.pos = l.pos.lerp(o.pos, w);
                 }
             }
         }

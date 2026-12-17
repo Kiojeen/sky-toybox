@@ -686,6 +686,7 @@ fn finish_pass_mixes_dips_and_blurs() {
             visible: true,
             rest: AvatarPose::RelaxedIdle,
             clip: None,
+            layers: Vec::new(),
             fade: None,
             avatar_xf: AvatarSceneTransform::default(),
             custom_pose: &pose,

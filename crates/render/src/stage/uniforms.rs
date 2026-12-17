@@ -183,6 +183,9 @@ pub struct AvatarRenderInput<'a> {
     pub clip: Option<ClipSample<'a>>,
     /// The clip this one takes over from, and how much of it is left (1 to 0).
     pub fade: Option<(ClipSample<'a>, f32)>,
+    /// Clips mixed over `clip` after `fade`, each by its weight (0 to 1): a walk between a stroll
+    /// and a run, a flight between its poses.
+    pub layers: Vec<(ClipSample<'a>, f32)>,
     pub avatar_xf: AvatarSceneTransform,
     pub custom_pose: &'a CustomPoseState,
     /// Sky's height and build sizing values.

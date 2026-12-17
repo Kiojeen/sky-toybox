@@ -399,6 +399,7 @@ fn moment(stage: &mut Stage, lib: &mut crate::core::Library, k: &crate::core::Ki
         visible: k.visible,
         clip: clips::at(&own, at, k.play.looping, lib),
         fade: None,
+        layers: Vec::new(),
         at: k.at,
         wind: stage.step_wind(k.id, &scene.wind, k.at, dt, false),
         pose: None,

@@ -268,3 +268,67 @@ fn a_kid_in_levels() {
         data::image::write_png(&dir.join(format!("kid-{}-{n}.png", parts[0])), 960, 600, &p).unwrap();
     }
 }
+
+/// A kid walking, running, jumping and flying, a picture every so often, from the side. Writes to
+/// `TOYBOX_SHOT_DIR`.
+#[test]
+#[ignore = "for looking at"]
+fn a_walk_in_pictures() {
+    let Some(dir) = std::env::var_os("TOYBOX_SHOT_DIR").map(std::path::PathBuf::from) else { return };
+    let Some(mut b) = bench("walk pictures") else { return };
+    b.project.scene_mut().pedestal = false;
+    b.frame(0.016);
+    b.stage.toggle_walk(&mut b.project);
+    let plan: [(&str, play::Input, f32, f32); 8] = [
+        ("walk", play::Input { forward: 1.0, ..Default::default() }, 2.4, 0.2),
+        ("run", play::Input { forward: 1.0, sprint: true, ..Default::default() }, 3.0, 0.25),
+        ("stop", play::Input::default(), 0.9, 0.1),
+        ("jump", play::Input { jump_just_pressed: true, ..Default::default() }, 0.02, 0.1),
+        ("air", play::Input::default(), 0.3, 0.1),
+        ("flap", play::Input { jump_just_pressed: true, forward: 1.0, ..Default::default() }, 0.02, 0.1),
+        ("fly", play::Input { forward: 1.0, ..Default::default() }, 2.4, 0.15),
+        ("dive", play::Input { forward: 1.0, dive_held: true, ..Default::default() }, 1.0, 0.15),
+    ];
+    let mut n = 0;
+    for (name, input, secs, every) in plan {
+        let mut next = 0.0;
+        let mut t = 0.0;
+        while t < secs {
+            b.stage.step_walk(&mut b.project, &b.lib, &input, 1.0 / 60.0);
+            let mut show = b.frame(1.0 / 60.0);
+            t += 1.0 / 60.0;
+            if t >= next {
+                next += every;
+                let at = Vec3::from(b.project.kid().unwrap().at.offset);
+                show.camera.target = at + Vec3::Y * 8.0;
+                (show.camera.yaw, show.camera.pitch, show.camera.distance) = (1.55, 0.05, 55.0);
+                let p = b.shot(&show, &format!("walk-{n:03}-{name}"));
+                let _ = p;
+                n += 1;
+            }
+            if input.jump_just_pressed {
+                break;
+            }
+        }
+    }
+    let _ = dir;
+}
+
+/// Each single pose the game keeps for flying, on its own, from the side. Writes to `TOYBOX_SHOT_DIR`.
+#[test]
+#[ignore = "for looking at"]
+fn the_flying_poses_one_by_one() {
+    use ::film::ClipRef;
+    let Some(mut b) = bench("flying poses") else { return };
+    b.project.scene_mut().pedestal = false;
+    for name in ["airIdle", "forward", "left", "right", "up", "down", "dive", "boost", "brake", "hoverA", "hoverB", "wingDive", "armsWide", "wingOpenTpose", "airSurfFR", "flipF", "strafe left", "airA", "airB", "freeFallA"] {
+        let k = b.project.kid_mut().unwrap();
+        k.play.clips = vec![ClipRef { pack: "CharKidAnimFlyState".into(), name: name.into() }];
+        k.play.paused = Some(0.0);
+        b.frame(0.1);
+        let mut show = b.frame(0.1);
+        show.camera.target = Vec3::from(b.project.kid().unwrap().at.offset) + Vec3::Y * 8.0;
+        (show.camera.yaw, show.camera.pitch, show.camera.distance) = (1.55, 0.05, 40.0);
+        b.shot(&show, &format!("pose-{}", name.replace(' ', "_")));
+    }
+}

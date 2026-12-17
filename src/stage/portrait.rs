@@ -30,7 +30,7 @@ impl Stage {
             level: Default::default(),
             background: BackgroundMode::Environment,
             pedestal: false,
-            kids: vec![KidShow { visible: true, clip: None, fade: None, at: Default::default(), wind: None, pose: None }; kids],
+            kids: vec![KidShow { visible: true, clip: None, fade: None, layers: Vec::new(), at: Default::default(), wind: None, pose: None }; kids],
             active: 0,
             time: 0.0,
             transparent: false,

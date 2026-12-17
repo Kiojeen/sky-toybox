@@ -16,6 +16,7 @@ mod indoors;
 pub mod level;
 pub mod place;
 pub mod play;
+mod walk;
 pub mod portrait;
 mod pose_gizmo;
 pub mod record;
@@ -134,6 +135,8 @@ pub struct KidShow {
     pub clip: Option<Playing>,
     /// The clip before, and how much of it is left.
     pub fade: Option<(Playing, f32)>,
+    /// Clips mixed over `clip`, each by its weight: the parts of a walk or a flight.
+    pub layers: Vec<(Playing, f32)>,
     pub at: AvatarSceneTransform,
     pub wind: Option<WindFrame>,
     /// Posed like this instead of as the project has it.
@@ -261,9 +264,9 @@ impl Stage {
         }
         let mut kids = Vec::with_capacity(scene.kids.len());
         for k in &scene.kids {
-            let (clip, fade) = self.clocks.entry(k.id).or_default().step(&k.play, lib, dt);
+            let (clip, fade, layers) = self.clocks.entry(k.id).or_default().step(&k.play, lib, dt);
             let wind = self.step_wind(k.id, &scene.wind, k.at, dt, true);
-            kids.push(KidShow { visible: k.visible, clip, fade, at: k.at, wind, pose: None });
+            kids.push(KidShow { visible: k.visible, clip, fade, layers, at: k.at, wind, pose: None });
         }
         self.clocks.retain(|id, _| scene.kids.iter().any(|k| k.id == *id) || self.parked.iter().any(|(s, _)| s.scene != scene.id));
         Show {
@@ -379,6 +382,7 @@ impl Stage {
                 rest: AvatarPose::RelaxedIdle,
                 clip: s.clip.as_ref().map(Playing::sample),
                 fade: s.fade.as_ref().map(|(c, left)| (c.sample(), *left)),
+                layers: s.layers.iter().map(|(c, w)| (c.sample(), *w)).collect(),
                 avatar_xf: s.at,
                 custom_pose: s.pose.as_ref().unwrap_or(&k.pose),
                 size: size_of(k.height, k.chibi || w.tiny),

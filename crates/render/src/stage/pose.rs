@@ -84,7 +84,11 @@ impl AvatarSlotGpu {
                     _ => None,
                 };
                 let sampled = match (stance, clip, anim_lib.as_deref_mut()) {
-                    (None, Some(c), Some(lib)) => lib.sample_clip(&part.mesh.bones, &c, av_in.fade.as_ref().map(|(f, left)| (f, *left))),
+                    (None, Some(c), Some(lib)) => {
+                        let over: Vec<(&ClipSample, f32)> =
+                            av_in.fade.iter().chain(&av_in.layers).map(|(c, w)| (c, *w)).collect();
+                        lib.sample_layers(&part.mesh.bones, &c, &over)
+                    }
                     _ => None,
                 };
                 let (mut skin, mut posed_world) = match sampled {
