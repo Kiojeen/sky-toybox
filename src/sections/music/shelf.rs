@@ -67,7 +67,7 @@ fn entry(path: PathBuf, s: &Sheet) -> Entry {
 }
 
 /// The sheets of a folder, the last changed first. Files that are not sheets are passed over.
-fn read_folder(dir: &Path) -> Vec<Entry> {
+pub fn read_folder(dir: &Path) -> Vec<Entry> {
     let files = std::fs::read_dir(dir).into_iter().flatten().flatten().map(|f| f.path());
     let mut out: Vec<Entry> = files.filter(|p| p.extension().is_some_and(|e| e == "json")).filter_map(|p| read_own(&p).map(|s| entry(p, &s))).collect();
     out.sort_by_key(|e| std::cmp::Reverse(e.changed));

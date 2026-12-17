@@ -7,7 +7,11 @@ use super::{Director, Ref};
 use crate::core::project::LevelRef;
 use crate::core::{Kid, Scene};
 use crate::stage::place::{closet_prop, scenery};
+use crate::sections::studio::closet;
+use crate::sections::studio::tiles::dye_name;
 use crate::stage::clips::emote_secs;
+use data::kid::catalog::OutfitSlot;
+use data::kid::pose::CapeLevel;
 use anyhow::{Context as _, Result, bail, ensure};
 use data::game::Progress;
 use data::kid::wind::{WindPreset, WindSettings};
@@ -76,19 +80,36 @@ pub struct SetScene {
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct SetKid {
-    scene: Ref,
+    /// Left out when the project has one scene.
+    scene: Option<Ref>,
     kid: Option<Ref>,
     name: Option<String>,
     like: Option<Ref>,
+    /// Begin with the starter outfit, before anything else is put on.
+    #[serde(default)]
+    starter: bool,
     #[serde(default)]
     wear: Vec<String>,
+    /// Slots to take the piece off, such as Hat or Mask.
+    #[serde(default)]
+    take_off: Vec<String>,
     #[serde(default)]
     dye: BTreeMap<String, Vec<String>>,
+    cape: Option<CapeArg>,
     height: Option<f32>,
     chibi: Option<bool>,
     at: Option<Vec<f32>>,
     facing: Option<f32>,
     emote: Option<String>,
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct CapeArg {
+    /// Emblems down the back, 0 to 5.
+    diamonds: Option<u8>,
+    /// Frames round them, 0 to 2.
+    frames: Option<u8>,
 }
 
 #[derive(Deserialize)]
@@ -125,6 +146,9 @@ pub struct SetSound {
     /// `Bank/name` as `find` lists it.
     game: Option<String>,
     file: Option<PathBuf>,
+    /// The sheet of music at hand, played with its instruments and kept as a sound of the app's.
+    #[serde(default)]
+    sheet: bool,
     start: Option<f32>,
     secs: Option<f32>,
     trim: Option<f32>,
@@ -140,6 +164,9 @@ pub struct SetSound {
 pub struct Listen {
     game: Option<String>,
     file: Option<PathBuf>,
+    /// The sheet of music at hand, played with its instruments.
+    #[serde(default)]
+    sheet: bool,
 }
 
 #[derive(Deserialize)]
@@ -161,9 +188,52 @@ enum Thing {
     Sound,
 }
 
+/// A dye as a colour like #c02020, or by the name of the dye bench's colour.
+fn dye_colour(c: &data::kid::catalog::AssetCatalog, text: &str) -> Result<[f32; 3]> {
+    if let Ok(v) = colour(text) {
+        return Ok(v);
+    }
+    let want = text.trim();
+    let all = || c.dye_colors.iter().map(|d| (dye_name(d), d.rgb()));
+    all().find(|(n, _)| n.eq_ignore_ascii_case(want)).map(|(_, v)| v).with_context(|| format!("{text} is neither a colour like #ffcc88 nor a dye of the bench; find dyes lists them"))
+}
+
 fn finite(what: &str, v: f32, lo: f32, hi: f32) -> Result<f32> {
     ensure!(v.is_finite() && v >= lo && v <= hi, "{what} has to be between {lo} and {hi}");
     Ok(v)
+}
+
+/// A sound's loudness as figures from 0 to 9, and where it swells.
+pub fn loudness(label: &str, secs: f32, peaks: &audio::dsp::analysis::Peaks) -> String {
+    // Half a second hears a bar's shape; a long piece is told more coarsely.
+    let step = if secs > 120.0 { 1.0 } else { 0.5f32 };
+    let rate = peaks.sample_rate as f32;
+    let n = (secs / step).ceil().min(1200.0) as usize;
+    let level = |a: f32, b: f32| (0..peaks.channels).map(|c| peaks.summary(c, (a * rate) as usize, (b * rate) as usize).rms).fold(0.0f32, f32::max);
+    let loud: Vec<f32> = (0..n).map(|i| level(i as f32 * step, (i + 1) as f32 * step)).collect();
+    let top = loud.iter().copied().fold(1e-6, f32::max);
+    let digits: Vec<String> = loud.iter().map(|v| format!("{}", ((v / top).sqrt() * 9.0).round() as u32)).collect();
+    let mut out = format!("{label}: {secs:.1} s. Loudness from 0 to 9, one figure each {step} s, ten seconds a line:\n");
+    for (i, line) in digits.chunks((10.0 / step) as usize).enumerate() {
+        let _ = writeln!(out, "{:>4} s  {}", i * 10, line.concat());
+    }
+    // Where it suddenly gets louder: good moments for a cut.
+    let fine = 0.1f32;
+    let m = ((secs / fine) as usize).min(12_000);
+    let f: Vec<f32> = (0..m).map(|i| level(i as f32 * fine, (i + 1) as f32 * fine)).collect();
+    let mut hits: Vec<(f32, f32)> = (5..m).map(|i| (f[i] - f[i - 5..i].iter().sum::<f32>() / 5.0, i as f32 * fine)).filter(|h| h.0 > top * 0.15).collect();
+    hits.sort_by(|a, b| b.0.total_cmp(&a.0));
+    let mut kept: Vec<f32> = Vec::new();
+    for (_, t) in hits {
+        if kept.len() < 24 && kept.iter().all(|k| (k - t).abs() > 0.8) {
+            kept.push(t);
+        }
+    }
+    kept.sort_by(f32::total_cmp);
+    if !kept.is_empty() {
+        let _ = write!(out, "Strongest onsets, good for cuts: {} s", kept.iter().map(|t| format!("{t:.1}")).collect::<Vec<_>>().join(", "));
+    }
+    out
 }
 
 impl Director {
@@ -239,7 +309,7 @@ impl Director {
     }
 
     pub fn set_kid(&mut self, s: SetKid) -> Result<Reply> {
-        let scene = self.scene_id(&s.scene)?;
+        let scene = self.scene_or_only(s.scene.as_ref())?;
         self.ready(scene)?;
         let (mut kid, new) = match &s.kid {
             Some(r) => {
@@ -266,17 +336,41 @@ impl Director {
             kid.name = n;
         }
         let c = self.lib.outfits.clone().context("the closet is not there")?;
+        if s.starter {
+            closet::starter(&mut kid);
+        }
         for name in &s.wear {
             let item = self.garment(&c, name)?;
-            kid.outfit.items.insert(item.slot, item.name.clone());
+            // As in the app: the dyes of a slot belong to the piece that was there.
+            closet::wear(&mut kid, item);
+        }
+        for slot in &s.take_off {
+            let slot = named("slot", slot, &OutfitSlot::ALL, |s| s.label())?;
+            match closet::nothing(&c, slot) {
+                Some(none) => closet::wear(&mut kid, none),
+                None => {
+                    kid.outfit.items.remove(&slot);
+                    kid.outfit.primary.remove(&slot);
+                    kid.outfit.secondary.remove(&slot);
+                }
+            }
         }
         for (slot, dyes) in &s.dye {
-            let slot = named("slot", slot, &data::kid::catalog::OutfitSlot::ALL, |s| s.label())?;
-            ensure!((1..=2).contains(&dyes.len()), "a dye is one or two colours");
-            kid.outfit.primary.insert(slot, colour(&dyes[0])?);
-            if let Some(d) = dyes.get(1) {
-                kid.outfit.secondary.insert(slot, colour(d)?);
+            let slot = named("slot", slot, &OutfitSlot::ALL, |s| s.label())?;
+            ensure!(dyes.len() <= 2, "a dye is one or two colours; none takes the dye off");
+            kid.outfit.primary.remove(&slot);
+            kid.outfit.secondary.remove(&slot);
+            if let Some(d) = dyes.first() {
+                kid.outfit.primary.insert(slot, dye_colour(&c, d)?);
             }
+            if let Some(d) = dyes.get(1) {
+                kid.outfit.secondary.insert(slot, dye_colour(&c, d)?);
+            }
+        }
+        if let Some(cape) = &s.cape {
+            let (d, f) = (cape.diamonds.unwrap_or(kid.cape.diamonds), cape.frames.unwrap_or(kid.cape.frames));
+            ensure!(d <= CapeLevel::DIAMONDS && f <= CapeLevel::FRAMES, "a cape has 0 to {} diamonds and 0 to {} frames", CapeLevel::DIAMONDS, CapeLevel::FRAMES);
+            kid.cape = CapeLevel { diamonds: d, frames: f };
         }
         if let Some(h) = s.height {
             kid.height = finite("height", h, -2.0, 2.0)?;
@@ -292,14 +386,7 @@ impl Director {
             let (label, clips) = self.emote(e)?;
             (kid.play.label, kid.play.clips) = (label, clips);
         }
-        let told = format!(
-            "{} ({}) stands at {}, facing {:.0}\u{b0}, wearing {}.",
-            kid.name,
-            kid.id,
-            at(kid.at.offset.into()),
-            kid.at.yaw_deg,
-            if kid.outfit.items.is_empty() { "the starter outfit".into() } else { kid.outfit.items.values().cloned().collect::<Vec<_>>().join(", ") },
-        );
+        let told = format!("{} ({}) stands at {}, facing {:.0}\u{b0}, wearing:{}", kid.name, kid.id, at(kid.at.offset.into()), kid.at.yaw_deg, Self::outfit_text(&c, &kid));
         let into = self.scene_mut(scene)?;
         match into.kids.iter_mut().find(|k| k.id == kid.id) {
             Some(k) => *k = kid,
@@ -397,7 +484,11 @@ impl Director {
     }
 
     /// A sound by `Bank/name`, or a file of the user's; with its length.
-    fn sound(&self, game: &Option<String>, file: &Option<PathBuf>) -> Result<(SoundSource, String, f32)> {
+    fn sound(&mut self, game: &Option<String>, file: &Option<PathBuf>, sheet: bool) -> Result<(SoundSource, String, f32)> {
+        if sheet {
+            ensure!(game.is_none() && file.is_none(), "give one of `sheet`, `game` and `file`");
+            return self.sheet_sound();
+        }
         match (game, file) {
             (Some(g), None) => {
                 let index = self.lib.sounds.as_ref().context("the sounds are not there")?;
@@ -411,7 +502,7 @@ impl Director {
                 let s = self.pool.load(&audio::Want::plain(crate::core::audio::source(&source)), None, &Progress::default())?;
                 Ok((source, f.file_stem().unwrap_or_default().to_string_lossy().into_owned(), s.peaks.secs() as f32))
             }
-            _ => bail!("give either `game` or `file`"),
+            _ => bail!("give one of `game`, `file` and `sheet`"),
         }
     }
 
@@ -419,7 +510,7 @@ impl Director {
         let mut c = match s.sound {
             Some(id) => self.project.film.sound(id).with_context(|| format!("there is no sound {id}"))?.clone(),
             None => {
-                let (source, label, secs) = self.sound(&s.game, &s.file)?;
+                let (source, label, secs) = self.sound(&s.game, &s.file, s.sheet)?;
                 let id = self.project.film.new_id();
                 SoundClip { id, start: 0.0, trim: 0.0, secs, label, source, volume: 1.0, fade_in: 0.0, fade_out: 0.0, looping: false, effects: None }
             }
@@ -450,38 +541,14 @@ impl Director {
 
     /// How loud a sound is as it goes on, so that cuts can fall on the music.
     pub fn listen(&mut self, l: Listen) -> Result<Reply> {
-        let (source, label, secs) = self.sound(&l.game, &l.file)?;
+        if l.sheet {
+            ensure!(l.game.is_none() && l.file.is_none(), "give one of `sheet`, `game` and `file`");
+            return self.listen_sheet();
+        }
+        let (source, label, secs) = self.sound(&l.game, &l.file, false)?;
         let want = audio::Want::plain(crate::core::audio::source(&source));
         let s = self.pool.load(&want, self.lib.sounds.as_deref(), &Progress::default())?;
-        // Half a second hears a bar's shape; a long piece is told more coarsely.
-        let step = if secs > 120.0 { 1.0 } else { 0.5f32 };
-        let rate = s.peaks.sample_rate as f32;
-        let n = (secs / step).ceil().min(1200.0) as usize;
-        let level = |a: f32, b: f32| (0..s.peaks.channels).map(|c| s.peaks.summary(c, (a * rate) as usize, (b * rate) as usize).rms).fold(0.0f32, f32::max);
-        let loud: Vec<f32> = (0..n).map(|i| level(i as f32 * step, (i + 1) as f32 * step)).collect();
-        let top = loud.iter().copied().fold(1e-6, f32::max);
-        let digits: Vec<String> = loud.iter().map(|v| format!("{}", ((v / top).sqrt() * 9.0).round() as u32)).collect();
-        let mut out = format!("{label}: {secs:.1} s. Loudness from 0 to 9, one figure each {step} s, ten seconds a line:\n");
-        for (i, line) in digits.chunks((10.0 / step) as usize).enumerate() {
-            let _ = writeln!(out, "{:>4} s  {}", i * 10, line.concat());
-        }
-        // Where it suddenly gets louder: good moments for a cut.
-        let fine = 0.1f32;
-        let m = ((secs / fine) as usize).min(12_000);
-        let f: Vec<f32> = (0..m).map(|i| level(i as f32 * fine, (i + 1) as f32 * fine)).collect();
-        let mut hits: Vec<(f32, f32)> = (5..m).map(|i| (f[i] - f[i - 5..i].iter().sum::<f32>() / 5.0, i as f32 * fine)).filter(|h| h.0 > top * 0.15).collect();
-        hits.sort_by(|a, b| b.0.total_cmp(&a.0));
-        let mut kept: Vec<f32> = Vec::new();
-        for (_, t) in hits {
-            if kept.len() < 24 && kept.iter().all(|k| (k - t).abs() > 0.8) {
-                kept.push(t);
-            }
-        }
-        kept.sort_by(f32::total_cmp);
-        if !kept.is_empty() {
-            let _ = write!(out, "Strongest onsets, good for cuts: {} s", kept.iter().map(|t| format!("{t:.1}")).collect::<Vec<_>>().join(", "));
-        }
-        Ok(out.into())
+        Ok(loudness(&label, secs, &s.peaks).into())
     }
 
     pub fn remove(&mut self, r: Remove) -> Result<Reply> {

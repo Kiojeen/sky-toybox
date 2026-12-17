@@ -39,10 +39,14 @@ enum What {
     Spots,
     Lights,
     Things,
+    Instruments,
+    Sheets,
+    Textures,
+    Dyes,
 }
 
 /// Every word of `q` is somewhere in `texts`.
-fn fits(q: &str, texts: &[&str]) -> bool {
+pub(super) fn fits(q: &str, texts: &[&str]) -> bool {
     q.split_whitespace().all(|w| {
         let w = w.to_lowercase();
         texts.iter().any(|t| t.to_lowercase().contains(&w))
@@ -50,7 +54,7 @@ fn fits(q: &str, texts: &[&str]) -> bool {
 }
 
 /// The names most like `q`, to offer when nothing is called that.
-fn like<'a>(q: &str, all: impl Iterator<Item = &'a str>) -> String {
+pub(super) fn like<'a>(q: &str, all: impl Iterator<Item = &'a str>) -> String {
     let words: Vec<String> = q.to_lowercase().split(|c: char| !c.is_alphanumeric()).filter(|w| w.len() > 2).map(str::to_owned).collect();
     let mut found: Vec<(usize, &str)> = all.map(|n| (words.iter().filter(|w| n.to_lowercase().contains(w.as_str())).count(), n)).filter(|(k, _)| *k > 0).collect();
     found.sort_by_key(|(k, n)| (std::cmp::Reverse(*k), n.len()));
@@ -63,7 +67,7 @@ pub fn at(p: Vec3) -> String {
     format!("[{:.1}, {:.1}, {:.1}]", p.x, p.y, p.z)
 }
 
-fn hex(c: [f32; 3]) -> String {
+pub(super) fn hex(c: [f32; 3]) -> String {
     let [r, g, b] = c.map(|v| (v.clamp(0.0, 1.0) * 255.0).round() as u8);
     format!("#{r:02x}{g:02x}{b:02x}")
 }
@@ -113,7 +117,11 @@ impl Director {
             What::Clothes => {
                 let c = self.lib.outfits.as_ref().context("the closet is not there")?;
                 let slot = |i: &OutfitItem| format!("{:?}", i.slot);
-                c.items.iter().filter(|i| fits(q, &[&i.name, &i.display_name, &i.season_label, &slot(i), i.slot.label()])).map(|i| format!("{}: {} ({}, {}, {})", i.name, i.display_name, slot(i), i.season_label, hex(i.swatch_rgb))).collect()
+                c.items.iter().filter(|i| fits(q, &[&i.name, &i.display_name, &i.season_label, &slot(i), i.slot.label()])).map(|i| {
+                    let dye = if i.raw.dyeable_primary || i.raw.dyeable_secondary { ", takes dye" } else { "" };
+                    let hidden = if i.raw.in_closet { "" } else { ", not in the closet" };
+                    format!("{}: {} ({}, {}, {}{dye}{hidden})", i.name, i.display_name, slot(i), i.season_label, hex(i.swatch_rgb))
+                }).collect()
             }
             What::Props => {
                 let set = self.lib.stage_meshes.iter().filter(|m| fits(q, &[&m.name, &pretty_name(&m.name), Kind::of(&m.name).label()])).map(|m| format!("{} ({})", m.name, Kind::of(&m.name).label()));
@@ -132,6 +140,35 @@ impl Director {
                 // Long music first: that is what most films look for.
                 found.sort_by(|(a, _), (b, _)| (a.category != Category::Music).cmp(&(b.category != Category::Music)).then(b.info.duration_secs().total_cmp(&a.info.duration_secs())));
                 found.into_iter().map(|(s, g)| format!("{}/{} ({}, {}, {:.1} s)", g.name, s.info.name, s.category.label(), g.realm(), s.info.duration_secs())).collect()
+            }
+            What::Instruments => {
+                let all = self.instruments()?;
+                all.list
+                    .iter()
+                    .filter(|i| fits(q, &[&i.id, &i.title, &i.looks.iter().map(|l| format!("{} {}", l.name, l.season)).collect::<Vec<_>>().join(" ")]))
+                    .map(|i| {
+                        let range = match (i.note(0, 0), i.note(i.pad.keys() - 1, 0)) {
+                            (Some(a), Some(b)) => format!(", {} to {} in C", music::pad::note_name(a), music::pad::note_name(b)),
+                            _ => ", no pitches".into(),
+                        };
+                        let from: Vec<&str> = i.looks.iter().map(|l| l.name.as_str()).take(2).collect();
+                        let from = if from.is_empty() { ", not in anybody's hands".to_owned() } else { format!(", from {}", from.join(", ")) };
+                        format!("{}: {} ({} keys, {}{range}{from})", i.id, i.title, i.pad.keys(), if i.sustain { "holds a note while the key is down" } else { "rings out by itself" })
+                    })
+                    .collect()
+            }
+            What::Sheets => {
+                let line = |s: &music::Sheet, kind: &str| format!("{} ({kind}; {})", s.name, crate::sections::music::shelf::describe(s));
+                let mine = crate::sections::music::shelf::read_folder(&crate::sections::music::shelf::folder()).into_iter().map(|e| format!("{} (yours; {})", e.name, e.note));
+                let project = self.project.sheets.iter().map(|p| line(&p.sheet, "in the project"));
+                let tunes = music::tunes::all().into_iter().map(|t| line(&t, "a tune to begin with"));
+                mine.chain(project).chain(tunes).filter(|l| fits(q, &[l])).collect()
+            }
+            What::Textures => self.texture_lines(q)?,
+            What::Dyes => {
+                let c = self.lib.outfits.as_ref().context("the closet is not there")?;
+                let name = crate::sections::studio::tiles::dye_name;
+                c.dye_colors.iter().filter(|d| fits(q, &[&name(d)])).map(|d| format!("{}: {}", name(d), hex(d.rgb()))).collect()
             }
             What::Spots => {
                 let id = self.on_stage(&f, "spots")?;

@@ -48,6 +48,12 @@ pub(super) struct Cell {
     pub px: Vec<u8>,
 }
 
+impl Cell {
+    pub fn new(label: String, px: Vec<u8>) -> Self {
+        Self { label, px }
+    }
+}
+
 fn jpeg(w: u32, h: u32, rgba: &[u8]) -> Result<Vec<u8>> {
     let mut out = Vec::new();
     jpeg_encoder::Encoder::new(&mut out, 85).encode(rgba, w as u16, h as u16, jpeg_encoder::ColorType::Rgba)?;
@@ -101,7 +107,7 @@ impl Director {
         }
     }
 
-    fn still(&mut self, shot: &Shot, [w, h]: [u32; 2]) -> Result<Vec<u8>> {
+    pub(super) fn still(&mut self, shot: &Shot, [w, h]: [u32; 2]) -> Result<Vec<u8>> {
         self.stage.film_still(&self.gpu, &mut self.lib, &self.project, shot, Picture::new(w, h))
     }
 
@@ -151,7 +157,7 @@ impl Director {
     }
 
     /// Pictures side by side, each with its label in a corner. One by itself goes without.
-    fn sheet(&self, cells: &[Cell], [w, h]: [u32; 2]) -> Result<Vec<u8>> {
+    pub(super) fn sheet(&self, cells: &[Cell], [w, h]: [u32; 2]) -> Result<Vec<u8>> {
         if let [one] = cells {
             return jpeg(w, h, &one.px);
         }
