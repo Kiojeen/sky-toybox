@@ -27,7 +27,7 @@ struct MaterialUniforms {
     clip_normal_b: vec4<f32>, // xyz=world normal
     clip_origin_c: vec4<f32>, // xyz=world origin, w=radiusSq
     clip_normal_c: vec4<f32>, // xyz=world normal
-    clip_params: vec4<f32>,   // x=invFalloff, y=aoFactor, z=clip_enabled, w=depth bias toward the eye (world units)
+    clip_params: vec4<f32>,   // x=invFalloff, y=aoFactor, z=clip_enabled, w=unused
     fx_params: vec4<f32>,     // x=glitter_intensity, y=glitter_scale, z=glitter_size, w=scroll_speed
 };
 
@@ -71,13 +71,6 @@ fn vs_main(in: VertexIn) -> VertexOut {
     var out: VertexOut;
     let wp = mat.model * vec4<f32>(in.pos, 1.0);
     out.clip_pos = studio.view_proj * wp;
-    if (mat.clip_params.w > 1e-4) {
-        // Head accessories win the depth test against the hair they rest on.
-        let to_eye = studio.eye_pos.xyz - wp.xyz;
-        let pulled = wp.xyz + normalize(to_eye) * min(mat.clip_params.w, length(to_eye) * 0.5);
-        let biased = studio.view_proj * vec4<f32>(pulled, 1.0);
-        out.clip_pos.z = biased.z / max(biased.w, 1e-5) * out.clip_pos.w;
-    }
     out.world_pos = wp.xyz;
     let wn = (mat.model * vec4<f32>(in.normal, 0.0)).xyz;
     let nlen = length(wn);

@@ -266,7 +266,8 @@ impl AvatarRenderState {
             } else {
                 1.0
             };
-            // Hats, horns and face accessories rest on the hair, so they win the depth test.
+            // How far things that rest on the hair sit over it, which the model export uses to tuck
+            // them in. The view does not use it: see the pose.
             let depth_bias = match slot {
                 OutfitSlot::Hat => 0.85,
                 OutfitSlot::Horn => 0.70,

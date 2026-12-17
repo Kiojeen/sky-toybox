@@ -120,7 +120,7 @@ pub(super) struct GpuPart {
     pub(super) sorted_eye: Option<Vec3>,
     /// Brush strokes laid over the part, made the first time a stroke-painted style draws it.
     pub(super) strokes: Option<StrokeField>,
-    /// World-space pull toward the camera for the depth test only.
+    /// How far the part sits over the hair; the model export uses it, the view does not.
     pub(super) depth_bias: f32,
     pub(super) diffuse_tex_name: String,
     pub(super) tint_color: [f32; 4],

@@ -298,7 +298,9 @@ impl AvatarSlotGpu {
                     clip_u.params[0],
                     clip_u.params[1],
                     clip_u.params[2],
-                    part.depth_bias,
+                    // Nothing is pulled toward the eye: a pull of fixed length let things that
+                    // sit in hair show through it from one side and hide in it from the other.
+                    0.0,
                 ],
                 fx_params: part.fx_params,
             };

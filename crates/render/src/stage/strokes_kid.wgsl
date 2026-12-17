@@ -131,7 +131,7 @@ fn vs_kid(@builtin(vertex_index) vid: u32, s: KidStroke) -> Stroke {
     }
     // Ease each stroke toward the eye so curved surfaces do not swallow its flat middle.
     let d = length(to_eye);
-    let pull = min(r.w * (0.14 + 0.1 * rnd.w) + on_top + s.n.w + mat.clip_params.w, d * 0.5);
+    let pull = min(r.w * (0.14 + 0.1 * rnd.w) + on_top + s.n.w, d * 0.5);
     let near = frame.view_proj * vec4<f32>(o.world + normalize(frame.eye_pos.xyz - o.world) * pull, 1.0);
     o.pos = frame.view_proj * vec4<f32>(o.world, 1.0);
     o.pos.z = near.z / max(near.w, 1e-5) * o.pos.w;
