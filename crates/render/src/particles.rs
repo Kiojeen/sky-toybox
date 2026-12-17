@@ -208,6 +208,28 @@ struct EffectSpec {
 }
 
 fn classify_effect(name: &str) -> EffectSpec {
+    let mut spec = classify_shape(name);
+    if let Some(c) = colour_word(&name.to_ascii_lowercase()) {
+        spec.color = c;
+    }
+    spec
+}
+
+/// The colour an effect's name asks for (`EmoteBlueTrailSmallFollow`, `EmoteOrbRed`).
+fn colour_word(n: &str) -> Option<[f32; 3]> {
+    const WORDS: [(&str, [f32; 3]); 7] = [
+        ("blue", [0.50, 0.72, 1.0]),
+        ("cyan", [0.45, 0.95, 1.0]),
+        ("red", [1.0, 0.38, 0.34]),
+        ("green", [0.50, 1.0, 0.58]),
+        ("yellow", [1.0, 0.90, 0.40]),
+        ("orange", [1.0, 0.62, 0.28]),
+        ("pink", [1.0, 0.55, 0.78]),
+    ];
+    WORDS.iter().find(|(w, _)| n.contains(w)).map(|&(_, c)| c)
+}
+
+fn classify_shape(name: &str) -> EffectSpec {
     let n = name.to_ascii_lowercase();
     if n.contains("blowkiss") || n.contains("heart") {
         EffectSpec {
@@ -338,6 +360,59 @@ fn classify_effect(name: &str) -> EffectSpec {
             vel_y: 1.5,
             gravity: 1.8,
             light_intensity: 1.55,
+        }
+    } else if n.contains("orb") || n.contains("ball") || n.contains("halo") || n.contains("lamp") || n.contains("glowsphere") {
+        // Soft balls of light that follow a hand or float about the head.
+        EffectSpec {
+            uv: atlas::GLOW,
+            additive: true,
+            color: [1.0, 0.92, 0.62],
+            size: 0.70,
+            life: 0.9,
+            rate: 7.0,
+            spread: 0.30,
+            vel_y: 0.35,
+            gravity: 0.0,
+            light_intensity: 1.45,
+        }
+    } else if n.contains("ring") || n.contains("showoff") || n.contains("explode") || n.contains("burst") {
+        EffectSpec {
+            uv: atlas::RING,
+            additive: true,
+            color: [1.0, 0.92, 0.65],
+            size: 0.85,
+            life: 0.7,
+            rate: 9.0,
+            spread: 0.9,
+            vel_y: 0.5,
+            gravity: 0.0,
+            light_intensity: 1.2,
+        }
+    } else if n.contains("trail") || n.contains("magnetize") || n.contains("spark") || n.contains("megamote") || n.contains("motespawn") {
+        EffectSpec {
+            uv: atlas::GLITTER,
+            additive: true,
+            color: [1.0, 0.90, 0.58],
+            size: 0.36,
+            life: 0.8,
+            rate: 16.0,
+            spread: 0.55,
+            vel_y: 0.5,
+            gravity: 0.2,
+            light_intensity: 1.0,
+        }
+    } else if n.contains("chest") {
+        EffectSpec {
+            uv: atlas::GLOW,
+            additive: true,
+            color: [1.0, 0.88, 0.60],
+            size: 0.75,
+            life: 1.1,
+            rate: 5.0,
+            spread: 0.22,
+            vel_y: 0.35,
+            gravity: 0.0,
+            light_intensity: 1.35,
         }
     } else if n.contains("cold") || n.contains("breath") || n.contains("cloud") || n.contains("dust") || n.contains("smoke") || n.contains("foot") {
         EffectSpec {
@@ -743,4 +818,20 @@ fn resolve_bone_world_pos(
         return m.transform_point3(local_offset);
     }
     Vec3::new(0.0, 10.5, -0.5) + local_offset
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn effect_names_pick_their_colour_and_light() {
+        let blue = classify_effect("EmoteBlueTrailSmallFollow");
+        let red = classify_effect("EmoteRedBallSmallFollow");
+        assert!(blue.color[2] > blue.color[0], "blue trail is blue");
+        assert!(red.color[0] > red.color[2], "red ball is red");
+        assert!(red.light_intensity > 1.0, "a ball of light lights the kid");
+        assert!(classify_effect("EmoteTearsTwo").color[2] > 0.9);
+        assert!(classify_effect("EmoteChestIdle").light_intensity > 1.0);
+    }
 }

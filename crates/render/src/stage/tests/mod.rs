@@ -8,7 +8,7 @@ use data::look::RenderStyleGroup;
 /// Set `TOYBOX_SHOT` to a PNG path to keep the frame. `TOYBOX_SHOT_ITEMS` (comma-separated item
 /// names), `TOYBOX_SHOT_STYLE` (style id), `TOYBOX_SHOT_SIZE` (`chibi` or a height),
 /// `TOYBOX_SHOT_BREEZE`, `TOYBOX_SHOT_CAM` (`yaw,pitch,distance[,target_y]`), `TOYBOX_SHOT_FILL`,
-/// `TOYBOX_SHOT_GHOST` (an item name), `TOYBOX_SHOT_ANIM` (a clip name) and `TOYBOX_SHOT_HELD` (hold
+/// `TOYBOX_SHOT_GHOST` (an item name), `TOYBOX_SHOT_ANIM` (a clip name), `TOYBOX_SHOT_FRAMES` and `TOYBOX_SHOT_HELD` (hold
 /// the umbrella open) shape it.
 #[test]
 fn viewport_renders_headless() {
@@ -103,33 +103,37 @@ fn viewport_renders_headless() {
     let anim_entry = anim_lib
         .as_ref()
         .and_then(|lib| lib.all_entries.iter().find(|e| e.name == anim_name).cloned());
-    state.render(
-        &gpu.device,
-        &gpu.queue,
-        &camera,
-        LightingPreset::StudioNeutral,
-        style,
-        &preset.atmosphere,
-        AvatarPose::RelaxedIdle,
-        anim_lib.as_mut(),
-        anim_entry.as_ref(),
-        1.3,
-        false,
-        0.0,
-        true,
-        0.5,
-        true,
-        1.3,
-        AvatarSceneTransform::default(),
-        &CustomPoseState {
-            prop_in_hand: env("TOYBOX_SHOT_HELD").is_some(),
-            ..Default::default()
-        },
-        size,
-        breeze,
-        1.0,
-        false,
-    );
+    // Particles build up over time, so `TOYBOX_SHOT_FRAMES` steps the clip that many frames at 30 fps.
+    let frames = env("TOYBOX_SHOT_FRAMES").and_then(|v| v.parse::<u32>().ok()).unwrap_or(1).max(1);
+    for frame in 0..frames {
+        state.render(
+            &gpu.device,
+            &gpu.queue,
+            &camera,
+            LightingPreset::StudioNeutral,
+            style,
+            &preset.atmosphere,
+            AvatarPose::RelaxedIdle,
+            anim_lib.as_mut(),
+            anim_entry.as_ref(),
+            1.3 + frame as f32 / 30.0,
+            false,
+            0.0,
+            true,
+            0.5,
+            true,
+            1.3 + frame as f32 / 30.0,
+            AvatarSceneTransform::default(),
+            &CustomPoseState {
+                prop_in_hand: env("TOYBOX_SHOT_HELD").is_some(),
+                ..Default::default()
+            },
+            size,
+            breeze,
+            1.0,
+            false,
+        );
+    }
     let path = env("TOYBOX_SHOT")
         .map(std::path::PathBuf::from)
         .unwrap_or_else(|| std::path::PathBuf::from(concat!(env!("CARGO_MANIFEST_DIR"), "/../../target/tests/viewport.png")));
