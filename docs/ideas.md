@@ -6,7 +6,7 @@ data side of everything marked "ready" exists in `data::world` with tests.
 
 ## Take
 
-### 1. Spirits as a starting point (S, ready)
+### 1. Spirits as a starting point (S, ready; done in Looks, see below)
 
 A gallery of spirits; one click puts one on the stage dressed, with its proportions, and offers its
 emote.
@@ -66,6 +66,13 @@ Show "Worn by Chill Sunbather, Season of Sanctuary" under a piece.
 
 Evidence: only 51 closet items have a name in the files, but 568 have a name or a named wearer, and
 1,089 a season. Search should match all three. Do not promise names for everything.
+
+## Done since
+
+Spirits in Looks dress a kid and, from the right-click menu, play the emote they teach; the star maps
+are a tab of Looks (click a star to dress as its spirit); held props bring their take-out, hold, play
+and put-away clips (Outfit panel); emotes can be sorted by the game's own groups and by level. What was
+learnt is in [findings.md](findings.md).
 
 ## Take later
 

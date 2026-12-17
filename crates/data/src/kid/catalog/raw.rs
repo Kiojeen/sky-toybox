@@ -102,6 +102,18 @@ pub struct ClippingParams {
     pub receiver_params: ClipReceiverParams,
 }
 
+/// One entry of an outfit's `abilities`.
+#[derive(Clone, Debug, Default, Deserialize)]
+#[serde(default)]
+pub struct RawAbility {
+    pub event: String,
+    /// The family of an instrument (`melody`, `wind`, `drums`, `bass`), or a buff or a pair of shades.
+    #[serde(rename = "type")]
+    pub kind: String,
+    /// The prop the menu belongs to: `Umbrella`, `PhotographyCamera`...
+    pub prop_event: String,
+}
+
 #[derive(Clone, Debug, Deserialize)]
 #[allow(dead_code)]
 pub struct RawOutfitDef {
@@ -179,6 +191,18 @@ pub struct RawOutfitDef {
     /// Stance the kid holds while using the prop, e.g. `umbrellaHoldPose`.
     #[serde(default, rename = "idleAnim")]
     pub idle_anim: Option<String>,
+    /// Clip of the kid taking the prop out, e.g. `HarpTakeOut`.
+    #[serde(default, rename = "takeOutAnimSeq")]
+    pub take_out_anim_seq: Option<String>,
+    /// Clip of the kid putting the prop away.
+    #[serde(default, rename = "putBackAnimSeq")]
+    pub put_back_anim_seq: Option<String>,
+    /// Clip the kid loops while using the prop quickly: playing, shooting, waving it.
+    #[serde(default, rename = "fastPlayAnimSeq")]
+    pub fast_play_anim_seq: Option<String>,
+    /// What the prop lets the player do: play it, fire it, open a menu.
+    #[serde(default)]
+    pub abilities: Vec<RawAbility>,
     #[serde(default, rename = "footYOffset")]
     pub foot_y_offset: Option<f32>,
     /// Extra translation along the face-forward axis so a mask sits on the cheeks.

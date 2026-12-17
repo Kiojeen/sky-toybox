@@ -1,6 +1,6 @@
 //! Scenes and what is in them, and what lies over the picture: titles and sounds.
 
-use super::find::at;
+use super::find::{at, like};
 use super::rpc::Reply;
 use super::shot::Light;
 use super::{Director, Ref};
@@ -85,6 +85,8 @@ pub struct SetKid {
     kid: Option<Ref>,
     name: Option<String>,
     like: Option<Ref>,
+    /// Wear what one of Sky's spirits or guides wears (a name from `find spirits`), with its height.
+    as_spirit: Option<String>,
     /// Begin with the starter outfit, before anything else is put on.
     #[serde(default)]
     starter: bool,
@@ -336,6 +338,13 @@ impl Director {
             kid.name = n;
         }
         let c = self.lib.outfits.clone().context("the closet is not there")?;
+        if let Some(name) = &s.as_spirit {
+            let world = self.lib.world.clone().context("the game's lists are not there")?;
+            let all = crate::sections::studio::dressed(&world, &c);
+            let spirit = all.iter().map(|&i| &world.spirits[i]).find(|x| x.name.eq_ignore_ascii_case(name.trim()) || x.id.eq_ignore_ascii_case(name.trim()));
+            let spirit = spirit.with_context(|| format!("there is no spirit called {name}{}", like(name, all.iter().map(|&i| world.spirits[i].name.as_str()))))?;
+            crate::sections::studio::dress_as(&mut kid, spirit, &c);
+        }
         if s.starter {
             closet::starter(&mut kid);
         }

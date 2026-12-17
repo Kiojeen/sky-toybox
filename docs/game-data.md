@@ -22,7 +22,7 @@ Paths are relative to `data/assets/initial/Data` unless they start with `data/`.
 | `data/Strings/<lang>.lproj/Localizable.strings` | 11,165 | Text in 14 languages | `world::strings` |
 | `Levels/<level>/Objects.level.bin` | 117 files | Everything placed in a level | `game::level`, `world::levels` |
 
-Also there, not used yet: `DyeColorDefs` (73 dyes as HSV), `DailyQuestDefs` (404), `WorldQuestDefs`
+More that was looked at, with what it holds, is in [findings.md](findings.md). Also there, not used: `DailyQuestDefs` (404), `WorldQuestDefs`
 (366), `SocialFeedPrompts` (98), `QuestConfig` (29), `BehaviorTrees` (24), `HapticDefs.lua` with five
 `.bnvib` rumble files, `Vars*.lua` (tuning switches; no tone mapping constants among them), fonts as
 `.slug` and `.fnt`, and `ML/ggml-base.bin`, a speech recognition model.

@@ -34,6 +34,7 @@ enum Tab {
     #[default]
     Mine,
     Spirits,
+    Stars,
 }
 
 #[derive(Default)]
@@ -44,6 +45,7 @@ pub struct Looks {
     /// The look being renamed.
     naming: Option<usize>,
     spirits: Option<Vec<usize>>,
+    stars: super::stars::Stars,
 }
 
 fn load() -> Vec<Look> {
@@ -66,10 +68,11 @@ impl Looks {
             super::waiting(ui, cx);
             return;
         };
-        self.tab = tab_strip(ui, self.tab, &[(Tab::Mine, "Yours"), (Tab::Spirits, "Spirits")]);
+        self.tab = tab_strip(ui, self.tab, &[(Tab::Mine, "Yours"), (Tab::Spirits, "Spirits"), (Tab::Stars, "Star maps")]);
         tiles::margin(ui, |ui| match self.tab {
             Tab::Mine => self.mine(ui, cx, &c),
             Tab::Spirits => self.spirits(ui, cx, &c),
+            Tab::Stars => self.stars.show(ui, cx, &c),
         });
     }
 
@@ -148,6 +151,7 @@ impl Looks {
             return;
         }
         let mut pick = None;
+        let mut emote = None;
         let lib = &mut *cx.lib;
         let now = cx.session.project.kid().map(|k| k.outfit.items.clone());
         tiles::grid(ui, "spirits", shown.len(), 92.0, 1.0, |ui, i, size| {
@@ -160,6 +164,13 @@ impl Looks {
             if r.clicked() {
                 pick = Some(i);
             }
+            r.context_menu(|ui| {
+                let own = spirit_emote(lib, &w, s);
+                if ui.add_enabled(own.is_some(), egui::Button::new("Wear it and do its emote")).on_disabled_hover_text("This spirit teaches no emote").clicked() {
+                    (pick, emote) = (Some(i), own);
+                    ui.close();
+                }
+            });
             r.on_hover_ui(|ui| {
                 ui.label(ui::Type::Strong.text(&s.name));
                 if let Some(season) = w.season(&s.season) {
@@ -176,11 +187,22 @@ impl Looks {
         if let (Some(i), Some(kid)) = (pick, cx.session.project.kid_mut()) {
             dress_as(kid, shown[i], c);
         }
+        if let Some((label, clips)) = emote {
+            cx.act(crate::core::Action::Emote { label, clips });
+        }
     }
 }
 
+/// The emote or shared action a spirit teaches, as the first level of it.
+fn spirit_emote(lib: &Library, w: &World, s: &Spirit) -> Option<(String, Vec<film::ClipRef>)> {
+    let lesson = s.teaches.as_ref()?;
+    let anims = lib.anims.as_ref()?;
+    let item = anims.browser_items.iter().filter(|i| lesson.uses_clip(&i.icon_entry().name)).min_by_key(|i| i.level().unwrap_or(1))?;
+    Some((w.strings.emote_name(&s.id).unwrap_or_else(|| lesson.label()), super::emotes::clips_of(item)))
+}
+
 /// Puts a spirit's clothes and body on a kid.
-fn dress_as(kid: &mut Kid, s: &Spirit, c: &AssetCatalog) {
+pub fn dress_as(kid: &mut Kid, s: &Spirit, c: &AssetCatalog) {
     kid.outfit = Outfit::default();
     for slot in OutfitSlot::ALL {
         // Slots the spirit leaves empty are empty, not the starter's.
@@ -195,7 +217,7 @@ fn dress_as(kid: &mut Kid, s: &Spirit, c: &AssetCatalog) {
 }
 
 /// Spirits with clothes this version of the game has, by name. Each name once.
-fn dressed(w: &World, c: &AssetCatalog) -> Vec<usize> {
+pub fn dressed(w: &World, c: &AssetCatalog) -> Vec<usize> {
     let mut v: Vec<usize> = (0..w.spirits.len())
         .filter(|&i| {
             let s = &w.spirits[i];

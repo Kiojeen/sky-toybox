@@ -4,6 +4,7 @@
 //! which gives the lines.
 
 use super::source::read_list;
+use super::strings::Strings;
 use anyhow::Result;
 use serde::Deserialize;
 use std::path::Path;
@@ -119,6 +120,21 @@ fn build(key: &str, mut rows: Vec<&RawStar>) -> Constellation {
 }
 
 impl Constellation {
+    /// What the map is called: a realm, a season, or "Friend map 03" for the abstract ones the
+    /// game leaves unnamed.
+    pub fn title(&self, strings: &Strings) -> String {
+        let named = strings.plain(&self.key).filter(|n| n.trim().len() > 1 && n != "None");
+        named.unwrap_or_else(|| match self.key.strip_prefix("name_friend_") {
+            Some(n) => format!("Friend map {n}"),
+            None => self.key.strip_prefix("name_").unwrap_or(&self.key).to_string(),
+        })
+    }
+
+    /// The stars that belong to a spirit or a guide, in the order they are unlocked.
+    pub fn spirit_stars(&self) -> impl Iterator<Item = &Star> {
+        self.stars.iter().filter(|s| matches!(s.kind, StarKind::Spirit | StarKind::SeasonSpirit | StarKind::Guide))
+    }
+
     /// Star positions scaled into -1..1 around the centre, y up, keeping the proportions.
     pub fn normalised(&self) -> Vec<[f32; 2]> {
         let (mut lo, mut hi) = ([f32::MAX; 2], [f32::MIN; 2]);
@@ -156,5 +172,19 @@ mod tests {
         assert_eq!(s.normalised(), [[-0.5, -1.0], [0.5, 1.0]]);
         assert!(all[1].links.is_empty() && all[1].season.is_none());
         assert_eq!(all[1].normalised(), [[0.0, 0.0]]);
+    }
+
+    #[test]
+    fn maps_are_named() {
+        let strings = Strings::from_tables(
+            "en",
+            [("name_dawn", "Isle of Dawn"), ("name_friend_00", " "), ("name_friend_04", "None")].into_iter().map(|(k, v)| (k.to_string(), v.to_string())).collect(),
+            Default::default(),
+        );
+        let map = |key: &str| Constellation { key: key.into(), season: None, image: None, stars: Vec::new(), links: Vec::new() };
+        assert_eq!(map("name_dawn").title(&strings), "Isle of Dawn");
+        assert_eq!(map("name_friend_00").title(&strings), "Friend map 00");
+        assert_eq!(map("name_friend_04").title(&strings), "Friend map 04");
+        assert_eq!(map("name_memorial").title(&strings), "memorial");
     }
 }

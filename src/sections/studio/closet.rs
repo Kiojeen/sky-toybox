@@ -249,6 +249,11 @@ fn about(ui: &mut egui::Ui, cx: &Cx, item: &OutfitItem) {
             ui.label(format!("Worn by {}", names.join(", ")));
         }
     }
+    if item.slot == OutfitSlot::Prop
+        && let Some(u) = item.raw.prop_use()
+    {
+        ui.label(u.label());
+    }
     match (item.raw.dyeable_primary, item.raw.dyeable_secondary) {
         (true, true) => ui.label("Takes two dyes"),
         (true, false) | (false, true) => ui.label("Takes one dye"),

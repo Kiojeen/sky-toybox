@@ -12,7 +12,55 @@ use ui::icon::Icon;
 use ui::theme::{Type, space};
 use ui::widgets::{empty_state, search_field_id};
 use ui::palette;
+use ui::widgets::segmented;
 use std::collections::HashMap;
+
+/// How the game sorts the emotes in its own menu.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Kind {
+    Gesture,
+    Somber,
+    Cheerful,
+    Performance,
+    Dance,
+    Together,
+}
+
+impl Kind {
+    const ALL: [Kind; 6] = [Self::Gesture, Self::Somber, Self::Cheerful, Self::Performance, Self::Dance, Self::Together];
+
+    /// The `emote_category` of `CollectibleDefs`.
+    fn key(self) -> &'static str {
+        match self {
+            Self::Gesture => "gesture",
+            Self::Somber => "somber",
+            Self::Cheerful => "cheerful",
+            Self::Performance => "performance",
+            Self::Dance => "dance",
+            Self::Together => "group",
+        }
+    }
+
+    fn label(self) -> &'static str {
+        match self {
+            Self::Gesture => "Gestures",
+            Self::Somber => "Somber",
+            Self::Cheerful => "Cheerful",
+            Self::Performance => "Performances",
+            Self::Dance => "Dances",
+            Self::Together => "Group emotes",
+        }
+    }
+}
+
+/// What the spirit that teaches a clip says about it.
+struct Lesson {
+    spirit: String,
+    /// `emote_category`; empty for stances and the like.
+    kind: String,
+    /// How far a player can take it. The clips exist for levels 1 and 2 only.
+    max_level: u32,
+}
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Default)]
 enum Group {
@@ -21,16 +69,24 @@ enum Group {
     #[default]
     Picks,
     Emotes,
+    /// An emote group of the game's: gestures, dances...
+    Game(Kind),
     Of(AnimCategory),
     Everything,
 }
 
 impl Group {
-    const ALL: [Group; 9] = [
+    const ALL: [Group; 15] = [
         Self::Favourites,
         Self::Own,
         Self::Picks,
         Self::Emotes,
+        Self::Game(Kind::Gesture),
+        Self::Game(Kind::Somber),
+        Self::Game(Kind::Cheerful),
+        Self::Game(Kind::Performance),
+        Self::Game(Kind::Dance),
+        Self::Game(Kind::Together),
         Self::Of(AnimCategory::Stance),
         Self::Of(AnimCategory::Action),
         Self::Of(AnimCategory::Flight),
@@ -44,6 +100,7 @@ impl Group {
             Self::Own => "Your own",
             Self::Picks => "Best known",
             Self::Emotes => "Emotes",
+            Self::Game(k) => k.label(),
             Self::Of(AnimCategory::Closet) => "Closet poses",
             Self::Of(c) => c.label(),
             Self::Everything => "Everything",
@@ -57,8 +114,24 @@ pub struct Emotes {
     text: String,
     /// Only the game's: an animation cannot start from itself.
     without_own: bool,
-    /// The spirit that teaches each clip, by clip name.
-    teachers: Option<HashMap<String, String>>,
+    /// The spirit that teaches each clip and what it teaches, by clip name.
+    teachers: Option<HashMap<String, Lesson>>,
+    /// Only the clips of this emote level.
+    level: Option<u8>,
+}
+
+/// Whether a tile belongs under the group and level asked for. `kind` is the game's group for the
+/// emote, if a spirit teaches it.
+fn shown(group: Group, level: Option<u8>, kind: Option<&str>, favourite: bool, i: &AnimBrowserItem) -> bool {
+    let in_group = match group {
+        Group::Favourites => favourite,
+        Group::Own => false,
+        Group::Picks | Group::Everything => true,
+        Group::Emotes => i.is_emote_anim(),
+        Group::Game(k) => kind == Some(k.key()),
+        Group::Of(c) => i.category() == c,
+    };
+    in_group && level.is_none_or(|l| i.level().is_none_or(|n| n == l))
 }
 
 pub fn play_of(label: &str, clips: Vec<ClipRef>, was: &Play) -> Play {
@@ -88,10 +161,23 @@ impl Emotes {
             search_field_id(ui, &mut self.text, "Search", Some(egui::Id::unique("emote-search")), w);
             egui::ComboBox::from_id_salt("emote-group").width(124.0).height(400.0).selected_text(self.group.label()).show_ui(ui, |ui| {
                 for g in Group::ALL.into_iter().filter(|g| !(self.without_own && *g == Group::Own)) {
-                    ui.selectable_value(&mut self.group, g, g.label());
+                    if g == Group::Game(Kind::Gesture) || g == Group::Of(AnimCategory::Stance) {
+                        ui.separator();
+                    }
+                    let tip = if matches!(g, Group::Game(_)) { "As Sky's own emote menu groups it" } else { "" };
+                    ui.selectable_value(&mut self.group, g, g.label()).on_hover_text(tip);
                 }
             });
         });
+        ui.add_space(space::XS);
+        ui.horizontal(|ui| {
+            ui.label(Type::Caption.weak("Level"));
+            let mut at = self.level.unwrap_or(0);
+            segmented(ui, &mut at, &[(0, "Both"), (1, "1"), (2, "2")]);
+            self.level = (at != 0).then_some(at);
+        })
+        .response
+        .on_hover_text("Emotes have clips for levels 1 and 2. Level 2 is a different take, mostly longer and with more sound and effects");
         ui.add_space(space::XS);
         if self.teachers.is_none()
             && let (Some(w), Some(a)) = (&cx.lib.world, &cx.lib.anims)
@@ -100,7 +186,7 @@ impl Emotes {
             for s in w.spirits.iter().filter(|s| s.named) {
                 if let Some(l) = &s.teaches {
                     for e in a.all_entries.iter().filter(|e| l.uses_clip(&e.name)) {
-                        t.entry(e.name.clone()).or_insert_with(|| s.name.clone());
+                        t.entry(e.name.clone()).or_insert_with(|| Lesson { spirit: s.name.clone(), kind: l.category.clone(), max_level: l.max_level });
                     }
                 }
             }
@@ -111,17 +197,12 @@ impl Emotes {
         let anims = lib.anims.take()?;
         let q = self.text.trim().to_lowercase();
         let teacher = |i: &AnimBrowserItem| self.teachers.as_ref().and_then(|t| t.get(&i.icon_entry().name));
+        let level = self.level;
         let base = if self.group == Group::Picks && q.is_empty() { &anims.curated_browser_items } else { &anims.browser_items };
         let found: Vec<&AnimBrowserItem> = base
             .iter()
-            .filter(|i| match self.group {
-                Group::Favourites => cx.prefs.favourite_emotes.contains(i.display_name()),
-                Group::Own => false,
-                Group::Picks | Group::Everything => true,
-                Group::Emotes => i.is_emote_anim(),
-                Group::Of(c) => i.category() == c,
-            })
-            .filter(|i| q.is_empty() || i.matches_search(&q) || teacher(i).is_some_and(|t| t.to_lowercase().contains(&q)))
+            .filter(|i| shown(self.group, level, teacher(i).map(|t| t.kind.as_str()), cx.prefs.favourite_emotes.contains(i.display_name()), i))
+            .filter(|i| q.is_empty() || i.matches_search(&q) || teacher(i).is_some_and(|t| t.spirit.to_lowercase().contains(&q)))
             .collect();
         // The user's own come first wherever emotes are.
         let mine: Vec<&(String, ClipRef)> = mine
@@ -186,7 +267,11 @@ impl Emotes {
             r.on_hover_ui(|ui| {
                 ui.label(Type::Strong.text(item.display_name()));
                 if let Some(t) = teacher(item) {
-                    ui.label(format!("Taught by {t}"));
+                    ui.label(format!("Taught by {}", t.spirit));
+                    if let Some(k) = Kind::ALL.into_iter().find(|k| k.key() == t.kind) {
+                        let level = item.level().map_or(String::new(), |n| format!(", level {n} clips"));
+                        ui.label(Type::Body.weak(format!("{}{level}; {} levels in the game", k.label().trim_end_matches('s'), t.max_level)));
+                    }
                 }
                 let kind = if !item.is_animated() {
                     "A still pose"
@@ -218,4 +303,40 @@ fn face(ctx: &egui::Context, lib: &mut Library, i: &AnimBrowserItem, points: f32
     let Some(name) = name else { return Face::Icon(None, Color32::WHITE) };
     let tint = lib.icons.authored_tint(&name).map_or(palette().text, tiles::readable);
     Face::Icon(lib.icons.get(ctx, &name, points), tint)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use data::kid::anim::AnimEntryMeta;
+
+    fn tile(name: &str) -> AnimBrowserItem {
+        AnimBrowserItem::Single(AnimEntryMeta {
+            pack_name: "CharKidAnimEmote_A".into(),
+            name: name.into(),
+            display_name: name.into(),
+            category: AnimCategory::Emote,
+            start_frame: 1,
+            end_frame: 40,
+            is_loop: true,
+            speed: 1.0,
+            particle_events: Vec::new(),
+        })
+    }
+
+    #[test]
+    fn groups_and_levels_sort_the_tiles() {
+        let (one, two, none) = (tile("hopLoopLv1"), tile("hopLoopLv2"), tile("sitDown"));
+        // The game's groups take what a spirit teaches under that name.
+        assert!(shown(Group::Game(Kind::Dance), None, Some("dance"), false, &one));
+        assert!(!shown(Group::Game(Kind::Dance), None, Some("gesture"), false, &one));
+        assert!(!shown(Group::Game(Kind::Dance), None, None, false, &one));
+        // A level hides the other one and keeps what has none.
+        assert!(shown(Group::Everything, Some(2), None, false, &two));
+        assert!(!shown(Group::Everything, Some(2), None, false, &one));
+        assert!(shown(Group::Everything, Some(1), None, false, &none));
+        assert!(shown(Group::Everything, None, None, false, &one));
+        assert!(shown(Group::Favourites, None, None, true, &one) && !shown(Group::Favourites, None, None, false, &one));
+        assert_eq!(Kind::ALL.map(Kind::key), ["gesture", "somber", "cheerful", "performance", "dance", "group"]);
+    }
 }

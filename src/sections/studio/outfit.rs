@@ -107,6 +107,9 @@ impl Worn {
             let emblems = item.raw.wing_star.as_deref().is_some_and(|n| !n.is_empty() && n != "None");
             cape_level(ui, cx, emblems);
         }
+        if s == OutfitSlot::Prop && !none {
+            super::held::show(ui, cx, item);
+        }
         if self.open == Some(s) && dyes {
             ui.indent(("dyes", s), |ui| {
                 for (primary, can) in [(true, item.raw.dyeable_primary), (false, item.raw.dyeable_secondary)] {

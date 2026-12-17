@@ -14,7 +14,7 @@ use anyhow::{Context, Result};
 use glam::{Mat4, Quat, Vec3};
 use crate::game::mesh::Bone;
 use crate::kid::motion::Rest;
-pub use browse::{AnimBrowserItem, AnimSeqPhase, AnimSequence};
+pub use browse::{AnimBrowserItem, AnimSeqPhase, AnimSequence, level_of_name};
 use browse::{build_browser_items, build_curated_browser_items, build_curated_entries, classify_anim, humanize_anim_name, is_internal_variant};
 pub use list::{PropClipMarks, find_animation_list, parse_animation_list, parse_prop_clip_marks};
 pub use own::{CLIP_RATE, OWN_PACK, own_clip, own_id};

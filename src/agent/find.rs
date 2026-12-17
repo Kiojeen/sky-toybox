@@ -43,6 +43,7 @@ enum What {
     Sheets,
     Textures,
     Dyes,
+    Spirits,
 }
 
 /// Every word of `q` is somewhere in `texts`.
@@ -70,6 +71,20 @@ pub fn at(p: Vec3) -> String {
 pub(super) fn hex(c: [f32; 3]) -> String {
     let [r, g, b] = c.map(|v| (v.clamp(0.0, 1.0) * 255.0).round() as u8);
     format!("#{r:02x}{g:02x}{b:02x}")
+}
+
+/// Where a held prop's clips are, as `pack/clip` for `emote`: "; clips: take out p/c, play p/c".
+fn held(anims: Option<&data::kid::anim::AnimLibrary>, i: &OutfitItem) -> String {
+    let Some(anims) = anims.filter(|_| i.slot == data::kid::catalog::OutfitSlot::Prop) else { return String::new() };
+    let clips: Vec<String> = i
+        .raw
+        .prop_actions()
+        .steps()
+        .into_iter()
+        .filter_map(|(step, name)| anims.kid_clip(name?).map(|e| format!("{} {}/{}", step.to_lowercase(), e.pack_name, e.name)))
+        .collect();
+    let what = i.raw.prop_use().map_or(String::new(), |u| format!("; {}", u.label().to_lowercase()));
+    if clips.is_empty() { what } else { format!("{what}; clips: {}", clips.join(", ")) }
 }
 
 /// A list with a note on what was left out.
@@ -117,10 +132,11 @@ impl Director {
             What::Clothes => {
                 let c = self.lib.outfits.as_ref().context("the closet is not there")?;
                 let slot = |i: &OutfitItem| format!("{:?}", i.slot);
+                let anims = self.lib.anims.as_ref();
                 c.items.iter().filter(|i| fits(q, &[&i.name, &i.display_name, &i.season_label, &slot(i), i.slot.label()])).map(|i| {
                     let dye = if i.raw.dyeable_primary || i.raw.dyeable_secondary { ", takes dye" } else { "" };
                     let hidden = if i.raw.in_closet { "" } else { ", not in the closet" };
-                    format!("{}: {} ({}, {}, {}{dye}{hidden})", i.name, i.display_name, slot(i), i.season_label, hex(i.swatch_rgb))
+                    format!("{}: {} ({}, {}, {}{dye}{hidden}){}", i.name, i.display_name, slot(i), i.season_label, hex(i.swatch_rgb), held(anims, i))
                 }).collect()
             }
             What::Props => {
@@ -165,6 +181,22 @@ impl Director {
                 mine.chain(project).chain(tunes).filter(|l| fits(q, &[l])).collect()
             }
             What::Textures => self.texture_lines(q)?,
+            What::Spirits => {
+                let world = self.lib.world.clone().context("the game's lists are not there")?;
+                let c = self.lib.outfits.clone().context("the closet is not there")?;
+                crate::sections::studio::dressed(&world, &c)
+                    .into_iter()
+                    .map(|i| &world.spirits[i])
+                    .filter_map(|s| {
+                        let season = world.season(&s.season).map_or(String::new(), |x| format!(", {}", x.name));
+                        let place = s.levels.first().and_then(|l| self.lib.level(l)).map_or(String::new(), |l| format!(", found in {}", l.title));
+                        let teaches = s.teaches.as_ref().map_or(String::new(), |l| format!(", teaches {}", world.strings.emote_name(&s.id).unwrap_or_else(|| l.label())));
+                        let map = world.constellations.iter().find(|m| m.stars.iter().any(|x| x.item == s.id)).and_then(|m| world.strings.plain(&m.key)).map_or(String::new(), |m| format!(", on the star map {m}"));
+                        let line = format!("{} ({:?}{season}{place}{teaches}{map}; height {:.1})", s.name, s.role, s.height);
+                        fits(q, &[&line]).then_some(line)
+                    })
+                    .collect()
+            }
             What::Dyes => {
                 let c = self.lib.outfits.as_ref().context("the closet is not there")?;
                 let name = crate::sections::studio::tiles::dye_name;

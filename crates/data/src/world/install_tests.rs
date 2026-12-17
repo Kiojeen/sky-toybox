@@ -230,3 +230,22 @@ fn a_missing_install_is_empty_but_explained() {
     assert!(w.sounds.sounds.is_empty() && w.strings.is_empty());
     assert!(w.warnings.len() >= 6, "{:?}", w.warnings);
 }
+
+/// Every emote sits in one of the game's groups, and its clips come for levels 1 and 2 only.
+#[test]
+fn emotes_have_groups_and_two_levels_of_clips() {
+    let Some(w) = world("world::emotes_have_groups_and_two_levels_of_clips") else { return };
+    let emotes = teachers(w, LessonKind::Emote);
+    let mut groups = std::collections::BTreeMap::<&str, usize>::new();
+    let mut levels = std::collections::BTreeSet::new();
+    for (_, l) in &emotes {
+        *groups.entry(l.category.as_str()).or_default() += 1;
+        levels.extend(w.clips_of(l).iter().filter_map(|(_, c)| crate::kid::anim::level_of_name(&c.name)));
+    }
+    eprintln!("{} emotes by group {groups:?}, clip levels {levels:?}", emotes.len());
+    for key in groups.keys().filter(|k| !k.is_empty()) {
+        assert!(w.strings.emote_category(key).is_some(), "no heading for {key}");
+    }
+    assert!(groups.len() >= 6 && emotes.len() >= 100);
+    assert!(levels.iter().copied().eq([1, 2]), "{levels:?}");
+}
