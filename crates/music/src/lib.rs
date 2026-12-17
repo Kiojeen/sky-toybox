@@ -8,8 +8,10 @@
 //! * [`formats`]: the community's sheet files, MIDI files and note text, in and out.
 //! * [`notation`]: a sheet as staff notation, engraved, and as MusicXML or PDF.
 //! * [`midi`]: keyboards that are plugged in.
+//! * [`autoplay`]: sending a sheet as key presses to the game, and seeing that its instrument is shown.
 //! * [`tunes`]: a few old tunes to begin with.
 
+pub mod autoplay;
 pub mod engine;
 pub mod formats;
 pub mod instrument;

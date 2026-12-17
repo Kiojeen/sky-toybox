@@ -7,6 +7,8 @@
 mod desk;
 mod engraving;
 mod files;
+mod game;
+mod game_ui;
 mod head;
 mod instruments;
 mod layers;
@@ -19,6 +21,8 @@ mod roll;
 mod score;
 pub mod shelf;
 mod stand;
+#[cfg(test)]
+mod game_tests;
 #[cfg(test)]
 mod tests;
 
@@ -49,10 +53,11 @@ pub enum P {
     Record,
     Practice,
     Midi,
+    Game,
 }
 
 impl Panel for P {
-    const ALL: &'static [P] = &[P::Instruments, P::Sheets, P::Timeline, P::Sheet, P::Export, P::Record, P::Practice, P::Midi];
+    const ALL: &'static [P] = &[P::Instruments, P::Sheets, P::Timeline, P::Sheet, P::Export, P::Record, P::Practice, P::Midi, P::Game];
 
     fn title(self) -> &'static str {
         match self {
@@ -64,6 +69,7 @@ impl Panel for P {
             P::Record => "Record",
             P::Practice => "Practice",
             P::Midi => "MIDI",
+            P::Game => "In the game",
         }
     }
 
@@ -77,6 +83,7 @@ impl Panel for P {
             P::Record => "Play on the pad and keep it",
             P::Practice => "Learn a layer: slower, in parts, with the sheet waiting for you",
             P::Midi => "Play with a keyboard that is plugged in",
+            P::Game => "Play the sheet in the game by sending its key presses, and stop when its instrument is not shown",
         }
     }
 }
@@ -92,7 +99,7 @@ fn home(p: P) -> Edge {
 fn layout() -> DockLayout<P> {
     DockLayout {
         left: Side::new(272.0, [Stack::new([P::Instruments]), Stack::new([P::Sheets])]),
-        right: Side::new(292.0, [Stack::new([P::Sheet, P::Export]), Stack::new([P::Record, P::Practice, P::Midi])]),
+        right: Side::new(292.0, [Stack::new([P::Sheet, P::Export]), Stack::new([P::Record, P::Practice, P::Midi, P::Game])]),
         bottom: Side::new(276.0, [Stack::new([P::Timeline])]),
         floats: Vec::new(),
     }
@@ -128,6 +135,7 @@ pub struct Room {
     pages: pages::Pages,
     score: score::ScoreView,
     taps: panels::Taps,
+    game: game::Game,
     starters: Vec<Sheet>,
     show: Show,
     /// A panel to bring to the front.
@@ -161,6 +169,7 @@ impl Music {
             pages: pages::Pages::default(),
             score: score::ScoreView::default(),
             taps: panels::Taps::default(),
+            game: game::Game::default(),
             starters: music::tunes::all(),
             show: Show::Pad,
             want: None,
@@ -314,7 +323,7 @@ impl Room {
 
     fn keys(&mut self, cx: &mut Cx) {
         let ctx = cx.ctx;
-        if ctx.egui_wants_keyboard_input() || ctx.any_popup_open() || self.files.is_asking() {
+        if ctx.egui_wants_keyboard_input() || ctx.any_popup_open() || self.files.is_asking() || self.game.rebinding.is_some() {
             return;
         }
         let key = |k: Key| ctx.input_mut(|i| i.consume_key(Modifiers::NONE, k));
@@ -482,6 +491,7 @@ impl Room {
             P::Record => self.record_panel(ui, cx),
             P::Practice => self.practice_panel(ui, cx),
             P::Midi => self.midi_panel(ui, cx),
+            P::Game => self.game_panel(ui, cx),
         }
     }
 
@@ -556,6 +566,9 @@ impl Pane for Music {
         room.work_files(cx);
         room.answer(cx);
         room.begin(cx);
+        // Before the keys, so that Escape stops what is sent and a key being chosen is not played.
+        room.game_tick(cx);
+        room.game_rebind(cx);
         room.keys(cx);
         if !room.files.is_asking() {
             room.play_computer_keys(cx);
@@ -567,6 +580,7 @@ impl Pane for Music {
         let centre = dock.show(ui, area, &mut |ui, p| room.panel(ui, p, cx));
         room.centre(&mut part(ui, "centre", centre), cx);
         dock.show_floats(ui, area, &mut |ui, p| room.panel(ui, p, cx));
+        room.game_window(cx.ctx, cx);
         room.fitting(cx);
         if let Some(p) = room.want.take() {
             self.dock.reveal(p, home(p));
@@ -594,6 +608,9 @@ impl Pane for Music {
         }
         if icon_button(ui, Icon::Import, "Import sheets and MIDI files").clicked() {
             room.ask_import(cx);
+        }
+        if icon_text_button(ui, Icon::Piano, "In the game").on_hover_text(P::Game.purpose()).clicked() {
+            room.want = Some(P::Game);
         }
     }
 
@@ -682,6 +699,9 @@ impl Pane for Music {
     fn leave(&mut self, cx: &mut Cx, _stage: &mut Stage) {
         let room = &mut self.room;
         room.stop(cx);
+        // Dropping what sends the keys stops it and lets go of them.
+        room.game.playing = None;
+        room.game.learning = None;
         room.lift_all(cx);
         room.shelf.keep(cx, &mut room.desk);
         if let Some(k) = &room.midi.keyboard {

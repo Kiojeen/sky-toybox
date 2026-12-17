@@ -12,7 +12,7 @@ use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
 /// The section with its instruments read and nothing in the user's folder.
-fn open(name: &str, size: [f32; 2]) -> Option<Window> {
+pub(super) fn open(name: &str, size: [f32; 2]) -> Option<Window> {
     let mut w = Window::open(name, size)?;
     let _ = std::fs::remove_dir_all(shelf::folder());
     w.app.prefs.music.last = None;
@@ -22,12 +22,12 @@ fn open(name: &str, size: [f32; 2]) -> Option<Window> {
     Some(w)
 }
 
-fn room(w: &mut Window) -> &mut Room {
+pub(super) fn room(w: &mut Window) -> &mut Room {
     &mut w.app.sections.music.room
 }
 
 /// Waits for the instruments and the recordings that the open sheet needs.
-fn ready(w: &mut Window) {
+pub(super) fn ready(w: &mut Window) {
     until(w, "the instruments are not read", |w| {
         let r = room(w);
         let sheet = Arc::clone(r.desk.sheet());
@@ -36,7 +36,7 @@ fn ready(w: &mut Window) {
     w.frames(3);
 }
 
-fn until(w: &mut Window, why: &str, done: impl Fn(&mut Window) -> bool) {
+pub(super) fn until(w: &mut Window, why: &str, done: impl Fn(&mut Window) -> bool) {
     let start = Instant::now();
     loop {
         w.frame();
@@ -65,7 +65,7 @@ fn put(w: &mut Window, notes: &[(u32, u8, u32)]) {
     });
 }
 
-fn starter(w: &mut Window, n: usize) {
+pub(super) fn starter(w: &mut Window, n: usize) {
     let r = room(w);
     let tune = r.starters[n].clone();
     r.desk.open(tune, Home::New);

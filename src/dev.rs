@@ -14,6 +14,8 @@ pub struct Window {
     pub ctx: egui::Context,
     gpu: egui_wgpu::RenderState,
     pub size: Vec2,
+    /// Whether the window has the keyboard. It has, unless a test says it has not.
+    pub focused: bool,
     events: Vec<Event>,
     time: f64,
     freed: Vec<egui::TextureId>,
@@ -32,7 +34,7 @@ impl Window {
         let theme = std::env::var("TOYBOX_SHOT_THEME").map(|t| ui::UiThemeId::from_name(&t)).unwrap_or_default();
         let prefs = Prefs { game_path: Some(root), theme, ..Prefs::default() };
         let app = App::with(&ctx, gpu.clone(), prefs);
-        Some(Self { app, ctx, gpu, size: size.into(), events: Vec::new(), time: 0.0, freed: Vec::new(), _alone: alone })
+        Some(Self { app, ctx, gpu, size: size.into(), focused: true, events: Vec::new(), time: 0.0, freed: Vec::new(), _alone: alone })
     }
 
     /// Draws a frame and returns what to put on screen.
@@ -42,7 +44,7 @@ impl Window {
             screen_rect: Some(Rect::from_min_size(Pos2::ZERO, self.size)),
             time: Some(self.time),
             events: std::mem::take(&mut self.events),
-            focused: true,
+            focused: self.focused,
             max_texture_side: Some(8192),
             ..Default::default()
         };

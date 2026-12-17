@@ -47,6 +47,8 @@ pub struct MusicPrefs {
     /// The kind of file staff notation is exported as.
     pub score_file: ScoreFile,
     pub quality: WavFormat,
+    /// What is sent to the game.
+    pub game: super::game::GamePrefs,
 }
 
 impl Default for MusicPrefs {
@@ -67,6 +69,7 @@ impl Default for MusicPrefs {
             each_staff: false,
             score_file: ScoreFile::Pdf,
             quality: WavFormat::Pcm16,
+            game: super::game::GamePrefs::default(),
         }
     }
 }

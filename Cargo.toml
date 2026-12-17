@@ -42,6 +42,7 @@ spaces.workspace = true
 account.workspace = true
 capture.workspace = true
 live.workspace = true
+input.workspace = true
 
 [build-dependencies]
 winresource.workspace = true
@@ -71,6 +72,7 @@ spaces = { path = "crates/spaces" }
 account = { path = "crates/account" }
 capture = { path = "crates/capture" }
 live = { path = "crates/live" }
+input = { path = "crates/input" }
 
 anyhow = "1"
 ash = { version = "0.38", default-features = false }
