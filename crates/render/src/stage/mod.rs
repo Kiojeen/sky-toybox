@@ -4,6 +4,7 @@
 //! The state lives here; each file below adds one part of its behaviour.
 
 mod capture;
+mod emblems;
 mod export;
 mod finish;
 mod fit;
@@ -55,6 +56,7 @@ pub use floor::ray_box;
 pub use level_layer::LevelChoices;
 use level_layer::{LevelFrame, LevelLayer, LevelTarget};
 use pipelines::*;
+use emblems::{Cloth, Emblems};
 use pose::PoseCx;
 use strokes::{PartSurface, SetFrame, StrokeField, StrokePainter};
 pub use finish::{Finish, Lens};

@@ -219,6 +219,8 @@ pub(super) struct AvatarSlotGpu {
     pub(super) parts: Vec<GpuPart>,
     pub(super) combine: OutfitCombine,
     pub(super) outfit_fx: Vec<OutfitFxKind>,
+    /// The cape's emblems, pinned to its cloth.
+    pub(super) emblems: Emblems,
     pub(super) last_outfit_sig: Vec<(OutfitSlot, usize, Option<[f32; 3]>, Option<[f32; 3]>)>,
     pub(super) particle_sim: ParticleSim,
     /// Skeleton that drives the kid (the body's), with its posed world matrices (part space).
@@ -234,6 +236,7 @@ impl Default for AvatarSlotGpu {
             parts: Vec::new(),
             combine: OutfitCombine::default(),
             outfit_fx: Vec::new(),
+            emblems: Emblems::default(),
             last_outfit_sig: Vec::new(),
             particle_sim: ParticleSim::new(),
             ref_mesh: None,

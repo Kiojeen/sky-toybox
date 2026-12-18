@@ -345,7 +345,7 @@ impl AvatarSlotGpu {
         // Update particles, outfit lights, cape wing stars, and frame point light
         let ref_posed_world_xf: Vec<Mat4> =
             ref_posed_world.iter().map(|&m| avatar_world * m).collect();
-        let (av_apv, av_api, av_xpv, av_xpi, av_pos, av_col) = self.particle_sim.step_and_build(
+        let (av_apv, av_api, mut av_xpv, mut av_xpi, av_pos, av_col) = self.particle_sim.step_and_build(
             time_sec,
             cam_right,
             cam_up,
@@ -354,8 +354,11 @@ impl AvatarSlotGpu {
             clip.map(|c| c.entry),
             clip_local_frame,
             &self.outfit_fx,
-            av_in.cape,
         );
+        // The emblems go where the cape cloth is in this frame, not where its bones are.
+        if let Some(cape) = self.parts.iter().find(|p| p.slot == OutfitSlot::Wing) {
+            self.emblems.append(av_in.cape, &cape.last_skin, &cape.world_model, &mut av_xpv, &mut av_xpi);
+        }
         data::kid::wind::set_frame(None);
         Posed {
             joints: ref_posed_world_xf,
