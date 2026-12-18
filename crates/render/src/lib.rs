@@ -10,3 +10,19 @@ pub mod headless;
 pub mod level;
 pub mod particles;
 pub mod stage;
+#[cfg(test)]
+pub(crate) mod timing;
+#[cfg(test)]
+#[global_allocator]
+static COUNTING: timing::Counting = timing::Counting;
+
+/// Timestamps for a render pass when a test measures them; nothing in the app.
+#[cfg(test)]
+pub(crate) fn pass_times(label: &str) -> Option<wgpu::RenderPassTimestampWrites<'static>> {
+    timing::writes(label)
+}
+
+#[cfg(not(test))]
+pub(crate) fn pass_times(_: &str) -> Option<wgpu::RenderPassTimestampWrites<'static>> {
+    None
+}

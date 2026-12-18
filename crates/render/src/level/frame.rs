@@ -27,6 +27,8 @@ pub(super) const CLOUD_DENSITY: f32 = 0.015;
 const FLAMES: usize = 32;
 /// Those who cast a shadow in one frame (`CASTERS` in `common.wgsl`).
 const CASTERS: usize = 12;
+/// How far a flame lights what is around it, metres (`FLAME_REACH` in `common.wgsl`).
+const FLAME_REACH: f32 = 5.0;
 /// Metres from the eye beyond which a flame lights nothing.
 const FLAMES_REACH: f32 = 90.0;
 
@@ -242,7 +244,7 @@ fn color_pass<'a>(
             depth_ops: load.map(|load| wgpu::Operations { load, store: wgpu::StoreOp::Store }),
             stencil_ops: None,
         }),
-        timestamp_writes: None,
+        timestamp_writes: crate::pass_times(label),
         occlusion_query_set: None,
         multiview_mask: None,
     })
@@ -257,7 +259,10 @@ impl LevelRenderer {
     /// Encodes one frame into the output texture.
     pub fn render(&mut self, device: &wgpu::Device, queue: &wgpu::Queue, input: &FrameInput) -> Option<wgpu::CommandBuffer> {
         let mut encoder = device.create_command_encoder(&wgpu::CommandEncoderDescriptor { label: Some("level frame") });
-        self.encode(device, queue, &mut encoder, input).then(|| encoder.finish())
+        let drawn = self.encode(device, queue, &mut encoder, input);
+        #[cfg(test)]
+        crate::timing::resolve(&mut encoder);
+        drawn.then(|| encoder.finish())
     }
 
     /// Encodes one frame (passes 1 to 6) into the internal targets.
@@ -435,23 +440,13 @@ impl LevelRenderer {
 
     fn draw_opaque(&self, pass: &mut wgpu::RenderPass<'_>, scene: &GpuScene, targets: &Targets, visible: &Visible) {
         pass.set_bind_group(0, &scene.frame_bg, &[]);
+        // The terrain's depth goes first, then what stands on it, and only then its colour: the
+        // layers, which are the dearest pixels of a level, are never shaded where a mesh hides them.
         if let Some((vertices, indices)) = &scene.terrain_buffers {
             pass.set_vertex_buffer(0, vertices.slice(..));
             pass.set_index_buffer(indices.slice(..), wgpu::IndexFormat::Uint32);
             pass.set_pipeline(&self.pipelines.terrain_depth);
             for d in visible.terrain.iter().filter(|d| d.kind != TerrainKind::Cloud) {
-                pass.draw_indexed(d.indices.clone(), 0, d.entry..d.entry + 1);
-            }
-            let (mut kind, mut group) = (None, None);
-            for d in &visible.terrain {
-                if kind != Some(d.kind) {
-                    pass.set_pipeline(self.pipelines.terrain.get(&d.kind).unwrap_or(&self.pipelines.cloud_surface));
-                    kind = Some(d.kind);
-                }
-                if group != Some(d.bind_group) {
-                    pass.set_bind_group(1, &scene.terrain_groups[d.bind_group], &[]);
-                    group = Some(d.bind_group);
-                }
                 pass.draw_indexed(d.indices.clone(), 0, d.entry..d.entry + 1);
             }
         }
@@ -463,6 +458,22 @@ impl LevelRenderer {
             }
             for d in draws {
                 meshes.draw(pass, d);
+            }
+        }
+        if let Some((vertices, indices)) = &scene.terrain_buffers {
+            pass.set_vertex_buffer(0, vertices.slice(..));
+            pass.set_index_buffer(indices.slice(..), wgpu::IndexFormat::Uint32);
+            let (mut kind, mut group) = (None, None);
+            for d in &visible.terrain {
+                if kind != Some(d.kind) {
+                    pass.set_pipeline(self.pipelines.terrain.get(&d.kind).unwrap_or(&self.pipelines.cloud_surface));
+                    kind = Some(d.kind);
+                }
+                if group != Some(d.bind_group) {
+                    pass.set_bind_group(1, &scene.terrain_groups[d.bind_group], &[]);
+                    group = Some(d.bind_group);
+                }
+                pass.draw_indexed(d.indices.clone(), 0, d.entry..d.entry + 1);
             }
         }
         if let Some(p) = visible.plants {
@@ -557,9 +568,15 @@ fn burning(scenes: &[(Option<&GpuScene>, &[bool], bool)], eye: Vec3) -> Vec<(Vec
 impl FrameUniform {
     fn light_up(&mut self, flames: &[(Vec3, f32, f32)]) {
         self.cheap2[2] = flames.len() as f32;
+        let time = self.eye[3];
         for (i, (at, size, part)) in flames.iter().enumerate() {
             self.flames[i] = at.extend(*size).to_array();
-            self.glows[i] = [*part, 0.0, 0.0, 0.0];
+            // What `flame_light` would work out for every pixel, once. A flame is full within
+            // `0.1 + 0.2 * size` of a square metre and gone at `FLAME_REACH` (0.6 to 1 of it).
+            let flicker = 1.0 + 0.06 * (time * 9.0 + at.x * 7.0).sin() + 0.04 * (time * 23.0 + at.z * 5.0).sin();
+            let full = 0.1 + 0.2 * size;
+            let reach = FLAME_REACH * (0.6 + 0.4 * size);
+            self.glows[i] = [part * flicker, reach * reach, full, full / (reach * reach)];
         }
     }
 

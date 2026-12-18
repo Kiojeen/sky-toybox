@@ -299,6 +299,10 @@ fn shade(baked: MeshOut, front: bool) -> Surface {
             alpha *= pow(clamp(1.0 - uv.y, 0.0, 1.0), obj.glow.w);
         }
     }
+    // A see-through surface that is clear here adds nothing: the lighting is not worked out.
+    if MODE == 2u && alpha < 0.0005 && (obj.info.y & FLAG_READY) == 0u {
+        return Surface(vec3f(0.0), 0.0);
+    }
     let c = i.color;
     let albedo_s = albedo * min(c.z * 2.0, 1.0);
     let emissive = 2.0 * max(c.z - 0.51, 0.0);

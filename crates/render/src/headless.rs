@@ -40,7 +40,12 @@ fn instance(backends: wgpu::Backends) -> wgpu::Instance {
 
 /// The optional GPU features the app turns on when the adapter has them.
 pub fn wanted_features() -> wgpu::Features {
-    wgpu::Features::TEXTURE_COMPRESSION_BC
+    // Tests time their passes.
+    if cfg!(test) {
+        wgpu::Features::TEXTURE_COMPRESSION_BC | wgpu::Features::TIMESTAMP_QUERY
+    } else {
+        wgpu::Features::TEXTURE_COMPRESSION_BC
+    }
 }
 
 /// What the app asks of a device: the wanted features the adapter has, and its own limits for

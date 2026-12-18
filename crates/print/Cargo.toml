@@ -19,5 +19,4 @@ ttf-parser = "0.25"
 
 [dev-dependencies]
 serde_json.workspace = true
-png.workspace = true
 render.workspace = true

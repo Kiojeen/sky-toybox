@@ -262,6 +262,11 @@ fn shade(baked: TerrainOutInv, l: Layer) -> vec4f {
 @fragment
 fn fs_main(i: TerrainOutInv) -> @location(0) vec4f {
     let l = layers[i.layer];
+    // Where the layer has no say the shading below would only be thrown away: each layer's alpha
+    // is zero (rock: below 0.107 of weight; the others: none) long before its weight is.
+    if (KIND == 0u && i.weight < 0.107) || (KIND != 0u && KIND != 4u && i.weight <= 0.0) {
+        discard;
+    }
     let c = shade(i, l);
     // The layers fade out through alpha. Discarding here, not inside the functions, is what
     // DirectX's shader compiler accepts.

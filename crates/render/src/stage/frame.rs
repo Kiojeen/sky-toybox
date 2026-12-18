@@ -362,7 +362,7 @@ impl AvatarRenderState {
                     }),
                     stencil_ops: None,
                 }),
-                timestamp_writes: None,
+                timestamp_writes: crate::pass_times("set_pass"),
                 occlusion_query_set: None,
                 multiview_mask: None,
             });
@@ -413,7 +413,7 @@ impl AvatarRenderState {
                     }),
                     stencil_ops: None,
                 }),
-                timestamp_writes: None,
+                timestamp_writes: crate::pass_times("avatar_pass"),
                 occlusion_query_set: None,
                 multiview_mask: None,
             });
@@ -542,7 +542,7 @@ impl AvatarRenderState {
                     },
                 })],
                 depth_stencil_attachment: None,
-                timestamp_writes: None,
+                timestamp_writes: crate::pass_times("post_pass"),
                 occlusion_query_set: None,
                 multiview_mask: None,
             });
@@ -554,6 +554,8 @@ impl AvatarRenderState {
         if let Some(f) = self.finish.as_ref().filter(|_| finish.is_needed()) {
             f.run(&mut encoder, &finish, &t.output_view);
         }
+        #[cfg(test)]
+        crate::timing::resolve(&mut encoder);
         queue.submit(std::iter::once(encoder.finish()));
         self.strokes.extend(painter);
     }
