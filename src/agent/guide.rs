@@ -30,7 +30,7 @@ Acts are emotes: find them with find emotes. Most emotes have four levels: 1 and
 THE CAMERA
 Easiest is `frame`: kids, a size (close, medium, full, wide, far), an angle (0 the face, 90 its left side, 180 its back, 30 to 45 is the classic), a height over what it looks at, and side for where the kid is in the picture (-0.33 leaves room to look into on the right). \
 Or give `eye` and `target`. `from` alone is a still camera; with `to` it moves there, with `move` it makes a ready move: Push in, Pull out, Orbit left, Orbit right, Crane up, Crane down, Truck left, Truck right, Pan across, Tilt up, Dolly zoom, Rack focus. `keys` is for longer moves. \
-`follow` carries the camera along with a kid; `look_at` keeps turning it to one. `lens` is in mm: 24 shows the place, 35 is natural, 50 to 85 is for faces and presses the background closer. \
+`follow` carries the camera along with a kid, with `lag` seconds to catch up and `turns_with` to stay behind it as it turns; `look_at` keeps turning it to one. `lens` is in mm: 24 shows the place, 35 is natural, 50 to 85 is for faces and presses the background closer. \
 `f_stop` 1.4 to 2.8 blurs the background. `shake` 0.1 to 0.3 breathes like a hand.
 
 LIGHT AND MOOD

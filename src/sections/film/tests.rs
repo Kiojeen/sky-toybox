@@ -4,7 +4,9 @@
 use super::*;
 use crate::dev::{SIZES, Window};
 use crate::core::Section;
+use crate::stage::play::Gait;
 use egui::{Modifiers, pos2};
+use glam::Vec3;
 
 fn show(w: &mut Window, t: f32) {
     let f = &mut w.app.sections.film;
@@ -381,4 +383,195 @@ fn an_export_can_be_looked_at_before_it_is_written() {
     w.hit("Phone");
     w.frames(3);
     assert!(w.find("Preview this frame").is_some());
+}
+
+/// The level the place tests film in.
+const FIELDS: &str = "Prairie_ButterflyFields";
+
+#[test]
+fn a_shot_goes_to_another_map_and_the_others_stay() {
+    let Some(mut w) = Window::open("film-place", SIZES[1].1) else { return };
+    w.settle();
+    sample_film(&mut w);
+    let Some(title) = w.app.lib.level(FIELDS).map(|l| l.title.clone()) else { return };
+    let before = w.app.session.project.clone();
+    let studio = before.film.shots[1].scene;
+    show(&mut w, 5.2);
+    w.tab("Details");
+    w.frames(4);
+    // The place of the second shot, from the list in Details.
+    open_place(&mut w);
+    w.text(&title[..6]);
+    w.frames(4);
+    w.shot("film-place-menu");
+    w.hit(&title);
+    w.frames(4);
+    let p = &w.app.session.project;
+    let (first, second) = (&p.film.shots[0], &p.film.shots[1]);
+    assert_eq!(first, &before.film.shots[0], "the other shot is left alone");
+    assert_ne!(second.scene, studio);
+    let there = p.scene_by_id(second.scene).unwrap();
+    assert_eq!(there.level.as_ref().map(|l| l.id.as_str()), Some(FIELDS));
+    assert_eq!(there.name, title);
+    let old = before.scene_by_id(studio).unwrap();
+    let names = |s: &crate::core::Scene| s.kids.iter().map(|k| (k.name.clone(), k.outfit.clone())).collect::<Vec<_>>();
+    assert_eq!(names(there), names(old), "the same kids, dressed the same");
+    assert!(second.roles.iter().all(|r| there.kid(r.kid).is_some() && r.path.is_empty()), "parts go to the kids there; paths stay behind");
+    assert!(second.roles.iter().any(|r| !r.acts.is_empty() || r.hidden) || before.film.shots[1].roles.iter().all(|r| r.acts.is_empty()));
+    assert_eq!(p.scenes.len(), before.scenes.len() + 1);
+    assert_eq!(p.open, there.id, "the shot's scene is open");
+    // The level loads, the kids go to its start and the camera with them.
+    let deadline = std::time::Instant::now();
+    while w.app.session.project.scene_by_id(second_scene(&w)).and_then(|s| s.level.as_ref()).is_some_and(|l| l.origin.is_none()) {
+        assert!(deadline.elapsed().as_secs() < 120, "the level does not load");
+        w.frames(2);
+        std::thread::sleep(std::time::Duration::from_millis(10));
+    }
+    w.settle();
+    w.frames(30);
+    w.shot("film-place");
+    let p = &w.app.session.project;
+    let (shot, scene) = (&p.film.shots[1], p.scene_by_id(second_scene(&w)).unwrap());
+    let kid = Vec3::from(scene.active_kid().unwrap().at.offset);
+    let aim = crate::stage::film::aim(shot, scene, 0.0);
+    assert!(Vec3::from(aim.target).distance(kid) < 12.0, "the camera looks at the kids where the level put them");
+
+    // The first shot to the same map: the scene there is used again.
+    show(&mut w, 1.0);
+    w.frames(4);
+    open_place(&mut w);
+    w.text(&title[..6]);
+    w.frames(4);
+    w.hit(&title);
+    w.frames(4);
+    let p = &w.app.session.project;
+    assert_eq!(p.film.shots[0].scene, p.film.shots[1].scene);
+    assert_eq!(p.scenes.len(), before.scenes.len() + 1);
+    // Undo puts it back where it was, and again the second one.
+    w.press(egui::Key::Z, Modifiers::COMMAND);
+    w.press(egui::Key::Z, Modifiers::COMMAND);
+    let p = &w.app.session.project;
+    assert_eq!(p.film, before.film);
+    assert_eq!(p.scenes.len(), before.scenes.len());
+}
+
+/// Opens the list of places beside "Place" in Details.
+fn open_place(w: &mut Window) {
+    w.hit("Place");
+    w.frames(4);
+}
+
+fn second_scene(w: &Window) -> u64 {
+    w.app.session.project.film.shots[1].scene
+}
+
+#[test]
+fn a_new_shot_can_start_in_another_map_and_the_top_bar_goes_there() {
+    let Some(mut w) = Window::open("film-new-place", SIZES[1].1) else { return };
+    w.settle();
+    sample_film(&mut w);
+    let Some(title) = w.app.lib.level(FIELDS).map(|l| l.title.clone()) else { return };
+    show(&mut w, 1.0);
+    w.frames(4);
+    w.hit("A new shot in another place, with the same kids");
+    w.frames(4);
+    w.text(&title[..6]);
+    w.frames(4);
+    w.shot("film-new-shot-place");
+    w.hit(&title);
+    w.frames(4);
+    let p = &w.app.session.project;
+    assert_eq!(p.film.shots.len(), 3);
+    let new = &p.film.shots[1];
+    assert_eq!(p.scene_by_id(new.scene).and_then(|s| s.level.as_ref()).map(|l| l.id.as_str()), Some(FIELDS));
+    assert_eq!(w.app.sections.film.now(&p.film).map(|n| n.0), Some(1), "the playhead is on the new shot");
+    let (studio, fields) = (p.film.shots[0].scene, new.scene);
+    // Opening the studio scene from the top bar goes to the first shot filmed there.
+    w.app.actions.push(Action::OpenScene(studio));
+    w.frames(4);
+    let p = &w.app.session.project;
+    assert_eq!(w.app.sections.film.now(&p.film).map(|n| n.0), Some(0));
+    assert_eq!(p.open, studio);
+    w.app.actions.push(Action::OpenScene(fields));
+    w.frames(4);
+    assert_eq!(w.app.sections.film.now(&w.app.session.project.film).map(|n| n.0), Some(1));
+}
+
+/// A kid that walks across the studio in the first shot, with the camera following it.
+fn walker(w: &mut Window) -> u64 {
+    sample_film(w);
+    let p = &mut w.app.session.project;
+    let kid = p.scene().kids[0].id;
+    let mark = |t, x, z| film::Mark { t, pos: [x, 0.0, z], yaw_deg: None };
+    let shot = &mut p.film.shots[0];
+    shot.secs = 4.0;
+    let role = shot.role_mut(kid);
+    role.acts.clear();
+    role.path = vec![mark(0.0, 0.0, 0.0), mark(2.0, 0.0, -32.0), mark(3.5, 24.0, -40.0)];
+    kid
+}
+
+#[test]
+fn a_following_camera_keeps_the_walker_in_the_middle() {
+    let Some(mut w) = Window::open("film-follow", SIZES[1].1) else { return };
+    w.settle();
+    let kid = walker(&mut w);
+    show(&mut w, 0.0);
+    w.tab("Details");
+    w.frames(4);
+    w.app.session.project.film.shots[0].camera.follow = Some(kid);
+    w.frames(4);
+    let name = w.app.session.project.find_kid(kid).unwrap().name.clone();
+    w.hit(&format!("Start behind {name}"));
+    w.frames(4);
+    let p = &w.app.session.project;
+    let (shot, scene) = (&p.film.shots[0], p.scene());
+    assert!(shot.camera.turns_with && shot.camera.keys.len() == 1);
+    for t in [0.0, 1.0, 2.0, 3.0, 3.9] {
+        let pose = crate::stage::film::aim(shot, scene, t);
+        let at = Vec3::from(crate::stage::film::place_of(shot.role(kid), scene.kid(kid).unwrap(), t).offset) + Vec3::Y * 7.0;
+        let (eye, ahead) = (Vec3::from(pose.eye), (Vec3::from(pose.target) - Vec3::from(pose.eye)).normalize());
+        let off = ahead.angle_between((at - eye).normalize()).to_degrees();
+        // A 35 mm lens sees about 27 degrees either side of the middle across, 16 up and down.
+        assert!(off < 8.0, "at {t} s the kid is {off} degrees off the middle");
+    }
+    show(&mut w, 2.4);
+    w.frames(30);
+    w.shot("film-follow");
+    // Following changes and undoes as one step.
+    w.press(egui::Key::Z, Modifiers::COMMAND);
+    assert!(!w.app.session.project.film.shots[0].camera.turns_with);
+}
+
+#[test]
+fn the_pace_of_a_walk_sets_how_long_it_takes() {
+    let Some(mut w) = Window::open("film-pace", SIZES[1].1) else { return };
+    w.settle();
+    let kid = walker(&mut w);
+    show(&mut w, 1.0);
+    w.app.sections.film.sel = Sel::Kid(kid);
+    w.tab("Details");
+    w.frames(4);
+    let long = |w: &Window| {
+        let r = w.app.session.project.film.shots[0].role(kid).unwrap().clone();
+        (r.path.last().unwrap().t - r.path[0].t, r.pace_now().unwrap())
+    };
+    let length = 32.0 + (24.0f32 * 24.0 + 8.0 * 8.0).sqrt();
+    for (way, pace, gait) in [("Run", RUN_PACE, Gait::Run), ("Stroll", PACES[0].1, Gait::Walk), ("Jog", PACES[2].1, Gait::Jog)] {
+        w.hit(way);
+        w.frames(3);
+        let (secs, now) = long(&w);
+        assert!((now - pace).abs() < 1e-3, "{way}: {now}");
+        assert!((secs - length / pace).abs() < 1e-3, "{way} takes {secs} s");
+        assert_eq!(Gait::for_speed(now), gait);
+        assert!(w.app.session.project.film.shots[0].secs >= secs, "the shot waits for the kid");
+    }
+    w.shot("film-pace");
+    // A path still to be walked takes the pace too.
+    let role = w.app.session.project.film.shots[0].role_mut(kid);
+    role.path.clear();
+    w.frames(3);
+    w.hit("Run");
+    w.frames(3);
+    assert_eq!(w.app.session.project.film.shots[0].role(kid).unwrap().pace, Some(RUN_PACE));
 }

@@ -47,6 +47,35 @@ wrong and what was done. The last part lists what was found and left alone.
 - **Music gives way under a voice.** Each sound track has a "Gives way" amount. While any other
   track plays, a track with a value above nothing is turned down smoothly (0.3 seconds down, 0.8
   seconds back up, short gaps bridged) in the preview and in the exported mix.
+- **A shot can be filmed somewhere else without making a scene by hand.** Each shot has a
+  "Place" in Details: a searchable list of the studio and every level, the places the project
+  already uses first. Picking one moves only that shot. If a scene already stands there it is
+  used; if not, a scene named after the place is made with copies of the kids of the shot's scene,
+  dressed the same. What each kid does goes to the kid of the same name there (else the next one in
+  order); paths are left behind and the camera starts again in front of the kids, keeping its lens.
+  When the level is still to load, the camera moves with the kids once the level has put them at
+  its start. "Filmed in" beside it picks any scene of the project, for two scenes in one level.
+  The globe button next to "Shot" on the timeline adds a new shot in another place the same way.
+  Undo takes each of these back in one step.
+- **Switching scenes in Film works.** The Film section opens the scene of the shot under the
+  playhead, so the top bar's scene menu used to snap back. Choosing a scene there now moves the
+  playhead to the first shot filmed in it, or says that none is yet. Shot blocks on the timeline
+  name their scene once a film has more than one.
+- **A camera that follows a walk.** "Follows" in a shot's camera settings carries the camera
+  along with a kid. "Turns as it turns" keeps it behind or beside the kid through turns, and
+  "Catches up in" sets a lag (0.4 s when a kid is first chosen) so steps do not jolt the picture.
+  The lag is an average of where the kid was over the last moments, worked out from film time
+  alone, so scrubbing, playing and exporting give the same frames. "Start behind" puts one key a
+  little above and behind the kid. Keys of a following camera are kept relative to the kid at the
+  start of the shot, so dragging the picture or adding a key mid-walk still lands where it was
+  seen. "Looks at" stays as before: the camera keeps its place and only turns.
+- **Walks have a pace.** A kid's details and the bar over the picture while walking offer
+  Stroll (9 units a second), Walk (15.8), Jog (28) and Run (45), and a slider for anything from 2
+  to 80. The path's time follows the pace: a faster walk arrives sooner, and the shot grows when
+  the kid would arrive after its end. Setting the pace of a whole walk retimes every leg; setting
+  it on one mark retimes only the leg to it and moves the later marks with it. The pace is kept
+  with the kid's part, so marks clicked later are laid at it. The gait and clip rate follow as
+  before; "Takes" shows the length and the gait.
 - **Preview this frame** in the export dialog renders the frame at the playhead at the export
   size and quality, with titles burned in, so the file can be judged before it is written.
 

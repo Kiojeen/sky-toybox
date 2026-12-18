@@ -369,6 +369,16 @@ impl Film {
             let (scene, pose) = self.pose_now(cx).unwrap_or_else(|| (cx.session.project.scene().id, staged::pose_of(&stage.camera)));
             self.add_shot(cx, scene, pose, false);
         }
+        let b = icon_button(ui, Icon::World, "A new shot in another place, with the same kids");
+        let mut picked = None;
+        egui::Popup::menu(&b).close_behavior(egui::PopupCloseBehavior::CloseOnClickOutside).show(|ui| {
+            ui.label(Type::Strong.text("New shot in"));
+            picked = super::places::place_list(ui, cx.lib, &cx.session.project, "new-shot-place", None);
+        });
+        if let Some(p) = picked {
+            self.pause(cx);
+            self.add_shot_at(cx, &p);
+        }
         // A narrow panel keeps the pictures and drops the words.
         let short = bar.width() < 660.0;
         let title = ui.add_enabled_ui(some, |ui| if short { icon_button(ui, Icon::Text, "Title") } else { icon_text_button(ui, Icon::Text, "Title") }).inner;
