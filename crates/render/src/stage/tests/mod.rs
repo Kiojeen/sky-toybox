@@ -564,8 +564,8 @@ fn anim_and_outfit_particles_and_lights_are_discovered() {
         i.len()
     };
     let all = drawn(data::kid::pose::CapeLevel::default());
-    let some = drawn(data::kid::pose::CapeLevel { diamonds: 2, frames: 0 });
-    let none = drawn(data::kid::pose::CapeLevel { diamonds: 0, frames: 2 });
+    let some = drawn(data::kid::pose::CapeLevel { level: 2 });
+    let none = drawn(data::kid::pose::CapeLevel { level: 0 });
     assert!(none < some && some < all, "{none} {some} {all}");
     assert!(pt_col[3] > 0.5, "expected active point light intensity, got {}", pt_col[3]);
 }

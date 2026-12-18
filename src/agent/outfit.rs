@@ -70,7 +70,7 @@ impl Director {
             };
             let _ = write!(out, "\n    {}: {name}{dye}", slot.label());
         }
-        let _ = write!(out, "\n    Cape: {} diamonds, {} frames. Height {:.1}{}.", kid.cape.diamonds, kid.cape.frames, kid.height, if kid.chibi { ", chibi" } else { "" });
+        let _ = write!(out, "\n    Cape level {} ({}). Height {:.1}{}.", kid.cape.level, kid.cape.describe().to_lowercase(), kid.height, if kid.chibi { ", chibi" } else { "" });
         out
     }
 

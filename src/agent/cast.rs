@@ -110,10 +110,9 @@ pub struct SetKid {
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct CapeArg {
-    /// Emblems down the back, 0 to 5.
-    diamonds: Option<u8>,
-    /// Frames round them, 0 to 2.
-    frames: Option<u8>,
+    /// The cape's level, 0 to 15: one more diamond for each of the first five, then a frame round
+    /// each diamond in turn from the top, then a third piece on each.
+    level: Option<u8>,
 }
 
 #[derive(Deserialize)]
@@ -379,9 +378,9 @@ impl Director {
             }
         }
         if let Some(cape) = &s.cape {
-            let (d, f) = (cape.diamonds.unwrap_or(kid.cape.diamonds), cape.frames.unwrap_or(kid.cape.frames));
-            ensure!(d <= CapeLevel::DIAMONDS && f <= CapeLevel::FRAMES, "a cape has 0 to {} diamonds and 0 to {} frames", CapeLevel::DIAMONDS, CapeLevel::FRAMES);
-            kid.cape = CapeLevel { diamonds: d, frames: f };
+            let level = cape.level.unwrap_or(kid.cape.level);
+            ensure!(level <= CapeLevel::MAX, "a cape has levels 0 to {}", CapeLevel::MAX);
+            kid.cape = CapeLevel { level };
         }
         if let Some(h) = s.height {
             kid.height = finite("height", h, -2.0, 2.0)?;

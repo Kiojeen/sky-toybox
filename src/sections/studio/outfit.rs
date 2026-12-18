@@ -176,16 +176,15 @@ impl Worn {
     }
 }
 
-/// How many of the emblems down the back of a cape are lit, and how framed. Every cape has levels;
-/// each level lights one diamond, and the levels after the fifth add the frames around them.
+/// The cape's level: each of the first five lights a diamond, and the next five frame them in turn.
 fn cape_level(ui: &mut egui::Ui, cx: &mut Cx) {
     let Some(kid) = cx.session.project.kid_mut() else { return };
     ui.indent("cape-level", |ui| {
-        let mut level = kid.cape;
         section_label(ui, "Cape level");
-        let diamonds: Vec<(u8, String)> = (0..=CapeLevel::DIAMONDS).map(|n| (n, n.to_string())).collect();
-        property_with(ui, "Diamonds", |ui| segmented(ui, &mut level.diamonds, &diamonds.iter().map(|(n, t)| (*n, t.as_str())).collect::<Vec<_>>()));
-        property_with(ui, "Frames", |ui| segmented(ui, &mut level.frames, &[(0, "None"), (1, "One"), (2, "Two")]));
+        let mut level = f32::from(kid.cape.level);
+        slider_row(ui, "Level", &mut level, 0.0..=f32::from(CapeLevel::MAX), f32::from(CapeLevel::MAX), ValueFormat::plain(0));
+        let level = CapeLevel { level: level.round() as u8 };
+        ui.label(Type::Caption.weak(level.describe()));
         if level != kid.cape {
             kid.cape = level;
         }

@@ -232,14 +232,14 @@ fn a_kid_is_dressed_suggested_and_pictured() {
     let Some(mut d) = director("agent outfit") else { return };
     let d = &mut d;
     tool(d, "set_scene", json!({"name": "Studio"})).unwrap();
-    tool(d, "set_kid", json!({"name": "Mo", "starter": true, "cape": {"diamonds": 3, "frames": 1}})).unwrap();
+    tool(d, "set_kid", json!({"name": "Mo", "starter": true, "cape": {"level": 7}})).unwrap();
     let kid = d.project.scenes[0].kids[0].clone();
-    assert_eq!((kid.cape.diamonds, kid.cape.frames), (3, 1));
+    assert_eq!(kid.cape.level, 7);
     let (told, _) = tool(d, "set_kid", json!({"kid": "Mo", "dye": {"Wing": ["#3a7bc8"]}})).unwrap();
     assert!(told.contains("dye") || told.contains("#3a7bc8") || told.contains("3a7bc8"), "{told}");
-    let e = tool(d, "set_kid", json!({"kid": "Mo", "cape": {"diamonds": 9}})).unwrap_err();
-    assert!(e.contains("diamonds"), "{e}");
-    assert_eq!(d.project.scenes[0].kids[0].cape.diamonds, 3);
+    let e = tool(d, "set_kid", json!({"kid": "Mo", "cape": {"level": 99}})).unwrap_err();
+    assert!(e.contains("levels"), "{e}");
+    assert_eq!(d.project.scenes[0].kids[0].cape.level, 7);
 
     let (told, _) = tool(d, "suggest", json!({"kid": "Mo", "by": "looks", "seed": 4, "count": 3})).unwrap();
     let (again, _) = tool(d, "suggest", json!({"kid": "Mo", "by": "looks", "seed": 4, "count": 3})).unwrap();

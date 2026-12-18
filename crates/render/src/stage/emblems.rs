@@ -91,8 +91,8 @@ impl Emblems {
         verts: &mut Vec<ParticleVertexGpu>,
         indices: &mut Vec<u32>,
     ) {
-        for place in self.places.iter().take(level.diamonds as usize) {
-            for piece in place.iter().take(1 + level.frames as usize) {
+        for (n, place) in self.places.iter().enumerate().take(level.diamonds()) {
+            for piece in place.iter().take(level.pieces(n)) {
                 let base = verts.len() as u32;
                 verts.extend(piece.pins.iter().map(|pin| ParticleVertexGpu {
                     pos: to_world.transform_point3(pin.posed(skin)).to_array(),

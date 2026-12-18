@@ -440,23 +440,70 @@ pub const SIZE_RANGE: f32 = 2.0;
 /// `ChibiFormBuff` (`0x1411a4120`) forces both sizing values to this.
 pub const CHIBI_SIZE: f32 = -2.0;
 
-/// How much of the emblems down the back of a cape with levels is lit: how many of the five
-/// there are, and how many frames they have (none, one, two) as the cape levels up.
+/// A cape's level. Each of the first five levels lights one more diamond down the back; each level
+/// after that puts a frame round the next diamond in turn, from the first, and a second round of
+/// them puts a third piece on each. So level 3 is three plain diamonds, level 6 is five with the
+/// first framed, level 7 has two framed, and level 10 has all five framed.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
-#[serde(default)]
+#[serde(from = "CapeLevelFile")]
 pub struct CapeLevel {
-    pub diamonds: u8,
-    pub frames: u8,
+    pub level: u8,
+}
+
+/// What a project file holds: the level, or the diamonds and frames of before.
+#[derive(serde::Deserialize)]
+#[serde(default)]
+struct CapeLevelFile {
+    level: Option<u8>,
+    diamonds: u8,
+    frames: u8,
+}
+
+impl Default for CapeLevelFile {
+    fn default() -> Self {
+        Self { level: None, diamonds: CapeLevel::DIAMONDS, frames: 2 }
+    }
+}
+
+impl From<CapeLevelFile> for CapeLevel {
+    fn from(f: CapeLevelFile) -> Self {
+        let level = f.level.unwrap_or(if f.frames == 0 { f.diamonds } else { Self::DIAMONDS * (f.frames.min(2) + 1) });
+        Self { level: level.min(Self::MAX) }
+    }
 }
 
 impl CapeLevel {
     pub const DIAMONDS: u8 = 5;
-    pub const FRAMES: u8 = 2;
+    /// Every diamond has its own piece, an outer frame and an extra one.
+    pub const MAX: u8 = Self::DIAMONDS * 3;
+
+    /// How many diamonds are lit.
+    pub fn diamonds(self) -> usize {
+        usize::from(self.level.min(Self::DIAMONDS))
+    }
+
+    /// How many pieces the diamond at `index` (from the top) has: the diamond, then its frames.
+    pub fn pieces(self, index: usize) -> usize {
+        let past = usize::from(self.level.saturating_sub(Self::DIAMONDS));
+        1 + (past + usize::from(Self::DIAMONDS) - 1).saturating_sub(index) / usize::from(Self::DIAMONDS)
+    }
+
+    /// What the level looks like, in a few words.
+    pub fn describe(self) -> String {
+        let framed = usize::from(self.level.saturating_sub(Self::DIAMONDS));
+        match (self.level, framed) {
+            (0, _) => "No diamonds".into(),
+            (1, _) => "One diamond".into(),
+            (l, 0) => format!("{l} diamonds"),
+            (_, f) if f < 5 => format!("Five diamonds, {f} with a frame"),
+            (_, f) => format!("Five diamonds, {} with a second frame", f - 5),
+        }
+    }
 }
 
 impl Default for CapeLevel {
     fn default() -> Self {
-        Self { diamonds: Self::DIAMONDS, frames: Self::FRAMES }
+        Self { level: Self::MAX }
     }
 }
 
@@ -561,5 +608,38 @@ mod tests {
         old.as_object_mut().unwrap().remove("prop_in_hand");
         let old: CustomPoseState = serde_json::from_value(old).unwrap();
         assert!(!old.prop_in_hand);
+    }
+}
+
+#[cfg(test)]
+mod cape_level_tests {
+    use super::CapeLevel;
+
+    /// Diamonds, then a frame round each in turn from the top, then a third piece on each.
+    #[test]
+    fn a_cape_levels_up_one_diamond_and_then_one_frame_at_a_time() {
+        let at = |level| {
+            let c = CapeLevel { level };
+            (c.diamonds(), (0..5).map(|i| c.pieces(i)).collect::<Vec<_>>())
+        };
+        assert_eq!(at(0).0, 0);
+        assert_eq!(at(1), (1, vec![1, 1, 1, 1, 1]));
+        assert_eq!(at(3), (3, vec![1, 1, 1, 1, 1]));
+        assert_eq!(at(5), (5, vec![1, 1, 1, 1, 1]));
+        assert_eq!(at(6), (5, vec![2, 1, 1, 1, 1]));
+        assert_eq!(at(7), (5, vec![2, 2, 1, 1, 1]));
+        assert_eq!(at(10), (5, vec![2, 2, 2, 2, 2]));
+        assert_eq!(at(11), (5, vec![3, 2, 2, 2, 2]));
+        assert_eq!(at(15), (5, vec![3, 3, 3, 3, 3]));
+    }
+
+    #[test]
+    fn older_files_with_diamonds_and_frames_still_load() {
+        let old = |s: &str| serde_json::from_str::<CapeLevel>(s).unwrap().level;
+        assert_eq!(old(r#"{"diamonds":3,"frames":0}"#), 3);
+        assert_eq!(old(r#"{"diamonds":5,"frames":2}"#), 15);
+        assert_eq!(old(r#"{"level":8}"#), 8);
+        assert_eq!(old("{}"), 15);
+        assert_eq!(old(r#"{"level":99}"#), 15);
     }
 }

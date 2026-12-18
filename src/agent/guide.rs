@@ -59,7 +59,7 @@ A way of working: `set_sheet` (name, bpm, key, layers); `set_notes` a few bars a
 
 KIDS AND OUTFITS
 `set_kid` with only `scene` and `kid` says what the kid wears. `find clothes` lists pieces by slot (Body is pants, Wing capes, Hat hair accessories, Horn head accessories), `find dyes` the dye bench. \
-`wear` puts pieces on, `take_off` takes a slot off, `starter` begins again, `dye` takes #colours or dye names, and `cape` sets the emblems of a cape with levels (0 to 5 diamonds, 0 to 2 frames). \
+`wear` puts pieces on, `take_off` takes a slot off, `starter` begins again, `dye` takes #colours or dye names, and `cape` sets the level of the cape (`level` 0 to 15: levels 1 to 5 light that many diamonds, 6 to 10 put a frame round each diamond in turn from the top, 11 to 15 a third piece). \
 `suggest` asks the app's engine: looks, pieces for one slot, a look around a colour, the dice, or a score, with a mode, a seed and slots to lock; nothing changes until `wear` names a result. \
 `portrait` pictures a kid from several angles, in an emote, under a light: `angles` [0, 90, 180, -90] goes all the way round. A studio backdrop with `Studio Neutral` light shows colours best. \
 `find spirits` lists the spirits and guides that can be worn whole, and `set_kid` `as_spirit` dresses a kid as one (wear and dye come after it). \
