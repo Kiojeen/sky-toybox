@@ -175,6 +175,35 @@ fn edits_blend_while_playing() {
 }
 
 #[test]
+fn the_background_track_plays_under_the_decks_and_is_never_cut_by_them() {
+    let mut b = Bench::new();
+    b.send([Cmd::BedLoad(Some(flat(30.0, 0.2))), Cmd::BedPlay(true, 0.0)]);
+    let alone = b.run(2_000);
+    assert!((alone[1_999] - 0.2).abs() < 1e-3, "{}", alone[1_999]);
+    assert!(b.desk.sounding());
+    // A deck plays over it, stops, and the track goes on.
+    b.send([Cmd::Load(Some(flat(2.0, 0.3)), 0.3, 1), Cmd::Play(2)]);
+    let over = b.run(2_000);
+    assert!((over[1_999] - 0.5).abs() < 1e-3, "{}", over[1_999]);
+    b.send([Cmd::Stop(3)]);
+    let after = b.run(4_000);
+    assert!((after[3_999] - 0.2).abs() < 1e-3);
+    assert!(b.shared.bed.load(Ordering::Relaxed) != 0, "its position is told");
+    // Ducked, then paused: nothing is left to play, and the output may close.
+    b.send([Cmd::BedDuck(true)]);
+    b.run(48_000);
+    assert!(!b.desk.sounding());
+    // Only the bed is under a count of allocations that must stay zero, even with a swap.
+    let mut out = [[0.0f32; 2]; 700];
+    b.send([Cmd::BedDuck(false), Cmd::BedLevel(0.5)]);
+    assert_eq!(watched(|| (0..40).for_each(|_| b.desk.fill(&mut out, 0))), 0);
+    let new = flat(20.0, 0.1);
+    b.send([Cmd::BedLoad(Some(new)), Cmd::BedSeek(3.0), Cmd::BedPlay(false, 0.2)]);
+    assert_eq!(watched(|| (0..40).for_each(|_| b.desk.fill(&mut out, 0))), 0);
+    assert!(b.trash.try_recv().is_ok(), "the old track is freed elsewhere");
+}
+
+#[test]
 fn the_callback_never_allocates_or_frees() {
     let mut b = Bench::new();
     let sounds: Vec<_> = (0..4).map(|_| hum(0.3)).collect();

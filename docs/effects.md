@@ -240,6 +240,38 @@ CPU, in WGSL, and when exporting. One phase per animal drives everything.
 Far animals are drawn up to twice their size between 50 and 100 m, so they stay visible. In the game
 the phase comes from the flight code; `VertexMotion::beat` holds rates we chose by eye.
 
+## Portals in Home
+
+Home's seven gates stand open, each an arch with a picture of its world in the opening. The level
+has no mesh for the picture. A `Portal` object is a card (a flat rectangle) with a `portalType`: 1
+to 7 are Dawn, Day, Rain, Sunset, Dusk, Night and Storm, and the picture is that tile of the
+3 by 3 `Portal` texture sheet. Types 9, 10 and 12 are not in Home's arches (12 is the hidden gate
+in Main Street) and are not drawn here. The object also has `textureBrightness`,
+`hightlightIntensity` (Storm has none), `pulseIntensity`, `flipX`/`flipY`,
+`addGroundReflection` (never set in Home) and a sound.
+
+What was missing when the portals looked like small ragged blobs that did not fill their arches:
+
+- The cards were drawn at the size the level gives them, which is the size of the picture and not of
+  the opening, and they sat with their lower edge in the snow. They are now 1.4 times wider,
+  1.25 times taller and lowered a little (`portal_fit`), so that the arch's stones cover the edges
+  and the picture fills the opening to the lintel.
+- The edge was the game's formula for portals that float in the open: an alpha that falls off with
+  the square of the distance from the centre, which is a blob. In a gate it cuts the corners off.
+  Cards now fade over a soft, ragged rim from a rounded rectangle instead.
+- The picture was stretched over a card that is taller than wide; it is cropped to the card's
+  proportions and ripples slowly.
+- `textureBrightness` and `hightlightIntensity` were not read; they set the brightness and the
+  strength of the shine at the rim.
+- The game's portal shader (read from its SPIR-V, not copied) also bends the radius with the angle
+  by three sines, adds a sparkle from a noise texture, and fades where it meets a surface. The
+  card version has the sparkle and the ragged rim; the radius bend and the depth fade are only in
+  the version for portals that float, which is the one the game's live view uses.
+
+Not known: the real size of the card against its arch, and whether the game maps type 7 to the
+Storm tile; the picture of the Storm gate is behind closed doors in a rock, so it is not seen
+from outside either. Both the card size and the tile numbers are a fit to what is on screen.
+
 ## Others
 
 * **Wireframe**: edges from barycentric coordinates, `ss(width, width + feather)`.

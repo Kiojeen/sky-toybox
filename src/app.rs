@@ -1,6 +1,7 @@
 //! The app: owns what the sections share, runs a frame, and carries out actions.
 
 use crate::core::cx::Notes;
+use crate::core::level_music::{self, LevelMusic};
 use crate::core::session::{EXTENSION, projects_dir};
 use crate::core::{Action, Audio, Cx, DIRS, Example, Jobs, Library, Pick, Prefs, Project, Scene, Section, Session, pick, thumbs};
 use crate::sections::Sections;
@@ -37,6 +38,7 @@ pub struct App {
     pub notes: Notes,
     pub actions: Vec<Action>,
     pub audio: Audio,
+    level_music: LevelMusic,
     pub stage: Stage,
     pub sections: Sections,
     pub shell: Shell,
@@ -77,6 +79,7 @@ impl App {
             notes: Notes::default(),
             actions: Vec::new(),
             audio: Audio::default(),
+            level_music: LevelMusic::default(),
             started: now,
             last: now,
             typing: None,
@@ -112,6 +115,7 @@ impl App {
                 Err(t) => self.notes.error(t),
             }
         }
+        self.play_level_music(&ctx, dt);
         self.keep_history(&ctx);
         self.keep_prefs(false);
         self.set_title(&ctx);
@@ -138,6 +142,15 @@ impl App {
             now: self.started.elapsed().as_secs_f64(),
         };
         f(&mut cx, &mut self.stage, &mut self.sections, &mut self.shell)
+    }
+
+    /// The level on the stage has music of its own, which goes on behind what the sections do.
+    fn play_level_music(&mut self, ctx: &egui::Context, dt: f32) {
+        let busy = self.audio.player.is_playing() || self.sections.music.sounding();
+        let input = level_music::Input { section: self.section, busy };
+        let mut music = std::mem::take(&mut self.level_music);
+        self.with_cx(ctx, dt, |cx, _, _, _| music.update(cx, &input));
+        self.level_music = music;
     }
 
     fn keep_history(&mut self, ctx: &egui::Context) {

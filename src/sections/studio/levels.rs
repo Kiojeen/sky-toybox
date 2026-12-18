@@ -51,6 +51,7 @@ impl Levels {
             search_field_id(ui, &mut self.text, "Search levels, spirits, realms", Some(egui::Id::unique("level-search")), ui.available_width());
         });
         self.tour_row(ui, cx, stage);
+        super::level_music::card(ui, cx);
         if self.icons.is_none() && let Some(w) = &cx.lib.world {
             self.icons = Some(w.landmarks.iter().filter(|l| !l.icon.is_empty()).map(|l| (l.level.clone(), l.icon.clone())).collect());
         }

@@ -15,6 +15,7 @@ pub mod crash;
 pub mod cx;
 pub mod icons;
 pub mod jobs;
+pub mod level_music;
 pub mod library;
 pub mod pick;
 pub mod pixels;

@@ -142,9 +142,9 @@ fn all() -> Vec<Tool> {
     vec![
         t("guide", "Guide", true, "How to make a film here: units, directions, cameras, light, and a way of working. Read it once before anything else.", object(json!({}), &[])),
         t("find", "Find material", true,
-            "Searches what the game has. levels, emotes, clips (single movements, as pack/name), clothes (with the slot, and whether they take dye), dyes (the bench's colours), props, sounds (as Bank/name), instruments of music, sheets (yours, the project's and tunes) and textures need no scene. spots (the game's own camera places), lights and things (buildings and objects, with where they stand) belong to a scene's level.",
+            "Searches what the game has. levels, music (what each level plays, best first, with the sound to give set_sound; the query is a level or realm), emotes, clips (single movements, as pack/name), clothes (with the slot, and whether they take dye), dyes (the bench's colours), props, sounds (as Bank/name), instruments of music, sheets (yours, the project's and tunes) and textures need no scene. spots (the game's own camera places), lights and things (buildings and objects, with where they stand) belong to a scene's level.",
             object(json!({
-                "what": one_of(&["levels", "emotes", "clips", "clothes", "dyes", "props", "sounds", "instruments", "sheets", "textures", "spots", "lights", "things"], "What to search"),
+                "what": one_of(&["levels", "music", "emotes", "clips", "clothes", "dyes", "props", "sounds", "instruments", "sheets", "textures", "spots", "lights", "things"], "What to search"),
                 "query": text("Words that all have to fit: part of a name, a slot such as Wing, a season, a realm, Music"),
                 "scene": named("For spots, lights and things: the scene"),
                 "near": place("For spots and things: nearest to here first"),

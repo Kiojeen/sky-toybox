@@ -35,14 +35,27 @@ pub fn collect(level: &str, data: &[u8]) -> Result<LevelFacts> {
             || SOUND_FIELDS.iter().any(|(c, ..)| *c == class)
     };
     let scan = Scan::new(data, wanted)?;
-    let mut sounds: BTreeMap<(&str, SoundSource), usize> = BTreeMap::new();
+    let mut sounds: BTreeMap<(&str, SoundSource), LevelSound> = BTreeMap::new();
     let mut npcs = Vec::new();
     for r in &scan.records {
         if let Some((_, field, source)) = SOUND_FIELDS.iter().find(|(c, ..)| *c == r.class) {
             // A few names in the levels end in a stray space or line break.
             let name = scan.get(r, field).and_then(Val::str).unwrap_or("").trim();
-            if !name.is_empty() {
-                *sounds.entry((name, *source)).or_default() += 1;
+            if name.is_empty() {
+                continue;
+            }
+            let used = sounds.entry((name, *source)).or_insert_with(|| LevelSound::new(name, *source, 0));
+            used.count += 1;
+            if r.class == "PlayMusic" && !used.auto {
+                // The first cue with a start of its own decides how loud and how slow it comes in.
+                let auto = scan.get(r, "autoStart").and_then(Val::flag).unwrap_or(false);
+                let volume = scan.get(r, "volume").and_then(Val::f32).filter(|v| (0.0..=2.0).contains(v));
+                let fade = scan.get(r, "fadeTime").and_then(Val::f32).filter(|v| (0.0..=60.0).contains(v));
+                if auto || used.count == 1 {
+                    used.auto = auto;
+                    used.volume = volume.unwrap_or(1.0).min(1.0);
+                    used.fade = fade.unwrap_or(1.0);
+                }
             }
         } else if r.class == "Npc"
             && let Some(name) = scan.get(r, "defName").and_then(Val::str).filter(|n| !n.is_empty())
@@ -52,8 +65,7 @@ pub fn collect(level: &str, data: &[u8]) -> Result<LevelFacts> {
     }
     npcs.sort();
     npcs.dedup();
-    let mut sounds: Vec<LevelSound> =
-        sounds.into_iter().map(|((e, source), count)| LevelSound { event: e.to_string(), source, count }).collect();
+    let mut sounds: Vec<LevelSound> = sounds.into_values().collect();
     sounds.sort_by(|a, b| b.count.cmp(&a.count).then_with(|| a.event.cmp(&b.event)));
     Ok(LevelFacts {
         level: level.to_string(),
@@ -120,12 +132,12 @@ mod tests {
     fn counts_sounds_and_lists_npcs() {
         let mut b = Builder::default();
         let emitter = b.class("SoundEmitter", &[("soundName", 1, 0, 0)]);
-        let music = b.class("PlayMusic", &[("volume", 0, 4, 0), ("music", 1, 0, 0)]);
+        let music = b.class("PlayMusic", &[("autoStart", 0, 1, 0), ("volume", 0, 4, 0), ("music", 1, 0, 0)]);
         let npc = b.class("Npc", &[("defName", 1, 0, 0)]);
         for name in ["wind\0", "wind \0", "\0", "sea\0"] {
             b.object(emitter, "", &[name.as_bytes()]);
         }
-        b.object(music, "", &[&[0; 4], b"theme\0"]);
+        b.object(music, "", &[&[1], &0.5f32.to_le_bytes(), b"theme\0"]);
         for name in ["hop\0", "hop\0", "\0"] {
             b.object(npc, "", &[name.as_bytes()]);
         }
@@ -133,7 +145,9 @@ mod tests {
         assert_eq!(facts.npcs, ["hop"]);
         assert_eq!((facts.sounds[0].event.as_str(), facts.sounds[0].count), ("wind", 2));
         assert_eq!(facts.sounds.len(), 3);
-        assert!(facts.sounds.iter().any(|s| s.event == "theme" && s.source == SoundSource::Music));
+        let theme = facts.sounds.iter().find(|s| s.event == "theme" && s.source == SoundSource::Music).unwrap();
+        assert!(theme.auto && theme.volume == 0.5);
+        assert!(!facts.sounds.iter().find(|s| s.event == "wind").unwrap().auto);
         assert!(facts.cameras.is_empty() && facts.creatures.is_empty());
     }
 

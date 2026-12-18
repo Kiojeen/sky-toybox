@@ -15,13 +15,15 @@ use std::sync::Arc;
 pub struct Audio {
     pub player: Player,
     pub pool: Arc<Pool>,
+    /// What the panel of levels and the agent see of the level's music, and ask of it.
+    pub level_music: super::level_music::Link,
 }
 
 impl Default for Audio {
     fn default() -> Self {
         // Tests keep time but never open a sound card.
         let player = if cfg!(test) { Player::silent() } else { Player::new() };
-        Self { player, pool: Arc::default() }
+        Self { player, pool: Arc::default(), level_music: Default::default() }
     }
 }
 

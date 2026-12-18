@@ -313,6 +313,11 @@ impl<'a> Val<'a> {
     pub fn u32(self) -> Option<u32> {
         if let Val::Raw(b) = self { u32_at(b, 0).ok() } else { None }
     }
+
+    /// A one-byte truth value.
+    pub fn flag(self) -> Option<bool> {
+        if let Val::Raw(b) = self { b.first().map(|&b| b != 0) } else { None }
+    }
 }
 
 #[cfg(test)]

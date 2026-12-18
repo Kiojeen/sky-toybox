@@ -23,7 +23,7 @@ What the agent looks at, pictures of the game among it, goes to whoever runs the
 | Tools | For |
 | :-- | :-- |
 | `guide` | Units, directions, cameras, light, and a way of working. Agents should read it first |
-| `find` | Levels, emotes (the project's own animations too), clips, clothes (with their dyes, and for an instrument or tool the clips of taking it out, playing and putting it away), dyes, spirits and guides that can be worn whole, props, sounds, instruments, sheets, textures; spots, lights and things of one level |
+| `find` | Levels, the music each level plays (`music`), emotes (the project's own animations too), clips, clothes (with their dyes, and for an instrument or tool the clips of taking it out, playing and putting it away), dyes, spirits and guides that can be worn whole, props, sounds, instruments, sheets, textures; spots, lights and things of one level |
 | `set_film`, `set_scene`, `set_kid`, `set_prop`, `set_shot`, `set_title`, `set_sound` | Make a thing, or change the one that is named. `set_kid` also dresses: as one of the spirits (`as_spirit`), pieces on and off, dyes by hex or bench name, size, cape level, the starter outfit. `set_sound` takes the sheet at hand |
 | `look`, `preview`, `listen` | Pictures of a place, pictures of the film, and how loud a sound (or the sheet at hand) is as it goes on |
 | `film`, `remove`, `undo` | The film in words; taking things out; taking back a change (`what: sheet` for the music) |

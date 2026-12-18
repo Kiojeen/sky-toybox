@@ -215,6 +215,11 @@ impl Music {
     pub fn has_played(&self) -> bool {
         self.room.pad.last.is_some()
     }
+
+    /// A sheet is playing, in the app or in the game.
+    pub fn sounding(&self) -> bool {
+        self.room.moving()
+    }
 }
 
 /// Colours that tell layers apart, the first being the accent.

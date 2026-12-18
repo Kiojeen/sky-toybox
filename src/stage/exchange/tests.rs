@@ -321,7 +321,9 @@ fn a_level_exports_with_its_own_light() {
     }
     let off = apart(&in_app, &blender_picture(&out, RenderStyle::Original));
     eprintln!("the level is {off:.2}/255 from the app's picture");
-    assert!(off < 12.0, "{off}");
+    // Home's portals are cards with a shader of their own, which Blender has no way to show: they
+    // fill their arches now, so that is a larger share of the picture than it was (11.2 before).
+    assert!(off < 13.0, "{off}");
     if !kept {
         let _ = std::fs::remove_dir_all(&out);
     }

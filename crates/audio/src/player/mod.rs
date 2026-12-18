@@ -5,6 +5,9 @@
 //! frames, for the Audio section. [`Player::mix`] is a film's [`Mix`], in seconds. Starting one
 //! pauses the other, and each keeps its own place.
 //!
+//! [`Player::bed`] is a third lane for one track that goes round behind the others, such as the
+//! music of a level. It never stops the decks and they never stop it.
+//!
 //! [`Player::set_live`] puts an instrument on top of both. While [`Player::hold`] is on, the output
 //! stays open with a short buffer, so that a key is heard as soon as the device allows.
 //!
@@ -12,6 +15,7 @@
 //! wait for it: they only leave a note for the thread that owns the stream. Positions are where
 //! the ear is, with the device's delay taken off, and run smoothly between two callbacks.
 
+mod bed;
 mod desk;
 mod live;
 mod output;
@@ -19,7 +23,7 @@ mod shared;
 #[cfg(test)]
 mod tests;
 
-use std::sync::atomic::Ordering;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::{Sender, channel};
 use std::sync::{Arc, Mutex, MutexGuard};
 use std::thread::JoinHandle;
@@ -48,6 +52,7 @@ pub struct Status {
 pub struct Player {
     pub sound: SoundDeck,
     pub mix: MixDeck,
+    pub bed: BedDeck,
     line: Arc<Line>,
 }
 
@@ -114,6 +119,7 @@ impl Player {
         Self {
             sound: SoundDeck { line: Arc::clone(&line), wish: Arc::default() },
             mix: MixDeck { line: Arc::clone(&line), wish: Arc::default() },
+            bed: BedDeck { line: Arc::clone(&line), playing: Arc::default() },
             line,
         }
     }
@@ -297,5 +303,56 @@ impl MixDeck {
     /// The moment of the film that is heard now: show the picture for this time.
     pub fn position(&self) -> f64 {
         lock(&self.wish).position(&self.line.shared.mix, self.line.shared.now())
+    }
+}
+
+/// One track that goes round behind everything else. It takes the app's volume like the rest.
+#[derive(Clone)]
+pub struct BedDeck {
+    line: Arc<Line>,
+    playing: Arc<AtomicBool>,
+}
+
+impl BedDeck {
+    /// Puts a track in, silent and at its start; `None` takes it out.
+    pub fn load(&self, pcm: Option<Arc<Pcm>>) {
+        self.line.send(Cmd::BedLoad(pcm));
+    }
+
+    /// Plays from where it is, coming in over `fade` seconds.
+    pub fn play(&self, fade: f32) {
+        self.playing.store(true, Ordering::Relaxed);
+        self.line.send(Cmd::BedPlay(true, fade));
+    }
+
+    /// Goes out over `fade` seconds and waits where it is.
+    pub fn pause(&self, fade: f32) {
+        self.playing.store(false, Ordering::Relaxed);
+        self.line.send(Cmd::BedPlay(false, fade));
+    }
+
+    /// 0 to 1, on top of the app's volume.
+    pub fn set_level(&self, level: f32) {
+        self.line.send(Cmd::BedLevel(level));
+    }
+
+    /// Goes quiet while something else is heard, and returns after. A track that is ducked is
+    /// still asked to play.
+    pub fn duck(&self, on: bool) {
+        self.line.send(Cmd::BedDuck(on));
+    }
+
+    pub fn seek(&self, secs: f64) {
+        self.line.send(Cmd::BedSeek(secs.max(0.0)));
+    }
+
+    /// Asked to play and not paused. Says nothing about whether it is ducked.
+    pub fn is_playing(&self) -> bool {
+        self.playing.load(Ordering::Relaxed)
+    }
+
+    /// Seconds into the track, as of the last block the output made.
+    pub fn position(&self) -> f64 {
+        f64::from_bits(self.line.shared.bed.load(Ordering::Relaxed))
     }
 }

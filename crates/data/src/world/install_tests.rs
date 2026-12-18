@@ -212,6 +212,25 @@ fn sounds_resolve() {
 }
 
 #[test]
+fn levels_have_music() {
+    let Some(w) = world("world::levels_have_music") else { return };
+    let levels = discover_levels(&assets_dir(&game_root("levels").unwrap()));
+    let (mut themed, mut automatic, mut none) = (0, 0, Vec::new());
+    for l in &levels {
+        let tracks = w.sounds.level_music(&l.id);
+        match tracks.first() {
+            Some(t) if t.is_ambient() => themed += 1,
+            _ => none.push(l.id.as_str()),
+        }
+        automatic += tracks.first().is_some_and(|t| t.auto) as usize;
+    }
+    eprintln!("{themed} of {} levels have a theme, {automatic} start one by themselves; none for {none:?}", levels.len());
+    assert!(themed >= 80 && automatic >= 25);
+    let prairie = w.sounds.level_music("Prairie_Cave");
+    assert!(prairie[0].auto && prairie[0].path.ends_with("/dayhub"), "{:?}", prairie.first());
+}
+
+#[test]
 fn other_languages_load() {
     let Some(root) = game_root("world::other_languages_load") else { return };
     let all = strings::languages(&root);

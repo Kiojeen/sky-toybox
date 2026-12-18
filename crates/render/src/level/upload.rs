@@ -444,7 +444,7 @@ fn special(o: &mut ObjectGpu, p: &MaterialParams, family: ShaderFamily, card: bo
         }
         Some(Special::Aura) => Some(11),
         Some(Special::Portal { glow, edge, tile }) => {
-            (o.glow, o.fade) = ([glow, edge, 0.0, 0.0], [tile[0], tile[1], tile[2], 0.0]);
+            (o.glow, o.fade) = ([glow, edge, 0.0, 0.0], [tile[0], tile[1], tile[2], tile[3]]);
             Some(12)
         }
         Some(Special::Trail) => Some(13),

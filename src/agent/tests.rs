@@ -301,3 +301,16 @@ fn spirits_are_worn_and_instruments_bring_their_clips() {
     assert!(take_out.contains('/'), "{harp}");
     tool(d, "set_kid", json!({"kid": "Mo", "emote": take_out})).unwrap();
 }
+
+#[test]
+fn levels_tell_their_music() {
+    let Some(mut d) = director("agent level music") else { return };
+    let (text, _) = tool(&mut d, "find", json!({"what": "music", "query": "Prairie_Cave"})).unwrap();
+    assert!(text.contains("Dayhub (theme, starts by itself;"), "{text}");
+    assert!(text.contains("while the level is open in the app"), "{text}");
+    // The sound named there is one that set_sound takes.
+    let sound = text.split("starts by itself; ").nth(1).and_then(|s| s.split(',').next()).unwrap();
+    assert!(sound.contains('/'), "{sound}");
+    let (all, _) = tool(&mut d, "find", json!({"what": "music", "limit": 400})).unwrap();
+    assert!(all.lines().filter(|l| l.contains("no music of its own")).count() <= 5, "{all}");
+}

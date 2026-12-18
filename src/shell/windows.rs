@@ -96,6 +96,16 @@ fn unsaved(app: &mut App, ctx: &egui::Context) {
     }
 }
 
+/// The music of the open level.
+fn level_music(app: &mut App, ui: &mut egui::Ui) {
+    section_label(ui, "Level music");
+    toggle_row(ui, "Play the level's own music", &mut app.prefs.level_music.on);
+    ui.add_enabled_ui(app.prefs.level_music.on, |ui| {
+        slider_row(ui, "Volume", &mut app.prefs.level_music.volume, 0.0..=1.0, 0.6, ValueFormat::PERCENT);
+    });
+    hint(ui, "A level plays the music the game gives it while it is open, and fades it out when you leave. It waits while a sheet or a sound plays.");
+}
+
 fn preferences(app: &mut App, ui: &mut egui::Ui) {
     let s = &mut app.shell.prefs_ui;
     let tab = tab_strip(ui, s.tab, &[(Tab::General, "General"), (Tab::Look, "Look"), (Tab::Keys, "Keys"), (Tab::Agents, "Agents")]);
@@ -141,6 +151,7 @@ fn preferences(app: &mut App, ui: &mut egui::Ui) {
             section_label(ui, "Walking and flying");
             toggle_row(ui, "Endless flaps", &mut app.prefs.endless_flaps);
             hint(ui, "The cape's light never runs out, so the kid can flap and dive for as long as it likes.");
+            level_music(app, ui);
         }
         Tab::Look => {
             let before = (app.prefs.theme, app.prefs.accent, app.prefs.font_size, app.prefs.ui_scale);

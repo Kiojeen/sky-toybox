@@ -162,12 +162,41 @@ fn kid(i: MeshOut, front: bool) -> Surface {
     return Surface(c, base.a * obj.tint.a * obj.anim.z);
 }
 
-fn portal(i: MeshOut) -> Surface {
+// The portals of a level stand on a card of the level's own making, so the picture has to fill
+// the gate: the world beyond ripples slowly, its rim shines and sparkles, and the stones that
+// stand in front of the card's edges do the rest of the shaping. `obj.fade`: where the picture is
+// on its sheet (left, top, size) and the card's width over its height.
+fn portal_card(i: MeshOut) -> Surface {
     let obj = objects[i.object];
     let time = frame.eye.w;
-    // Part of a picture of several: where it starts and how big it is.
     let part = obj.fade;
-    let place = textureSampleLevel(tex_diffuse1, samp, part.xy + i.uv01.zw * select(1.0, part.z, part.z > 0.0), 0.0).rgb;
+    // Across and up the card, from -1 to 1.
+    let p = vec2f(i.uv01.x * 2.0 - 1.0, 1.0 - i.uv01.y * 2.0);
+    // The picture is square and the gate is not: show the middle of it, as the gate frames it.
+    let crop = vec2f(min(part.w, 1.0), min(1.0 / max(part.w, 0.05), 1.0)) * 0.9;
+    let swirl = vec2f(sin(time * 1.3 + p.y * 5.0), cos(time * 1.1 + p.x * 4.0 + p.y * 2.0)) * 0.012;
+    let at = clamp(vec2f(0.5) + (vec2f(p.x, -p.y) * 0.5 + swirl) * crop, vec2f(0.02), vec2f(0.98));
+    let place = textureSampleLevel(tex_diffuse1, samp, part.xy + at * part.z, 0.0).rgb;
+    // 0 in the middle, 1 at the edge, a rounded box rather than an oval.
+    let q = pow(abs(p), vec2f(4.0));
+    let box = pow(q.x + q.y, 0.25);
+    let ragged = wisps(p * 3.0 + vec2f(0.0, -time * 0.4)) - 0.5;
+    let alpha = smoothstep(0.0, 0.22, 1.0 - box + ragged * 0.1);
+    let rim = pow(box, 4.0);
+    let sparkle = pow(wisps(p * 14.0 + vec2f(0.0, -time * 0.5)), 6.0) * (0.25 + rim);
+    var c = place * max(1.75 + 0.25 * sin(time * 2.0 + p.y * 3.0), 1.0) * obj.glow.x * sqrt(max(luminance(frame.sky_color.rgb), 0.02));
+    c *= 1.0 + rim * obj.glow.y * 2.5;
+    c += vec3f(sparkle * 0.4 * obj.glow.x);
+    return Surface(clamp(c, vec3f(0.0), vec3f(1.0)), alpha);
+}
+
+fn portal(i: MeshOut) -> Surface {
+    let obj = objects[i.object];
+    if obj.fade.z > 0.0 {
+        return portal_card(i);
+    }
+    let time = frame.eye.w;
+    let place = textureSampleLevel(tex_diffuse1, samp, i.uv01.zw, 0.0).rgb;
     let p = i.uv01.xy * 2.0 - 1.0;
     let r2 = dot(p, p);
     let around = atan2(p.y, p.x);
