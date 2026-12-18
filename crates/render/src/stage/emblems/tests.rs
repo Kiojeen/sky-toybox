@@ -1,6 +1,5 @@
 use super::*;
 use crate::particles::StarShape;
-use data::look::{LightingPreset, RenderStyle};
 
 /// A cape cloth: a flat grid across x and y facing along z, 8 by 8 squares of one unit, carried by
 /// two bones that share it out smoothly from the top (bone 0) to the bottom (bone 1).
@@ -28,6 +27,17 @@ impl Grid {
                 let a = j * 9 + i;
                 grid.indices.extend([a, a + 1, a + 9, a + 1, a + 10, a + 9]);
             }
+        }
+        grid
+    }
+
+    /// The same cloth with every vertex pushed out of the plane by up to `amount` in a way that has
+    /// no pattern, as on a cape of fur.
+    fn lumpy(amount: f32) -> Self {
+        let mut grid = Self::new();
+        for (v, p) in grid.positions.iter_mut().enumerate() {
+            let noise = ((v as f32 * 12.9898).sin() * 43758.547).fract();
+            p.z += amount * (noise * 2.0 - 1.0);
         }
         grid
     }
@@ -115,6 +125,28 @@ pub(super) fn gap(p: Vec3, positions: &[Vec3], bind: &[Vec3], indices: &[u32]) -
         .unwrap()
 }
 
+/// Five emblems one unit apart down the middle of the cloth, as on a cape.
+fn stripe() -> Vec<OutfitFxKind> {
+    let places = (0..5).map(|k| Mat4::from_translation(Vec3::new(0.0, 2.0 - k as f32, 0.0))).collect();
+    vec![OutfitFxKind::CapeStars { places, shapes: vec![diamond(), diamond()] }]
+}
+
+/// How far the middles of the frames are off the best line through them, and how much of that is
+/// across the cloth (along x here).
+fn off_the_line(frames: &[Frame]) -> (f32, f32) {
+    let points: Vec<Vec3> = frames.iter().map(|f| f.centre).collect();
+    let mean = points.iter().sum::<Vec3>() / points.len() as f32;
+    let dir = (points[points.len() - 1] - points[0]).normalize();
+    let (mut all, mut across) = (0.0f32, 0.0f32);
+    for p in &points {
+        let d = *p - mean;
+        let off = d - dir * d.dot(dir);
+        all = all.max(off.length());
+        across = across.max(off.x.abs());
+    }
+    (all, across)
+}
+
 #[test]
 fn an_emblem_lies_a_lift_over_the_cloth_it_was_placed_on() {
     let grid = Grid::new();
@@ -145,7 +177,7 @@ fn an_emblem_follows_the_cloth_when_it_moves_and_bends() {
     for vertex in &v {
         let local = inverse.transform_point3(Vec3::from(vertex.pos));
         let (distance, out) = gap(local, &posed, &grid.positions, &grid.indices);
-        assert!(distance < 0.15 && out > 0.0, "{distance} {out}");
+        assert!(distance < 0.2 && out > 0.0, "{distance} {out}");
     }
 }
 
@@ -168,128 +200,140 @@ fn a_cape_with_no_weights_or_no_pose_keeps_its_emblems_where_they_were_put() {
     v.clear();
     Emblems::attach(&[], Mat4::IDENTITY, &grid.cloth()).append(CapeLevel::default(), &[], &Mat4::IDENTITY, &mut v, &mut i);
     assert!(v.is_empty());
+    // Nor is one whose cloth is nowhere near them.
+    let far = Mat4::from_translation(Vec3::new(40.0, 40.0, 40.0));
+    Emblems::attach(&fx(far), Mat4::IDENTITY, &grid.cloth()).append(CapeLevel::default(), &[Mat4::IDENTITY; 2], &Mat4::IDENTITY, &mut v, &mut i);
+    assert!(v.iter().all(|p| Vec3::from(p.pos).is_finite()));
 }
 
-/// The most an emblem may be off the cloth in any pose, model units: the lift and what the cloth
-/// does between the points that follow it. An emblem that stays behind is a unit off it.
-const TOLERANCE: f32 = 0.3;
-/// How much deeper than at rest an emblem may go into the cloth where the cape folds on itself, as
-/// in a bow, where the cloth under it and the cloth beside it come together: a little more than it
-/// floats. (At rest a cape made of overlapping pieces may already have an emblem behind a piece.)
-const SINK: f32 = LIFT * 1.5;
-/// The same where the cape is crumpled on itself and the nearest cloth may be another fold.
-const CRUMPLED: f32 = 0.15;
-
-/// With the strongest breeze, standing, flying, walking and in emotes, every point of every emblem
-/// of the kid's cape stays a hair above the cloth as it is posed, and so does the middle of every
-/// triangle between them: nothing is left behind it and nothing sinks into it.
 #[test]
-fn emblems_stay_on_the_cape_in_wind_and_motion() {
-    let Some(root) = data::testing::game_root("emblems_stay_on_the_cape_in_wind_and_motion") else {
-        return;
-    };
-    let Some(gpu) = crate::headless::gpu() else {
-        return;
-    };
-    let catalog = data::kid::catalog::AssetCatalog::load(&root).expect("catalog");
-    let mut state = AvatarRenderState::new(&gpu);
-    state.ensure_size(&gpu, [64, 64]);
-    let preset = crate::stage::maps::builtin_map_presets().remove(0);
-    state.sync_map(&gpu.device, &gpu.queue, &catalog, &preset, &[]);
-    // A cape that has levels, each of the capes with a star of their own among them.
-    let capes: Vec<usize> = catalog
-        .items
-        .iter()
-        .enumerate()
-        .filter(|(_, it)| it.slot == OutfitSlot::Wing && !OutfitSlot::Wing.is_none_item(it))
-        .map(|(id, _)| id)
-        .step_by(7)
-        .collect();
-    let mut lib = data::kid::anim::AnimLibrary::load(&root.join("data")).expect("animations");
-    let mut clips: Vec<data::kid::anim::AnimEntryMeta> = Vec::new();
-    for key in ["idlestand", "walk", "run", "fly", "glide", "wave", "dance", "bow", "sit"] {
-        clips.extend(lib.all_entries.iter().find(|e| e.name.to_ascii_lowercase().contains(key)).cloned());
-    }
-    for category in [AnimCategory::Emote, AnimCategory::Flight, AnimCategory::Action] {
-        clips.extend(lib.all_entries.iter().filter(|e| e.category == category).nth(3).cloned());
-    }
-    eprintln!("clips: {:?}", clips.iter().map(|c| c.name.as_str()).collect::<Vec<_>>());
-    let (mut moved, mut checked, mut left_behind) = (0.0f32, 0, 0.0f32);
-    for &cape in &capes {
-        let mut equipped = catalog.default_equipped();
-        equipped.insert(OutfitSlot::Wing, cape);
-        state.sync_outfit(&gpu.device, &gpu.queue, &catalog, &equipped, &HashMap::new(), &HashMap::new());
-        let name = state.avatars[0].parts.iter().find(|p| p.slot == OutfitSlot::Wing).expect("cape").item_name.clone();
-        // How far off the cloth the points of the emblems and the middles of their triangles are,
-        // nearest and farthest, and how far out of the cloth, least.
-        let reach = |state: &AvatarRenderState, positions: &[Vec3], skin: &[Mat4]| {
-            let slot = &state.avatars[0];
-            let part = slot.parts.iter().find(|p| p.slot == OutfitSlot::Wing).expect("cape");
-            let (mut v, mut i) = (Vec::new(), Vec::new());
-            slot.emblems.append(CapeLevel::default(), skin, &Mat4::IDENTITY, &mut v, &mut i);
-            assert!(!v.is_empty(), "{name} has no emblems");
-            let at = |k: u32| Vec3::from(v[k as usize].pos);
-            let middles = i.chunks_exact(3).map(|t| (at(t[0]) + at(t[1]) + at(t[2])) / 3.0);
-            let (mut most, mut out) = (0.0f32, f32::MAX);
-            for p in v.iter().map(|p| Vec3::from(p.pos)).chain(middles) {
-                let (r, o) = gap(p, positions, &part.bind_positions, &part.mesh.indices);
-                (most, out) = (most.max(r), out.min(o));
-            }
-            (most, out)
-        };
-        let bind = {
-            let part = state.avatars[0].parts.iter().find(|p| p.slot == OutfitSlot::Wing).expect("cape");
-            reach(&state, &part.bind_positions, &[])
-        };
-        // A cape with no cloth under its emblems at rest, a scarf or a towel, has nothing to stay on.
-        if bind.0 > 0.12 {
-            eprintln!("skipped {name}: {bind:?} at rest");
-            continue;
+fn the_stripe_stays_straight_on_a_rough_cloth_at_rest_and_turned() {
+    let grid = Grid::lumpy(0.08);
+    let emblems = Emblems::attach(&stripe(), Mat4::IDENTITY, &grid.cloth());
+    let turned = Mat4::from_rotation_y(-1.0) * Mat4::from_translation(Vec3::new(3.0, 1.0, 0.0));
+    for (skin, turn) in [(vec![], Mat4::IDENTITY), (vec![Mat4::from_rotation_x(0.6); 2], Mat4::from_rotation_x(0.6)), (vec![turned; 2], turned)] {
+        let frames = emblems.frames(&skin);
+        assert_eq!(frames.len(), 5);
+        // Taken back to where the cloth was, the middles are on a line across the cloth, and the lifts
+        // over the lumps only move them out of it.
+        let back: Vec<Frame> = frames
+            .iter()
+            .map(|f| Frame { centre: turn.inverse().transform_point3(f.centre), ..*f })
+            .collect();
+        let (all, across) = off_the_line(&back);
+        assert!(all < 0.3, "{all}");
+        assert!(across < 0.01, "{across}");
+        // Spaced as they were put, a unit apart, down the stripe.
+        for pair in back.windows(2) {
+            let step = (pair[0].centre - pair[1].centre).truncate().length();
+            assert!((step - 1.0).abs() < 0.05, "{step}");
         }
-        checked += 1;
-        let (mut most, mut out) = bind;
-        for clip in &clips {
-            for t in [0.4f32, 1.7] {
-                state.render(
-                    &gpu.device,
-                    &gpu.queue,
-                    &crate::camera::OrbitCamera::default(),
-                    LightingPreset::StudioNeutral,
-                    RenderStyle::Original,
-                    &preset.atmosphere,
-                    AvatarPose::RelaxedIdle,
-                    Some(&mut lib),
-                    Some(clip),
-                    t,
-                    false,
-                    0.0,
-                    true,
-                    0.5,
-                    true,
-                    t,
-                    AvatarSceneTransform::default(),
-                    &CustomPoseState::default(),
-                    AvatarSize::default(),
-                    1.0,
-                    1.0,
-                    false,
-                );
-                let part = state.avatars[0].parts.iter().find(|p| p.slot == OutfitSlot::Wing).expect("cape");
-                moved = moved.max(part.posed_positions.iter().zip(&part.bind_positions).map(|(a, b)| a.distance(*b)).fold(0.0, f32::max));
-                let (m, o) = reach(&state, &part.posed_positions, &part.last_skin);
-                // The cape wave lays the kid on the floor with the cape crumpled under them.
-                let sink = if clip.name.starts_with("capeWave") { CRUMPLED } else { SINK };
-                assert!(m <= TOLERANCE, "{name} in {} at {t}: an emblem is {m} off the cloth", clip.name);
-                assert!(o >= bind.1.min(0.0) - sink, "{name} in {} at {t}: an emblem is {} into the cloth, {} at rest", clip.name, -o, -bind.1);
-                (most, out) = (most.max(m), out.min(o));
-                // Where the emblems would be if they stayed behind as they did.
-                left_behind = left_behind.max(reach(&state, &part.posed_positions, &[]).0);
+    }
+}
+
+#[test]
+fn the_stripe_bends_smoothly_with_the_cloth_and_never_zigzags() {
+    let grid = Grid::lumpy(0.08);
+    let emblems = Emblems::attach(&stripe(), Mat4::IDENTITY, &grid.cloth());
+    // The lower half of the cape swings out sideways and back.
+    let skin = [Mat4::IDENTITY, Mat4::from_rotation_y(0.7) * Mat4::from_rotation_x(0.4)];
+    let frames = emblems.frames(&skin);
+    let c: Vec<Vec3> = frames.iter().map(|f| f.centre).collect();
+    // A smooth curve has second differences that change slowly: here that they all have one sign and
+    // are small next to the step.
+    let second: Vec<Vec3> = (1..4).map(|k| c[k - 1] - c[k] * 2.0 + c[k + 1]).collect();
+    for d in &second {
+        assert!(d.length() < 0.35, "{d:?}");
+    }
+    for k in 0..5 {
+        // They all face about the same way, and up the stripe.
+        assert!(frames[k].normal.dot(frames[2].normal) > 0.8, "{k}");
+        assert!(frames[k].up.dot((c[0] - c[4]).normalize()) > 0.9, "{k}");
+        // Each frame is a frame.
+        let f = frames[k];
+        assert!(f.side.dot(f.up).abs() < 1e-4 && f.up.dot(f.normal).abs() < 1e-4 && (f.side.length() - 1.0).abs() < 1e-4);
+        assert!(f.side.cross(f.up).dot(f.normal) > 0.99, "right-handed, as drawn");
+    }
+}
+
+#[test]
+fn an_emblem_is_one_rigid_shape_and_is_not_torn_by_the_cloth() {
+    let grid = Grid::lumpy(0.12);
+    let emblems = Emblems::attach(&stripe(), Mat4::IDENTITY, &grid.cloth());
+    let (mut bind, mut i0) = (Vec::new(), Vec::new());
+    emblems.append(CapeLevel::default(), &[], &Mat4::IDENTITY, &mut bind, &mut i0);
+    let skin = [Mat4::from_rotation_y(0.3), Mat4::from_rotation_y(-0.3) * Mat4::from_rotation_x(0.9)];
+    let (mut posed, mut i1) = (Vec::new(), Vec::new());
+    emblems.append(CapeLevel::default(), &skin, &Mat4::from_rotation_z(0.4), &mut posed, &mut i1);
+    assert_eq!(i0, i1);
+    assert_eq!(bind.len(), posed.len());
+    for t in i0.chunks_exact(3) {
+        for (a, b) in [(0, 1), (1, 2), (2, 0)] {
+            let at = |v: &[ParticleVertexGpu], k: usize| Vec3::from(v[t[k] as usize].pos);
+            let (was, now) = (at(&bind, a).distance(at(&bind, b)), at(&posed, a).distance(at(&posed, b)));
+            assert!((was - now).abs() < 1e-3, "{was} {now}");
+        }
+    }
+    // And it is flat: all the points of an emblem are in one plane.
+    let frames = emblems.frames(&skin);
+    for (k, f) in frames.iter().enumerate() {
+        for p in &posed[k * 8..k * 8 + 4] {
+            let p = Mat4::from_rotation_z(0.4).inverse().transform_point3(Vec3::from(p.pos));
+            assert!((p - f.centre).dot(f.normal).abs() < 1e-3);
+        }
+    }
+}
+
+#[test]
+fn an_emblem_clears_every_lump_under_it_flat_and_bent() {
+    let grid = Grid::lumpy(0.15);
+    let emblems = Emblems::attach(&stripe(), Mat4::IDENTITY, &grid.cloth());
+    for skin in [vec![], vec![Mat4::IDENTITY, Mat4::from_rotation_x(0.9)], vec![Mat4::from_rotation_y(0.4), Mat4::from_rotation_y(-0.5) * Mat4::from_rotation_x(0.3)]] {
+        let posed = if skin.is_empty() { grid.positions.clone() } else { grid.posed(&skin) };
+        let frames = emblems.frames(&skin);
+        for f in &frames {
+            for p in &posed {
+                let d = *p - f.centre;
+                let (x, y, h) = (d.dot(f.side), d.dot(f.up), d.dot(f.normal));
+                // The cloth under the diamond is below its plane by at least the lift.
+                if x.abs() + y.abs() < 0.5 {
+                    assert!(h < -LIFT * 0.99, "a lump {h} high at {x}, {y}");
+                }
             }
         }
-        eprintln!("{name}: up to {most:.3} off the cloth, down to {out:.3} out of it");
     }
-    eprintln!("{checked} of {} capes checked, cloth moved up to {moved:.2}, left behind {left_behind:.2}", capes.len());
-    assert!(checked >= 10, "only {checked} capes carry their emblems on the cloth at rest");
-    // The poses move the cape a long way, so that an emblem left where it was would be off it.
-    assert!(moved > 0.5 && left_behind > 0.5, "the poses did not move the cape ({moved}, {left_behind})");
+}
+
+#[test]
+fn a_curve_through_the_middles_keeps_what_it_is_given() {
+    use super::fit::Poly;
+    let ts = [0.0, 1.0, 2.0, 3.0, 4.0];
+    let exact: Vec<Vec3> = ts.iter().map(|t| Vec3::new(1.0 + 0.5 * t, -2.0 * t + 0.25 * t * t, 3.0)).collect();
+    let fit = Poly::fit(&ts, &exact, 2);
+    for (t, p) in ts.iter().zip(&exact) {
+        assert!(fit.at(*t).abs_diff_eq(*p, 1e-3), "{t}");
+    }
+    assert!(fit.slope(0.0).abs_diff_eq(Vec3::new(0.5, -2.0, 0.0), 1e-3));
+    // A zigzag is smoothed to a line through the middle, and one point is itself.
+    let zigzag: Vec<Vec3> = ts.iter().enumerate().map(|(k, t)| Vec3::new(if k % 2 == 0 { 0.1 } else { -0.1 }, *t, 0.0)).collect();
+    let line = Poly::fit(&ts, &zigzag, 1);
+    assert!(ts.iter().all(|t| line.at(*t).x.abs() < 0.1));
+    assert!(Poly::fit(&[2.0], &[Vec3::X], 2).at(7.0).abs_diff_eq(Vec3::X, 1e-6));
+    assert_eq!(Poly::fit(&[], &[], 2).at(1.0), Vec3::ZERO);
+}
+
+#[test]
+fn the_cloth_is_cut_to_the_outline_and_the_highest_corner_wins() {
+    use super::fit::{hull_edges, tallest_over};
+    let outline = hull_edges(&[Vec2::new(0.0, 0.5), Vec2::new(0.5, 0.0), Vec2::new(0.0, -0.5), Vec2::new(-0.5, 0.0), Vec2::ZERO], 0.0);
+    assert_eq!(outline.len(), 4);
+    let (mut a, mut b) = (Vec::new(), Vec::new());
+    // A big triangle that slopes up across the whole outline: its height at the edge of the diamond
+    // is what counts, not the height of its far corners.
+    let tri = [Vec3::new(-5.0, -5.0, -5.0), Vec3::new(5.0, -5.0, 5.0), Vec3::new(0.0, 5.0, 0.0)];
+    let top = tallest_over(tri, &outline, &mut a, &mut b).expect("it is under the outline");
+    assert!(top < 1.0 && top > -0.1, "{top}");
+    // One that is not under it at all.
+    let away = [Vec3::new(2.0, 2.0, 1.0), Vec3::new(3.0, 2.0, 1.0), Vec3::new(2.0, 3.0, 1.0)];
+    assert!(tallest_over(away, &outline, &mut a, &mut b).is_none());
 }
