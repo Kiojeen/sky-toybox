@@ -77,6 +77,7 @@ impl AvatarRenderState {
         self.avatars[slot_idx].last_outfit_sig = sig;
         let mut out_parts: Vec<GpuPart> = Vec::new();
         let mut out_fx: Vec<OutfitFxKind> = Vec::new();
+        let mut emblems = Emblems::default();
 
         if !self.particle_atlas_loaded {
             self.particle_atlas_loaded = true;
@@ -286,7 +287,13 @@ impl AvatarRenderState {
             } else {
                 Vec::new()
             };
-            out_fx.extend(extract_outfit_fx(slot, item, &mesh, is_rigged, &stars));
+            let fx = extract_outfit_fx(slot, item, &mesh, is_rigged, &stars);
+            if slot == OutfitSlot::Wing {
+                let to_bind = if is_rigged { wing_fit(&combine) } else { Mat4::IDENTITY };
+                let cloth = Cloth { positions: &bind_positions, bones: &mesh.bone_indices, weights: &mesh.bone_weights, indices: &mesh.indices };
+                emblems = Emblems::attach(&fx, to_bind, &cloth);
+            }
+            out_fx.extend(fx);
             let flags = [
                 if has_mask { 1.0 } else { 0.0 },
                 if has_attrib { 1.0 } else { 0.0 },
@@ -464,6 +471,7 @@ impl AvatarRenderState {
                 last.index_count = last.mesh.indices.len() as u32;
             }
         }
+        self.avatars[slot_idx].emblems = emblems;
         self.avatars[slot_idx].parts = out_parts;
         self.avatars[slot_idx].outfit_fx = out_fx;
     }

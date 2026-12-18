@@ -534,14 +534,7 @@ pub(super) fn compute_bind_adjusted_geometry(
             let scale = combine.neck_scale.max(1e-3);
             bone_local_fit(bone, scale, combine.neck_offset / scale)
         }
-        OutfitSlot::Wing if is_rigged => {
-            // Expand slightly outward around chest bind center (zero Z push) so bulky tunic shoulders clear the cape shell.
-            scale_about_pivot(
-                Vec3::new(0.0, 10.6, -0.45),
-                combine.wing_scale * Vec3::splat(1.018),
-                Vec3::ZERO,
-            )
-        }
+        OutfitSlot::Wing if is_rigged => wing_fit(combine),
         OutfitSlot::Feet if is_rigged => {
             let dy = item.raw.foot_y_offset.unwrap_or(0.0).clamp(-0.2, 0.4);
             Mat4::from_translation(Vec3::new(0.0, dy, 0.0))
@@ -584,6 +577,12 @@ pub(super) fn held_prop_geometry(item: &OutfitItem, mesh: &GameMesh) -> Option<H
         normals,
         hold_anim: item.raw.idle_anim.clone(),
     })
+}
+
+/// What a rigged cape's mesh is put through before it is posed: expanded slightly outward around
+/// the chest bind centre (zero Z push) so bulky tunic shoulders clear the cape shell.
+pub(super) fn wing_fit(combine: &OutfitCombine) -> Mat4 {
+    scale_about_pivot(Vec3::new(0.0, 10.6, -0.45), combine.wing_scale * Vec3::splat(1.018), Vec3::ZERO)
 }
 
 pub(super) fn scale_about_pivot(pivot: Vec3, scale: Vec3, offset: Vec3) -> Mat4 {

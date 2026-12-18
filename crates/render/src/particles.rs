@@ -2,7 +2,6 @@ use bytemuck::{Pod, Zeroable};
 use glam::{Mat4, Vec3};
 
 use data::kid::anim::AnimEntryMeta;
-use data::kid::pose::CapeLevel;
 use data::kid::catalog::{OutfitItem, OutfitSlot};
 use data::game::mesh::{Bone, GameMesh};
 
@@ -45,7 +44,8 @@ pub(crate) mod atlas {
 pub enum OutfitFxKind {
     /// The emblems down the back of a cape that has levels: each place is where the emblem sits
     /// on the cape in the bind pose, and `shapes` are its parts, from the inner emblem out to
-    /// the frames that come with higher levels.
+    /// the frames that come with higher levels. They are drawn on the cloth, see
+    /// `stage/emblems.rs`; this is only where to start.
     CapeStars {
         places: Vec<Mat4>,
         shapes: Vec<StarShape>,
@@ -66,15 +66,13 @@ pub enum OutfitFxKind {
     },
 }
 
-/// How far a cape's emblem floats off the cloth so that it is not inside it, model units.
-const STAR_LIFT: f32 = 0.35;
 /// How big an emblem is on the cape: the game's pieces are about a unit across, a cape about seven.
 const STAR_SIZE: f32 = 0.5;
 /// Down the middle of the back, in model units from the chest: the emblems are one apart.
 const STAR_ROW: [f32; 5] = [1.55, 0.55, -0.45, -1.45, -2.45];
 
 /// Inside the filled square of the particle atlas, where every point is opaque.
-const SOLID: [f32; 2] = [0.0625, 0.1875];
+pub(crate) const SOLID: [f32; 2] = [0.0625, 0.1875];
 
 /// One part of a cape emblem: a flat picture in the plane of the cloth, one unit or so across.
 #[derive(Clone, Debug)]
@@ -125,7 +123,7 @@ pub fn extract_outfit_fx(
                     (Vec3::X * scale).extend(0.0),
                     (up * scale).extend(0.0),
                     out.extend(0.0),
-                    Vec3::new(chest.x, y, z + STAR_LIFT).extend(1.0),
+                    Vec3::new(chest.x, y, z).extend(1.0),
                 ))
             })
             .collect::<Vec<_>>();
@@ -333,7 +331,6 @@ impl ParticleSim {
         anim_entry: Option<&AnimEntryMeta>,
         clip_local_frame: f32,
         outfit_fx: &[OutfitFxKind],
-        cape: CapeLevel,
     ) -> (
         Vec<ParticleVertexGpu>,
         Vec<u32>,
@@ -375,25 +372,8 @@ impl ParticleSim {
         // 2. Render outfit FX (cape wing stars, glowing antler orbs, petals/fire sparks)
         for fx in outfit_fx {
             match fx {
-                OutfitFxKind::CapeStars { places, shapes } => {
-                    // From where an emblem is in the bind pose to where the chest has taken it.
-                    let chest = resolve_bone_skin_mat(ref_bones, ref_posed_world, "M_chest").unwrap_or(Mat4::IDENTITY);
-                    // White, as on the game's capes, whatever light the star has when it is used.
-                    let ink = [1.0, 1.0, 1.0, 0.95];
-                    for place in places.iter().take(cape.diamonds as usize) {
-                        let on = chest * *place;
-                        // The inner emblem first, then the frames a higher level brings.
-                        for shape in shapes.iter().take(1 + cape.frames as usize) {
-                            let base = add_v.len() as u32;
-                            add_v.extend(shape.points.iter().map(|p| ParticleVertexGpu {
-                                pos: on.transform_point3(Vec3::new(p[0], p[1], 0.0)).to_array(),
-                                uv: SOLID,
-                                color: ink,
-                            }));
-                            add_i.extend(shape.indices.iter().map(|i| base + i));
-                        }
-                    }
-                }
+                // Pinned to the cloth, so it is built where the cape is posed: `stage/emblems.rs`.
+                OutfitFxKind::CapeStars { .. } => {}
                 OutfitFxKind::HeadOrb { color } => {
                     let head_p = resolve_bone_world_pos(
                         ref_bones,
@@ -578,13 +558,6 @@ fn resolve_bone_world_mat(
     posed_world.get(idx).copied()
 }
 
-/// What a bone does to a point of the bind pose: its posed matrix after the inverse of its own.
-fn resolve_bone_skin_mat(bones: Option<&[Bone]>, posed_world: &[Mat4], bone_name: &str) -> Option<Mat4> {
-    let bones = bones?;
-    let idx = bones.iter().position(|b| b.name == bone_name)?;
-    Some(*posed_world.get(idx)? * bones[idx].inv_bind)
-}
-
 /// Where a bone is and which way its axes point, each as a unit vector. The bones effects are put on
 /// carry scales of almost nothing, which would squash any offset, so only the turn is used.
 fn bone_frame(bones: Option<&[Bone]>, posed_world: &[Mat4], name: &str) -> Option<(Vec3, [Vec3; 3])> {
@@ -638,7 +611,7 @@ mod tests {
         let mut sim = ParticleSim::new();
         let mut most = 0;
         for f in from..=to {
-            sim.step_and_build(f as f32 / 30.0 + 1.0, Vec3::X, Vec3::Y, Some(&b), &w, Some(entry), f as f32, &[], CapeLevel::default());
+            sim.step_and_build(f as f32 / 30.0 + 1.0, Vec3::X, Vec3::Y, Some(&b), &w, Some(entry), f as f32, &[]);
             most = most.max(sim.particles.len());
         }
         most
@@ -660,7 +633,7 @@ mod tests {
         let mut spawned = 0;
         let mut before = 0;
         for f in 30..60u32 {
-            sim.step_and_build(f as f32 / 30.0 + 1.0, Vec3::X, Vec3::Y, Some(&b), &w, Some(&entry), f as f32, &[], CapeLevel::default());
+            sim.step_and_build(f as f32 / 30.0 + 1.0, Vec3::X, Vec3::Y, Some(&b), &w, Some(&entry), f as f32, &[]);
             // Sprites live long enough that a count that only rises means none were made again.
             if sim.particles.len() > before {
                 spawned += 1;
