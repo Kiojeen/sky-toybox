@@ -49,6 +49,17 @@ item's three numbers and a bone):
   hold frame named for the put-back falls one frame short of closed in the pianos, so the start of the
   take-out is the frame to use. Reskinned pianos carry no clip list of their own and share the take-out
   of the first by name (`PianoTakeOut` / `pianoTakeOutProp`).
+* The two pianos are one model. Posed by frame 0 of the shared clip, with the clip's root turn and offset
+  (the root bone's bind in the second piano's file), the first piano's vertices fall on the second's,
+  half of them within a hundredth of a unit. The second was then given a new skin in which the lever,
+  the stand and most of the lid are welded to the body bone and weighted to it: its body is one shell of
+  1,100 vertices weighted to the body bone, and only the lid pieces follow the hinge bones. Folded by
+  the clip, the first piano stays whole (no edge stretches) but the second is torn: its edges stretch
+  up to 7 times, the body stays open and the lid pieces fold across it. Handing it the first's weights
+  by the nearest vertex is worse. What the game shows for it is not known, so the app carries it
+  unfolded, in frame 0 of the clip, standing against the back 2.8 units deep: a whole piano with its
+  lid up. A prop whose own skin the clip stretches by more than twice (`fold_stretch`) gets that
+  treatment, and a test keeps every instrument below it.
 * Folded in its clip, the piano is 4.6 wide, 3.2 tall and 2.2 deep, and with its offset of 1.5 behind the
   root its back face lies on the cape root: the numbers were made for that pose. In the stored open pose
   it reaches 6.3 units behind the back.

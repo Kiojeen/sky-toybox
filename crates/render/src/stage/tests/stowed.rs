@@ -25,24 +25,48 @@ fn depth_range(item: &OutfitItem, mesh: &GameMesh, folded: bool) -> (f32, f32) {
     (depths.clone().fold(f32::MAX, f32::min), depths.fold(f32::MIN, f32::max))
 }
 
-/// The pianos with a skeleton of their own are stored open, standing 4 to 6 units off the back,
-/// and fold flat at the start of their take-out clip.
+/// The blue piano is stored open, standing 6 units off the back, and folds flat at the start of
+/// its take-out clip. The yellow one is the same model with another skin that does not fold:
+/// it is carried as drawn, in the first pose of the clip, standing against the back.
 #[test]
 fn a_stowed_piano_lies_flat_on_the_back() {
     let Some(root) = data::testing::game_root("a_stowed_piano_lies_flat_on_the_back") else { return };
     let catalog = AssetCatalog::load(&root).expect("catalog");
-    for name in ["CharSkyKid_Prop_APPiano_01", "CharSkyKid_Prop_APPiano_02"] {
+    for (name, folds, depth) in [("CharSkyKid_Prop_APPiano_01", true, 2.6), ("CharSkyKid_Prop_APPiano_02", false, 3.0)] {
         let item = &catalog.items[catalog.by_name[name]];
         let mesh = catalog.load_mesh(&item.raw.mesh).expect("path").expect("mesh");
         assert!(item.folds_on_back(), "{name} has a clip that folds it");
         assert_eq!(item.folded_frame(), 1, "{name} folds at the start of its take-out clip");
         assert!(folded_prop_skin(OutfitSlot::Prop, item, &mesh).is_some(), "{name} has a clip in its skeleton");
+        let own_fold = embedded_frame_skin(&mesh, item.folded_frame()).expect("clip");
+        assert_eq!(fold_stretch(&mesh, &own_fold) <= MAX_FOLD_STRETCH, folds, "{name}: its own skin {} fold", if folds { "should" } else { "must not" });
         let (lo_open, hi_open) = depth_range(item, &mesh, false);
         let (lo, hi) = depth_range(item, &mesh, true);
-        eprintln!("{name}: open {lo_open:.1}..{hi_open:.1}, folded {lo:.1}..{hi:.1}");
+        eprintln!("{name}: open {lo_open:.1}..{hi_open:.1}, stowed {lo:.1}..{hi:.1}");
         assert!(hi_open > 3.3, "{name} stored open reaches {hi_open:.1} behind the back");
-        assert!(hi < 2.6, "{name} folded still reaches {hi:.1} behind the back");
-        assert!(lo > -0.5, "{name} folded sinks {lo:.1} into the body");
+        assert!(hi < depth, "{name} stowed still reaches {hi:.1} behind the back");
+        assert!(lo > -0.5, "{name} stowed sinks {lo:.1} into the body");
+    }
+}
+
+/// The stowed pose of an instrument keeps the model whole: no edge stretches to more than twice
+/// its length (the yellow piano folded by the blue one's clip stretches some 7 times), and the
+/// piano keeps the size of a piano, not a heap of shards or a flat sheet.
+#[test]
+fn a_stowed_piano_is_not_torn() {
+    let Some(root) = data::testing::game_root("a_stowed_piano_is_not_torn") else { return };
+    let catalog = AssetCatalog::load(&root).expect("catalog");
+    // Size of the pose each piano is carried in, with a hand's breadth of room.
+    for (name, size) in [("CharSkyKid_Prop_APPiano_01", Vec3::new(4.6, 3.2, 2.2)), ("CharSkyKid_Prop_APPiano_02", Vec3::new(5.0, 6.5, 2.7))] {
+        let item = &catalog.items[catalog.by_name[name]];
+        let mesh = catalog.load_mesh(&item.raw.mesh).expect("path").expect("mesh");
+        let skin = folded_prop_skin(OutfitSlot::Prop, item, &mesh).expect("a stowed pose");
+        let stretch = fold_stretch(&mesh, &skin);
+        assert!(stretch <= MAX_FOLD_STRETCH, "{name} is torn: an edge stretches {stretch:.1} times");
+        let (posed, _) = skin_custom_vertices(&mesh, &mesh.positions, &mesh.normals, &skin);
+        let (lo, hi) = posed.iter().fold((Vec3::splat(f32::MAX), Vec3::splat(f32::MIN)), |(l, h), &v| (l.min(v), h.max(v)));
+        let got = hi - lo;
+        assert!(((got - size).abs().max_element()) < 0.5, "{name} is {got:.1} across, not about {size:.1}");
     }
 }
 
@@ -64,4 +88,21 @@ fn every_stowed_instrument_stays_close_to_the_back() {
         checked += 1;
     }
     assert!(checked >= 30, "only {checked} instruments checked");
+}
+
+/// No folding prop that is not an umbrella is stowed in a torn pose, so a re-skinned copy of a
+/// folding model that the clip does not fit cannot get past unseen.
+#[test]
+fn no_folding_prop_is_stowed_torn() {
+    let Some(root) = data::testing::game_root("no_folding_prop_is_stowed_torn") else { return };
+    let catalog = AssetCatalog::load(&root).expect("catalog");
+    let mut checked = 0;
+    for item in catalog.items.iter().filter(|i| i.folds_on_back() && !i.raw.stays_closed_on_back()) {
+        let Some(Ok(mesh)) = catalog.load_mesh(&item.raw.mesh) else { continue };
+        let Some(skin) = folded_prop_skin(OutfitSlot::Prop, item, &mesh) else { continue };
+        let stretch = fold_stretch(&mesh, &skin);
+        assert!(stretch <= MAX_FOLD_STRETCH, "{} is stowed torn: an edge stretches {stretch:.1} times", item.name);
+        checked += 1;
+    }
+    assert!(checked >= 3, "only {checked} folding props checked");
 }
