@@ -256,3 +256,39 @@ fn png_sequence_is_exact() {
     }
     assert!(Encoder::open(&path, &settings, None, Backend::BuiltIn).is_err(), "would overwrite a folder");
 }
+
+/// What a player shows for limited-range BT.709 values, as the file's tags tell it to.
+fn shown(y: f64, cb: f64, cr: f64) -> [f64; 3] {
+    let (y, b, r) = ((y - 16.0) / 219.0, (cb - 128.0) / 224.0, (cr - 128.0) / 224.0);
+    let red = y + 1.5748 * r;
+    let blue = y + 1.8556 * b;
+    let green = (y - 0.2126 * red - 0.0722 * blue) / 0.7152;
+    [red, green, blue].map(|v| (v * 255.0).clamp(0.0, 255.0))
+}
+
+#[test]
+fn a_player_shows_the_colours_the_film_was_drawn_with() {
+    // Flat 2×2 blocks, so sharing colour between pixels changes nothing: every byte value of
+    // each channel against the others' extremes, and greys.
+    let mut colours = Vec::new();
+    for v in (0..=255u8).step_by(5) {
+        colours.extend([[v, 0, 0], [0, v, 0], [0, 0, v], [v, v, v], [255, v, 0], [0, 255 - v, v]]);
+    }
+    let (w, h) = (colours.len() * 2, 2);
+    let rgba: Vec<u8> = (0..h).flat_map(|_| colours.iter().flat_map(|c| [c[0], c[1], c[2], 255, c[0], c[1], c[2], 255])).collect();
+    let settings = VideoSettings { width: w as u32, height: h as u32, format: VideoFormat::Mp4H264, ..Default::default() };
+    let mut out = Vec::new();
+    Converter::new(&settings, Layout::Yuv420).convert(&rgba, &mut out);
+    let (cw, ch) = (w / 2, h / 2);
+    let mut worst = 0.0f64;
+    for (i, c) in colours.iter().enumerate() {
+        let y = f64::from(out[2 * i]);
+        let (cb, cr) = (f64::from(out[w * h + i]), f64::from(out[w * h + cw * ch + i]));
+        for (got, want) in shown(y, cb, cr).into_iter().zip(c) {
+            worst = worst.max((got - f64::from(*want)).abs());
+        }
+    }
+    // Eight bits of brightness over 219 steps and colour over 224 lose a little; never more than
+    // a few levels, and no shift in grey or brightness.
+    assert!(worst <= 3.0, "off by {worst}");
+}

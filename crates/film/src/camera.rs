@@ -281,6 +281,19 @@ pub struct CameraTrack {
     pub lag: f32,
     /// Keeps turning toward this kid.
     pub look_at: Option<u64>,
+    /// Who is kept sharp while a key focuses on kids rather than at a distance.
+    pub focus_on: FocusOn,
+}
+
+/// Who a lens that focuses on kids keeps sharp.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Default, Serialize, Deserialize)]
+pub enum FocusOn {
+    /// The kid the camera looks at or travels with, or else the one in the middle of the picture.
+    #[default]
+    InView,
+    Kid(u64),
+    /// Every kid in the picture; only what is nearer or farther than all of them blurs.
+    Everyone,
 }
 
 /// Lag a camera starts with when it is told to follow, in seconds: enough to take the jolt out

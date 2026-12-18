@@ -347,7 +347,7 @@ impl Film {
             return;
         }
         let size = film.aspect.pixels(made.short);
-        stage.film_rewind();
+        stage.film_replay(gpu, lib, &session.project, &film, t);
         let layers = stage.film_at(gpu, lib, &session.project, &film, t, 0.0, None);
         let metered = std::mem::replace(&mut stage.render.level.meter_captures, true);
         let oversample = if made.quality == Quality::Draft { 1 } else { 2 };

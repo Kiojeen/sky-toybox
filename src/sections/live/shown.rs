@@ -366,6 +366,7 @@ impl Shown {
             dt,
             mode: FrameMode::Live,
             auto_exposure: true,
+            exposure_at_once: false,
             taa: true,
             screen_reflections: !gentle,
             undulation: lamp.undulation,

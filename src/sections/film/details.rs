@@ -6,7 +6,7 @@ use crate::core::project::Scene;
 use crate::core::{Action, Cx};
 use crate::stage::clips;
 use film::camera::{CameraKey, Ease, Hold, Lens};
-use film::{Aspect, Join, Shot, SoundSource, TitlePlace, TitleStyle};
+use film::{Aspect, FocusOn, Join, Shot, SoundSource, TitlePlace, TitleStyle};
 use ui::icon::{Icon, icon_button, icon_text_button, icon_text_toggle, icon_toggle};
 use ui::theme::{Type, height, space};
 use ui::widgets::{StatusKind, ValueFormat, empty_state, hint, property, property_with, scroll_body, section_label, segmented, slider_row, status_box, text_row, toggle_row};
@@ -28,9 +28,11 @@ fn secs_row(ui: &mut egui::Ui, key: &str, v: &mut f32, least: f32, most: f32) ->
     property_with(ui, key, |ui| ui.add_sized([72.0, height::CONTROL], SECS.drag(v, least..=most).speed(0.02))).changed()
 }
 
-/// Lens, blur and tilt. True when something changed.
-fn lens_rows(ui: &mut egui::Ui, k: &mut CameraKey) -> bool {
+/// Lens, blur, focus and tilt. `focus` is the shot's scene and the kid it keeps sharp. True when
+/// something changed.
+fn lens_rows(ui: &mut egui::Ui, k: &mut CameraKey, focus: Option<(&Scene, &mut FocusOn)>) -> bool {
     let before = *k;
+    let mut kid_changed = false;
     let p = &mut k.pose;
     property_with(ui, "Preset", |ui| {
         egui::ComboBox::from_id_salt("lens-preset").width(ui.available_width()).selected_text(Lens::of(p).map_or("Your own", Lens::label)).show_ui(ui, |ui| {
@@ -55,16 +57,47 @@ fn lens_rows(ui: &mut egui::Ui, k: &mut CameraKey) -> bool {
         }
     });
     if p.f_stop > 0.0 {
-        let mut subject = p.focus <= 0.0;
-        if toggle_row(ui, "Focus on the subject", &mut subject) {
-            p.focus = if subject { 0.0 } else { p.focus_distance() };
+        let (scene, on) = focus.unzip();
+        let mut chosen = on.as_deref().copied().unwrap_or_default();
+        let kids = scene.map_or(&[][..], |s| s.kids.as_slice());
+        let now = match chosen {
+            _ if p.focus > 0.0 => "A distance",
+            FocusOn::InView => "The kid in view",
+            FocusOn::Everyone => "Every kid",
+            FocusOn::Kid(id) => kids.iter().find(|k| k.id == id).map_or("The kid in view", |k| k.name.as_str()),
+        };
+        property_with(ui, "Focus on", |ui| {
+            egui::ComboBox::from_id_salt("lens-focus").width(ui.available_width()).selected_text(now).show_ui(ui, |ui| {
+                let on_kids = p.focus <= 0.0;
+                let mut choice = |ui: &mut egui::Ui, what: FocusOn, label: &str, tip: &str| {
+                    if ui.selectable_label(on_kids && chosen == what, label).on_hover_text(tip).clicked() {
+                        (p.focus, chosen) = (0.0, what);
+                    }
+                };
+                choice(ui, FocusOn::InView, "The kid in view", "The kid the camera looks at, or the one in the middle of the picture");
+                for k in kids {
+                    choice(ui, FocusOn::Kid(k.id), &k.name, "This kid stays sharp wherever it goes");
+                }
+                if kids.len() > 1 {
+                    choice(ui, FocusOn::Everyone, "Every kid", "All the kids stay sharp; only what is nearer or farther blurs");
+                }
+                if ui.selectable_label(!on_kids, "A distance").on_hover_text("Everything this far from the camera is sharp").clicked() && on_kids {
+                    p.focus = p.focus_distance();
+                }
+            });
+        });
+        if let Some(on) = on
+            && *on != chosen
+        {
+            *on = chosen;
+            kid_changed = true;
         }
-        if !subject {
+        if p.focus > 0.0 {
             slider_row(ui, "Focus at", &mut p.focus, 2.0..=200.0, 30.0, ValueFormat::plain(0));
         }
     }
     slider_row(ui, "Tilt", &mut p.roll_deg, -45.0..=45.0, 0.0, ValueFormat::DEGREES);
-    *k != before
+    *k != before || kid_changed
 }
 
 fn kid_choice(ui: &mut egui::Ui, key: &str, v: &mut Option<u64>, scene: &Scene, none: &str) {
@@ -199,7 +232,7 @@ impl Film {
         let Some(scene) = project.scenes.iter().find(|s| s.id == shot.scene) else { return };
         if let Some(first) = shot.camera.keys.first().copied() {
             let mut k = first;
-            if lens_rows(ui, &mut k) {
+            if lens_rows(ui, &mut k, Some((scene, &mut shot.camera.focus_on))) {
                 // Changes the same thing in every key and leaves the rest of each alone.
                 for x in &mut shot.camera.keys {
                     for (now, (old, new)) in [
@@ -270,15 +303,18 @@ impl Film {
     }
 
     fn key_details(&mut self, ui: &mut egui::Ui, cx: &mut Cx, id: u64, i: usize) {
-        let Some(shot) = cx.session.project.film.shot_mut(id) else { return };
+        let project = &mut cx.session.project;
+        let Some(shot) = project.film.shot_mut(id) else { return };
+        let scene = project.scenes.iter().find(|s| s.id == shot.scene);
         let (secs, n) = (shot.secs, shot.camera.keys.len());
         let before = if i > 0 { shot.camera.keys[i - 1].t + 0.04 } else { 0.0 };
         let after = shot.camera.keys.get(i + 1).map_or(secs, |k| k.t - 0.04);
-        let k = &mut shot.camera.keys[i];
+        let (keys, focus_on) = (&mut shot.camera.keys, &mut shot.camera.focus_on);
+        let k = &mut keys[i];
         ui.label(Type::Strong.text(format!("Camera key {} of {n}", i + 1)));
         ui.add_space(space::XS);
         secs_row(ui, "Time", &mut k.t, before, after.max(before));
-        lens_rows(ui, k);
+        lens_rows(ui, k, scene.map(|s| (s, focus_on)));
         if i + 1 < n {
             property_with(ui, "To the next", |ui| {
                 egui::ComboBox::from_id_salt("ease").width(ui.available_width()).selected_text(k.ease.label()).show_ui(ui, |ui| {

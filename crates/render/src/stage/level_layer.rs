@@ -59,6 +59,10 @@ pub struct LevelLayer {
     /// films, whose frames must depend on the film alone; off, so that the tiles of one picture
     /// match.
     pub meter_captures: bool,
+    /// Films: every frame, shown or written, is exposed for itself at once when the look adapts
+    /// exposure, and holds it when the look does not. So the Film section shows what an export
+    /// writes.
+    pub film: bool,
     /// The light asked for, and what is shown.
     pub look: LevelLook,
     bc_supported: bool,
@@ -146,6 +150,7 @@ impl LevelLayer {
         Self {
             antialias: true,
             meter_captures: false,
+            film: false,
             look: LevelLook::default(),
             bc_supported: device.features().contains(wgpu::Features::TEXTURE_COMPRESSION_BC),
             renderer: None,
@@ -390,7 +395,8 @@ impl LevelLayer {
             } else {
                 FrameMode::Live
             },
-            auto_exposure: if frame.frozen { self.meter_captures } else { look.auto_exposure },
+            auto_exposure: if frame.frozen && !self.film { self.meter_captures } else { look.auto_exposure },
+            exposure_at_once: self.film,
             taa: self.antialias,
             // A cropped capture is one tile of a picture: tiles only match when none of them
             // reflects its own part of the screen.

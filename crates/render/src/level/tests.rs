@@ -119,6 +119,7 @@ fn with_input<T>(
         dt: 1.0,
         mode: FrameMode::Live,
         auto_exposure: true,
+        exposure_at_once: false,
         taa: true,
         screen_reflections: true,
         undulation: level_env.undulation_scale,

@@ -47,7 +47,8 @@ fn fs_reach(i: FsOut) -> @location(0) vec4f {
         return vec4f(-1.0 - t, end, 0.0, 0.0);
     }
     for (var s = 0; s < 96; s++) {
-        let room = cloud_distance(frame.eye.xyz + rd * t) - 1.5 * spread * t;
+        // Stops short of where any of the tile's rays may already count as a hit.
+        let room = cloud_distance(frame.eye.xyz + rd * t) - (1.5 * spread + CLOUD_CONE) * t;
         if room <= 0.05 || t > end {
             break;
         }

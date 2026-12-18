@@ -16,7 +16,7 @@ pub mod eval;
 mod fuzz;
 pub mod model;
 
-pub use camera::{CameraKey, CameraTrack, Ease, Hold, Lens, Move, Pose, Shake};
+pub use camera::{CameraKey, CameraTrack, Ease, FocusOn, Hold, Lens, Move, Pose, Shake};
 pub use duck::Dip;
 pub use eval::{Moment, Place, ShotTime};
 pub use model::*;

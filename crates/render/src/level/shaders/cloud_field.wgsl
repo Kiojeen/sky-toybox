@@ -8,6 +8,11 @@
 // This part is the cloud itself, shared by the two passes over it: `cloud_reach.wgsl` finds
 // where the rays of a tile of pixels may first touch it, `clouds.wgsl` draws it from there.
 
+// How far from the surface a ray counts as touching a cloud, per unit of distance: about three
+// pixels of a picture 720 high. The same at every size, so clouds are as big in a large export or
+// a tile of one as in a small view.
+const CLOUD_CONE: f32 = 3.0 / 720.0;
+
 struct CloudParams {
     origin: vec4f,  // xyz = world position of voxel (0,0,0), w = voxel size
     size: vec4f,    // xyz = world size of the grid, w = lighting voxel size

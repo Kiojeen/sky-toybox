@@ -311,6 +311,7 @@ impl Director {
             turns_with: follow.is_some() && c.turns_with.unwrap_or(false),
             lag: if follow.is_some() { c.lag.unwrap_or(film::camera::FOLLOW_LAG).clamp(0.0, film::camera::MOST_LAG) } else { 0.0 },
             look_at: kid(&c.look_at)?,
+            focus_on: Default::default(),
         })
     }
 
