@@ -44,6 +44,8 @@ mod upload;
 #[cfg(test)]
 mod bench;
 #[cfg(test)]
+mod gates;
+#[cfg(test)]
 mod tests;
 
 use glam::{Mat4, Vec3};
