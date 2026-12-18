@@ -19,7 +19,6 @@ pub struct ParticleVertexGpu {
 }
 
 /// UV regions `[u0, v0, u1, v1]` inside `ParticleAtlas.ktx` from Sky's `Persistent.lua`.
-#[allow(dead_code)]
 pub(crate) mod atlas {
     pub const GLOW: [f32; 4] = [0.625, 0.125, 0.75, 0.25];
     pub const GLITTER: [f32; 4] = [0.75, 0.0, 1.0, 0.25];
@@ -28,7 +27,6 @@ pub(crate) mod atlas {
     pub const RING: [f32; 4] = [0.75, 0.25, 1.0, 0.5];
     pub const PETAL: [f32; 4] = [0.375, 0.125, 0.5, 0.25];
     pub const WISPY: [f32; 4] = [0.375, 0.25, 0.5, 0.375];
-    pub const BOON: [f32; 4] = [0.25, 0.5, 0.5, 0.75];
     pub const EXCLAMATION: [f32; 4] = [0.0, 0.75, 0.0625, 0.8125];
     pub const QUESTION: [f32; 4] = [0.0625, 0.75, 0.125, 0.8125];
     pub const HEART: [f32; 4] = [0.0, 0.8125, 0.0625, 0.875];

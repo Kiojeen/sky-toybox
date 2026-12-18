@@ -4,7 +4,6 @@ use super::*;
 
 #[derive(Clone, Copy, Debug, Deserialize)]
 #[serde(untagged)]
-#[allow(dead_code)]
 pub enum ScaleSpec {
     Uniform(f32),
     Vec3([f32; 3]),
@@ -115,7 +114,6 @@ pub struct RawAbility {
 }
 
 #[derive(Clone, Debug, Deserialize)]
-#[allow(dead_code)]
 pub struct RawOutfitDef {
     pub name: String,
     #[serde(rename = "type", default)]

@@ -59,7 +59,6 @@ pub struct AnimParticleEvent {
 
 /// Entry parsed from `AnimationList.dat` pointing to an animation in a `.animpack`.
 #[derive(Clone, Debug)]
-#[allow(dead_code)]
 pub struct AnimEntryMeta {
     pub pack_name: String,
     pub name: String,
@@ -129,7 +128,6 @@ struct AnimClipData {
 }
 
 #[derive(Clone, Debug)]
-#[allow(dead_code)]
 pub struct LoadedAnimPack {
     pub name: String,
     pub nb_bones: usize,
@@ -223,7 +221,6 @@ impl AnimLibrary {
     }
 
     /// Evaluate skin matrices for `bones` at `entry` + `anim_elapsed_sec`.
-    #[allow(dead_code)]
     #[allow(clippy::too_many_arguments)]
     pub fn sample_skin_matrices(
         &mut self,
@@ -248,7 +245,6 @@ impl AnimLibrary {
     }
 
     /// Evaluate `(skin_matrices, posed_world_matrices)` for `bones` at `entry`.
-    #[allow(dead_code)]
     #[allow(clippy::too_many_arguments)]
     pub fn sample_pose_matrices(
         &mut self,

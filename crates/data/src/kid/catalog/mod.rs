@@ -125,7 +125,6 @@ impl OutfitItem {
 }
 
 #[derive(Clone, Debug, Deserialize)]
-#[allow(dead_code)]
 pub struct DyeColorDef {
     pub id: u32,
     pub name: String,

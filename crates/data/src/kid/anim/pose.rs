@@ -3,7 +3,6 @@
 use super::*;
 
 /// Convert local `(scale, rot, pos)` transforms for a character skeleton into final skinning matrices.
-#[allow(dead_code)]
 pub fn build_skin_matrices_from_locals(
     bones: &[Bone],
     anim_bone_names: &[String],

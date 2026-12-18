@@ -6,20 +6,17 @@ use std::collections::HashMap;
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum AvatarPose {
     RelaxedIdle,
-    #[allow(dead_code)]
     CapeShowcase,
     TPose,
 }
 
 impl AvatarPose {
-    #[allow(dead_code)]
     pub const ALL: [AvatarPose; 3] = [
         AvatarPose::RelaxedIdle,
         AvatarPose::CapeShowcase,
         AvatarPose::TPose,
     ];
 
-    #[allow(dead_code)]
     pub fn label(self) -> &'static str {
         match self {
             AvatarPose::RelaxedIdle => "Relaxed Stand",
@@ -122,7 +119,6 @@ fn world_delta_rotation(bone_name: &str, pose: AvatarPose, breath: f32) -> Quat 
 }
 
 /// Apply CPU skinning to positions and normals (fast for ~2k-5k verts per garment).
-#[allow(dead_code)]
 pub fn skin_mesh_vertices(
     mesh: &GameMesh,
     skin: &[Mat4],
