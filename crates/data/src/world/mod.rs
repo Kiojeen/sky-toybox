@@ -179,6 +179,17 @@ impl World {
         self.creatures.iter().find(|c| c.mesh == mesh)
     }
 
+    /// Every emote a spirit teaches, named or not, once each: the game's list of emotes.
+    pub fn emote_lessons(&self) -> Vec<&spirits::Lesson> {
+        let mut out: Vec<&spirits::Lesson> = Vec::new();
+        for l in self.spirits.iter().filter_map(|s| s.teaches.as_ref()).filter(|l| l.kind == spirits::LessonKind::Emote) {
+            if !out.iter().any(|o| o.id == l.id) {
+                out.push(l);
+            }
+        }
+        out
+    }
+
     /// Clips that play an emote, action or stance, with the pack each is in.
     pub fn clips_of<'a>(&'a self, lesson: &spirits::Lesson) -> Vec<(&'a str, &'a anim_list::ClipInfo)> {
         let clips = self.anim_packs.iter().flat_map(|p| p.clips.iter().map(|c| (p.name.as_str(), c)));

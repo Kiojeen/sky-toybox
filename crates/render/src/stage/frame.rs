@@ -30,7 +30,7 @@ impl AvatarRenderState {
         breeze_speed: f32,
         transparent: bool,
     ) {
-        let clip = anim_entry.map(|entry| ClipSample { entry, secs: secs * anim_speed, looping, held: paused.then_some(at) });
+        let clip = anim_entry.map(|entry| ClipSample { entry, secs: secs * anim_speed, looping, held: paused.then_some(at), effects: true });
         let wind = (breeze > 1e-3).then(|| {
             wind::current_frame().unwrap_or_else(|| wind::WindFrame::still(wind::WindParams::from_strength(breeze, breeze_speed)))
         });

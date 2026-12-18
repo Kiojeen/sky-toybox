@@ -1,4 +1,5 @@
 mod browse;
+mod levels;
 mod list;
 mod own;
 mod pack;
@@ -16,6 +17,7 @@ use crate::game::mesh::Bone;
 use crate::kid::motion::Rest;
 pub use browse::{AnimBrowserItem, AnimSeqPhase, AnimSequence, level_of_name};
 use browse::{build_browser_items, build_curated_browser_items, build_curated_entries, classify_anim, humanize_anim_name, is_internal_variant};
+pub use levels::{EmoteFamily, EmoteLevel, group_emotes};
 pub use list::{PropClipMarks, find_animation_list, parse_animation_list, parse_prop_clip_marks};
 pub use own::{CLIP_RATE, OWN_PACK, own_clip, own_id};
 pub use pack::{parse_animpack_bytes, parse_animpack_file};
@@ -89,6 +91,9 @@ pub struct ClipSample<'a> {
     pub looping: bool,
     /// Held still at this point of it, 0 to 1, whatever `secs` says.
     pub held: Option<f32>,
+    /// Its particle effects are shown. Off for the odd levels of an emote: the effects belong to
+    /// the even ones, see [`EmoteLevel`].
+    pub effects: bool,
 }
 
 /// A clip whose hips get further than this from the kid's place is played on the spot.
@@ -279,6 +284,7 @@ impl AnimLibrary {
             secs: anim_elapsed_sec * speed_mult.max(0.1),
             looping: loop_anim,
             held: paused.then_some(manual_norm_t),
+            effects: true,
 };
         self.sample_clip(bones, &clip, None)
     }
@@ -404,8 +410,30 @@ impl AnimLibrary {
     }
 }
 
+/// The bones of the body's core: hips, spine, neck and head. The clips of the game carry scale
+/// tracks on them (the head down to a third of its width while dozing off, the spine to twice
+/// its size in a belly scratch, the head even below zero) that make the kid shrink or swell when
+/// they are applied, so they are not. Hands, cape and wing bones keep theirs: those are the
+/// squash and stretch of flapping and posing.
+pub fn is_core_bone(name: &str) -> bool {
+    matches!(name, "M_root" | "M_hip" | "M_pelvis" | "M_chest" | "M_head") || name.starts_with("M_spine") || name.starts_with("M_neck")
+}
+
 impl LoadedAnimPack {
-    fn sample_frame(
+    /// One key of a clip, the body's core at its natural size.
+    fn sample_frame(&self, clip_start: u32, clip_end: u32, frame: u32) -> Option<Vec<LocalTransform>> {
+        let mut locals = self.sample_keyed(clip_start, clip_end, frame)?;
+        if self.own.is_none() {
+            for (l, name) in locals.iter_mut().zip(&self.bone_names) {
+                if is_core_bone(name) {
+                    l.scale = Vec3::ONE;
+                }
+            }
+        }
+        Some(locals)
+    }
+
+    fn sample_keyed(
         &self,
         clip_start: u32,
         clip_end: u32,

@@ -8,6 +8,7 @@
 pub mod camera;
 pub mod headless;
 pub mod level;
+mod emote_fx;
 pub mod particles;
 pub mod stage;
 #[cfg(test)]
