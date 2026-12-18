@@ -1,5 +1,5 @@
 """Looks over the .blend it is started with: writes what it finds as JSON, then draws it in some
-render styles.
+render styles (in the one it holds, when it was made for one style only).
 
     blender --background Kid.blend --python check_blend.py -- <out folder> <size> <style ids>
 """
@@ -9,8 +9,11 @@ size = int(size)
 scene = bpy.context.scene
 dg = bpy.context.evaluated_depsgraph_get()
 r = {"autorun": bpy.app.autoexec_fail or bpy.context.preferences.filepaths.use_scripts_auto_execute}
-r["style"] = scene["toybox_style"]
-r["choices"] = [[i[0], i[1], i[4]] for i in scene.id_properties_ui("toybox_style").as_dict()["items"]]
+# A file made for one style has no property to switch it.
+switch = "toybox_style" in scene
+r["style"] = scene["toybox_style"] if switch else None
+r["choices"] = [[i[0], i[1], i[4]] for i in scene.id_properties_ui("toybox_style").as_dict()["items"]] if switch else []
+r["texts"] = [t.name for t in bpy.data.texts]
 r["groups"] = [g.name for g in bpy.data.node_groups]
 r["bad_drivers"] = [[o.name, f.data_path] for c in (bpy.data.node_groups, bpy.data.objects, bpy.data.materials, bpy.data.worlds)
                     for o in c if o.animation_data for f in o.animation_data.drivers if not f.driver.is_valid or not f.is_valid]
@@ -59,7 +62,8 @@ scene.render.resolution_percentage = 100
 scene.render.image_settings.file_format = 'PNG'
 scene.eevee.taa_render_samples = 16
 for s in [int(x) for x in styles.split(',')]:
-    scene["toybox_style"] = s
+    if switch:
+        scene["toybox_style"] = s
     scene.update_tag()
     scene.render.filepath = os.path.join(out, "style %02d blender.png" % s)
     bpy.ops.render.render(write_still=True)

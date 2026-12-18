@@ -13,6 +13,6 @@ mod space;
 
 pub use export::*;
 pub use scene::{
-    ExportAlpha, ExportClip, ExportClipPlane, ExportDye, ExportLook, ExportSurface, load_brush_marks, stroke_width,
+    BlendStyles, ExportAlpha, ExportClip, ExportClipPlane, ExportDye, ExportLook, ExportSurface, load_brush_marks, stroke_width,
 };
 pub use space::{EXPORT_SCALE, export_dir, export_point, sample_rgba};

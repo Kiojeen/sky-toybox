@@ -4,6 +4,7 @@ use glam::{Mat4, Vec3};
 use data::kid::catalog::OutfitSlot;
 use data::look::{BackgroundMode, RenderStyle};
 use data::scene::LevelPiece;
+use serde::{Deserialize, Serialize};
 use std::path::Path;
 use std::sync::Arc;
 
@@ -62,6 +63,16 @@ pub struct ExportAnimation {
     pub frames: Vec<Vec<Mat4>>,
 }
 
+/// Which render styles a .blend holds.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub enum BlendStyles {
+    /// Every style, with a switch in the file: the way to compare them in Blender.
+    #[default]
+    All,
+    /// Only the scene's own style, wired in directly: a smaller file that opens faster.
+    Chosen,
+}
+
 #[derive(Clone, Debug)]
 pub struct ExportSceneData {
     /// Only glTF files carry it.
@@ -84,6 +95,8 @@ pub struct ExportSceneData {
     pub ground_color: [f32; 3],
     pub render_style_id: u32,
     pub render_style_name: String,
+    /// Only the .blend reads it.
+    pub blend_styles: BlendStyles,
     pub look: ExportLook,
 }
 
@@ -105,6 +118,7 @@ impl Default for ExportSceneData {
             ground_color: [0.18, 0.22, 0.30],
             render_style_id: 0,
             render_style_name: RenderStyle::Original.label().to_string(),
+            blend_styles: BlendStyles::All,
             look: ExportLook::default(),
         }
     }

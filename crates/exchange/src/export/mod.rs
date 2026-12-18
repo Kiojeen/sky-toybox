@@ -125,4 +125,6 @@ fn export_scene_with(
 }
 
 #[cfg(test)]
+mod styles_in_file;
+#[cfg(test)]
 mod tests;

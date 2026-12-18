@@ -101,17 +101,18 @@ def build_file(styled):
 
     meshes = [o for o in scene.objects if o.type == 'MESH']
     if styled:
-        scene['toybox_style'] = STYLE_ID
-        items = [(name, label, about, '', i) for i, name, label, about in STYLES]
-        items.append(('Blender', 'Blender Lights', "Blender's own materials, lit by the lights in the file", '', PLAIN))
-        scene.id_properties_ui('toybox_style').update(items=items, default=STYLE_ID, description="The app's render style")
+        if not SINGLE:
+            scene['toybox_style'] = STYLE_ID
+            items = [(name, label, about, '', i) for i, name, label, about in STYLES]
+            items.append(('Blender', 'Blender Lights', "Blender's own materials, lit by the lights in the file", '', PLAIN))
+            scene.id_properties_ui('toybox_style').update(items=items, default=STYLE_ID, description="The app's render style")
         lights = build_lights(suns[0])
-        brush = brush_picture()
-        STROKE_LOOK = build_stroke_look(brush, SKY.get('brush_marks', 1))
+        if STROKES:
+            STROKE_LOOK = build_stroke_look(brush_picture(), SKY.get('brush_marks', 1))
         style = build_surfaces(lights)
-        strokes = build_kid_strokes()
-        over_set = build_set_strokes()
-        over_sea = build_set_strokes(sea=True) if REALM else None
+        strokes = build_kid_strokes() if STROKES else None
+        over_set = build_set_strokes() if STROKES else None
+        over_sea = build_set_strokes(sea=True) if STROKES and REALM else None
         if REALM:
             build_realm()
         ready = set()
@@ -124,7 +125,7 @@ def build_file(styled):
                     realm_material(mat)
                 else:
                     style_material(mat, obj.data, style)
-            if not obj.data.materials:
+            if not STROKES or not obj.data.materials:
                 continue
             kind = obj.data.materials[0].get('skyLevel') if REALM else None
             if kind and kind not in PAINTED:
@@ -138,15 +139,19 @@ def build_file(styled):
         for sun in suns[1:]:
             sun.data.use_shadow = False
         for sun in suns[:1]:
-            driven(sun.data, 'use_shadow', None, 'style > %.1f' % (PLAIN - 0.5), style=('SCENE', scene, '["toybox_style"]'))
+            if SINGLE:
+                sun.data.use_shadow = False
+            else:
+                driven(sun.data, 'use_shadow', None, 'style > %.1f' % (PLAIN - 0.5), style=('SCENE', scene, '["toybox_style"]'))
         build_world(lights)
         if SKY['pedestal']:
             build_stand(lights, STROKE_LOOK, over_set)
-        if ENV or REALM_SKY:
+        if STROKES and (ENV or REALM_SKY):
             build_sky_strokes(STROKE_LOOK, lights)
         build_compositor()
-        text = bpy.data.texts.new('toybox_style_panel.py')
-        text.write(PANEL)
+        if not SINGLE:
+            text = bpy.data.texts.new('toybox_style_panel.py')
+            text.write(PANEL)
     else:
         world = bpy.data.worlds.new('SkyStudioWorld')
         scene.world = world

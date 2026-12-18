@@ -923,6 +923,7 @@ dependencies = [
  "data",
  "glam",
  "png",
+ "serde",
  "serde_json",
  "zune-jpeg",
 ]

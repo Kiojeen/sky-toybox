@@ -3,7 +3,7 @@
 # Thick ribbons of paint over every surface, each in one colour taken from the texture under its
 # root, cut to the outline of a brush mark and lit by its ridges.
 
-VAN_GOGH = next(s[0] for s in STYLES if s[1] == 'VanGogh')
+VAN_GOGH = next((s[0] for s in STYLES if s[1] == 'VanGogh'), None)
 STROKE_LOOK = None
 GN = 'GeometryNodeTree'
 
@@ -130,8 +130,19 @@ def finish_ribbons(strip, p, material):
     return wire('GeometryNodeSetMaterial', {0: strip, 2: material}).outputs[0]
 
 
+def smooth_ground():
+    """1 unless Van Gogh is shown: a number when the file holds one style, a node when it holds all."""
+    if SINGLE:
+        return 0.0 if CHOSEN == 'VanGogh' else 1.0
+    return op('greater', vabs(style_index() - VAN_GOGH), 0.5)
+
+
 def stroke_switch(plain, painted):
     """`painted` geometry while Van Gogh is the chosen style."""
+    if SINGLE:
+        # Van Gogh is the only style: the strokes are always there.
+        CUR.tree.links.new(painted, CUR.sink.inputs['Geometry'])
+        return
     on = vabs(style_index() - VAN_GOGH)
     nd = wire('GeometryNodeSwitch', {0: op('less', on, 0.5), 1: plain, 2: painted}, input_type='GEOMETRY')
     CUR.tree.links.new(nd.outputs[0], CUR.sink.inputs['Geometry'])
