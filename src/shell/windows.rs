@@ -141,6 +141,8 @@ fn preferences(app: &mut App, ui: &mut egui::Ui) {
             section_label(ui, "Walking and flying");
             toggle_row(ui, "Endless flaps", &mut app.prefs.endless_flaps);
             hint(ui, "The cape's light never runs out, so the kid can flap and dive for as long as it likes.");
+            toggle_row(ui, "Movement sounds", &mut app.prefs.movement_sounds);
+            hint(ui, "Footsteps, flaps and wind while walking and flying, from the game's own sounds.");
         }
         Tab::Look => {
             let before = (app.prefs.theme, app.prefs.accent, app.prefs.font_size, app.prefs.ui_scale);

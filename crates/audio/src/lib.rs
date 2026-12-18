@@ -6,6 +6,7 @@ pub mod downmix;
 pub mod dsp;
 pub mod files;
 pub mod mix;
+pub mod moves;
 pub mod player;
 pub mod pool;
 pub mod resample;

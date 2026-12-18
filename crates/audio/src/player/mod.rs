@@ -149,6 +149,13 @@ impl Player {
         self.line.send(Cmd::Live(live));
     }
 
+    /// Puts a second live source in, in place of the one before it, beside the instrument: the
+    /// sounds of something that moves, such as footsteps. Call [`Player::wake`] after sending it
+    /// some.
+    pub fn set_extra(&self, live: Box<dyn Live>) {
+        self.line.send(Cmd::Extra(live));
+    }
+
     /// Looks whether the instrument has something to play, and opens the output if it does.
     pub fn wake(&self) {
         self.line.order(Order::Wake);

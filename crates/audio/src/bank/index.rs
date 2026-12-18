@@ -391,6 +391,22 @@ impl AudioIndex {
             .unwrap_or_default()
     }
 
+    /// The sounds that an event plays, by the last part of its path (`stepNew`; case does not
+    /// matter). One event usually holds several recordings and the game picks among them.
+    pub fn sounds_of_event(&self, name: &str) -> Vec<usize> {
+        let ids: std::collections::HashSet<u32> = self
+            .events
+            .iter()
+            .enumerate()
+            .filter(|(_, e)| e.rsplit('/').next().is_some_and(|last| last.eq_ignore_ascii_case(name)))
+            .map(|(i, _)| i as u32)
+            .collect();
+        if ids.is_empty() {
+            return Vec::new();
+        }
+        (0..self.sounds.len()).filter(|&i| self.sounds[i].events.iter().any(|e| ids.contains(e))).collect()
+    }
+
     /// The sound's encoded bytes.
     pub fn read_data(&self, sound: usize) -> Result<Vec<u8>> {
         let s = self.sounds.get(sound).context("no such sound")?;

@@ -21,7 +21,7 @@ use render::stage::{Finish, Lens as Blur};
 /// How long one thing a kid does takes to hand over to the next, in seconds.
 const FADE: f32 = 0.3;
 /// Slower than this along its path, a kid stands.
-const STANDS: f32 = 0.35;
+pub(super) const STANDS: f32 = 0.35;
 /// Where a kid's eyes are, for cameras that look at it.
 const EYES: f32 = 9.6;
 

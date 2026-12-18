@@ -35,6 +35,8 @@ pub struct Prefs {
     pub keys: Keys,
     /// Walking as the kid: the cape's light never runs out.
     pub endless_flaps: bool,
+    /// Footsteps, flaps and wind while walking and flying as the kid.
+    pub movement_sounds: bool,
     /// Where pictures, films and models go unless the user picks a place.
     pub export_dir: Option<PathBuf>,
     pub volume: f32,
@@ -66,6 +68,7 @@ impl Default for Prefs {
             docks: HashMap::new(),
             keys: Keys::default(),
             endless_flaps: false,
+            movement_sounds: true,
             export_dir: None,
             volume: 0.8,
             favourite_emotes: BTreeSet::new(),

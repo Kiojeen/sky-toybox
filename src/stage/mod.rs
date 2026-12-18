@@ -9,6 +9,7 @@ pub mod build;
 pub mod capture;
 pub mod clips;
 pub mod exchange;
+pub mod feel;
 pub mod figure;
 pub mod film;
 pub(crate) mod gizmo;
@@ -17,6 +18,7 @@ pub mod level;
 pub mod place;
 pub mod play;
 mod walk;
+pub mod steps;
 pub mod portrait;
 mod pose_gizmo;
 pub mod record;
@@ -74,6 +76,8 @@ pub struct Stage {
     pub walk: Option<play::Walk>,
     /// Flying with the keyboard.
     pub fly: bool,
+    /// What the kid on the move shows and sounds like.
+    pub feel: feel::Feel,
     /// Draw pins and handles over the picture.
     pub overlays: bool,
     /// Built-in sets: the studio and small corners of Sky's realms.
@@ -174,6 +178,7 @@ impl Stage {
             also: Default::default(),
             build: None,
             walk: None,
+            feel: Default::default(),
             fly: false,
             overlays: true,
             presets: maps::builtin_map_presets(),

@@ -101,7 +101,8 @@ impl Export {
         let fps = rate(s.format, film.fps);
         let total = ((film.secs() * fps as f32).round() as u64).max(1);
         let size = film.aspect.pixels(s.short);
-        let heard = s.sound && s.format.has_sound() && film.sounds.iter().any(|t| !t.mute && !t.clips.is_empty());
+        let steps = cx.prefs.movement_sounds && crate::stage::steps::has_walkers(film) && cx.lib.sounds.is_some();
+        let heard = s.sound && s.format.has_sound() && (steps || film.sounds.iter().any(|t| !t.mute && !t.clips.is_empty()));
         let settings = VideoSettings {
             width: size[0],
             height: size[1],
@@ -114,8 +115,10 @@ impl Export {
         let missing: Arc<Mutex<Vec<String>>> = Arc::default();
         let sound = heard.then(|| {
             let (film, pool, index, missing) = (film.clone(), Arc::clone(&cx.audio.pool), cx.lib.sounds.clone(), Arc::clone(&missing));
+            let (grounds, feet) = (crate::stage::steps::grounds(&project), cx.lib.feet.clone());
             let secs = total as f64 / f64::from(fps);
             Box::new(move || {
+                let film = crate::stage::steps::heard(&film, steps, &grounds, &feet, index.as_deref());
                 let (mix, bad) = audio::load_film(&film, &pool, index.as_deref(), &Default::default())?;
                 if let Ok(mut m) = missing.lock() {
                     *m = bad;

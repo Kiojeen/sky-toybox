@@ -161,7 +161,7 @@ impl Stage {
         }
         if opts.steer && opts.show.is_none() {
             let before = self.camera.target;
-            self.step_moves(&mut cx.session.project, cx.lib, &ctx, cx.prefs.endless_flaps, cx.dt);
+            self.step_moves(cx, &ctx);
             out.steered |= before != self.camera.target;
         }
 
