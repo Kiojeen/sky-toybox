@@ -99,10 +99,8 @@ struct Part {
 
 #[cfg(test)]
 mod tests {
-    use crate::EXPORT_SCALE;
     use super::images::{base64_decode, percent_decode};
     use super::obj::mtl_map_file;
-    use super::*;
 
     #[test]
     fn base64_and_percent_decoding() {
@@ -112,47 +110,5 @@ mod tests {
         assert_eq!(percent_decode("100%"), "100%");
         assert_eq!(mtl_map_file("-s 1 1 1 -bm 0.5 textures/My Wood.png"), "textures/My Wood.png");
         assert_eq!(mtl_map_file("wood.png"), "wood.png");
-    }
-
-    /// Prints what each model in `$TOYBOX_IMPORT_PROBE` reads as (manual check).
-    #[test]
-    fn probe_import_dir() {
-        let Ok(dir) = std::env::var("TOYBOX_IMPORT_PROBE") else {
-            eprintln!("SKIPPED probe_import_dir: set TOYBOX_IMPORT_PROBE to a folder of models");
-            return;
-        };
-        let mut files: Vec<_> = std::fs::read_dir(&dir).unwrap().flatten().map(|e| e.path()).filter(|p| is_model_file(p)).collect();
-        files.sort();
-        for f in files {
-            match load_model(&f) {
-                Ok(m) => {
-                    let s = m.mesh.bbox_max - m.mesh.bbox_min;
-                    eprintln!(
-                        "{}: verts {} tris {} bbox {:?}..{:?} size(m) {:.2} {:.2} {:.2} tex {}x{} {:?} warn {:?}",
-                        f.file_name().unwrap().to_string_lossy(),
-                        m.mesh.positions.len(),
-                        m.mesh.indices.len() / 3,
-                        m.mesh.bbox_min,
-                        m.mesh.bbox_max,
-                        s.x * EXPORT_SCALE,
-                        s.y * EXPORT_SCALE,
-                        s.z * EXPORT_SCALE,
-                        m.texture.0,
-                        m.texture.1,
-                        m.surface,
-                        m.warnings
-                    );
-                    if let Ok(out) = std::env::var("TOYBOX_IMPORT_TEX_OUT") {
-                        let name = format!("{out}/{}.png", f.file_name().unwrap().to_string_lossy());
-                        let file = std::fs::File::create(&name).unwrap();
-                        let mut enc = png::Encoder::new(std::io::BufWriter::new(file), m.texture.0, m.texture.1);
-                        enc.set_color(png::ColorType::Rgba);
-                        enc.set_depth(png::BitDepth::Eight);
-                        enc.write_header().unwrap().write_image_data(&m.texture.2).unwrap();
-                    }
-                }
-                Err(e) => eprintln!("{}: ERROR {e:#}", f.display()),
-            }
-        }
     }
 }

@@ -1,7 +1,7 @@
 //! Outfit suggestions, the randomizer and dye picks.
 //!
-//! - [`color`]: OKLab / OKLCH and colour-harmony maths.
-//! - [`index`]: per-item features built once per catalog ([`StyleIndex`]).
+//! - `color`: OKLab / OKLCH and colour-harmony maths.
+//! - `index`: per-item features built once per catalog ([`StyleIndex`]).
 //! - [`engine`]: scoring (0–100 with a reason) and seeded generation with locks, modes
 //!   and diversity.
 //!

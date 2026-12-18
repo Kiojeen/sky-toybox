@@ -85,7 +85,7 @@ pub(crate) fn linear_color_and_strength(c: [f32; 3]) -> ([f32; 3], f32) {
 }
 
 /// Bilinear, wrapping sample of an rgba8 image; `srgb` returns linear colour from sRGB texels.
-pub(crate) fn sample_rgba(img: &(u32, u32, Vec<u8>), uv: [f32; 2], srgb: bool) -> [f32; 4] {
+pub fn sample_rgba(img: &(u32, u32, Vec<u8>), uv: [f32; 2], srgb: bool) -> [f32; 4] {
     let (w, h) = (img.0.max(1) as i64, img.1.max(1) as i64);
     if img.2.len() < (w * h * 4) as usize {
         return [1.0; 4];
