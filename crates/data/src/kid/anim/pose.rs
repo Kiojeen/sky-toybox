@@ -89,7 +89,7 @@ pub(super) fn pose_matrices(
 
     // Map animation bones by name when valid names are available so subset rigs align cleanly.
     let valid_names = anim_bone_names.iter().filter(|s| !s.is_empty()).count() * 2 >= anim_bone_names.len().max(1);
-    let mut name_map: HashMap<&str, usize> = HashMap::new();
+    let mut name_map: HashMap<&str, usize> = HashMap::with_capacity(if valid_names { anim_bone_names.len() } else { 0 });
     if valid_names {
         for (ai, aname) in anim_bone_names.iter().enumerate() {
             if !aname.is_empty() {
