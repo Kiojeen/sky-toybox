@@ -7,6 +7,7 @@ use anyhow::{Context, Result};
 use serde::{Deserialize, Serialize};
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
+use crate::game::install::strip_mesh_suffixes;
 use crate::game::mesh::{GameMesh, load_mesh_file};
 use crate::kid::anim::PropClipMarks;
 pub use icons::EmoteIconIndex;
@@ -124,7 +125,6 @@ impl OutfitItem {
 }
 
 #[derive(Clone, Debug, Deserialize)]
-#[allow(dead_code)]
 pub struct DyeColorDef {
     pub id: u32,
     pub name: String,
@@ -384,32 +384,6 @@ fn index_asset_files(
             }
         }
     }
-}
-
-fn strip_mesh_suffixes(mut stem: &str) -> &str {
-    const SUFFIXES: &[&str] = &[
-        "_CopyFrameDelay",
-        "_StripNorm",
-        "_StripUv13",
-        "_StripUv3",
-        "_ZipUvs",
-        "_ZipPos",
-        "_CompOcc",
-        "_StripAnim",
-    ];
-    loop {
-        let mut changed = false;
-        for s in SUFFIXES {
-            if let Some(rest) = stem.strip_suffix(s) {
-                stem = rest;
-                changed = true;
-            }
-        }
-        if !changed {
-            break;
-        }
-    }
-    stem
 }
 
 fn parse_lua_resource_sources(path: &Path, kind: &str) -> HashMap<String, String> {

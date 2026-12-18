@@ -16,35 +16,35 @@ struct AnimListLine {
 /// Walk every clip line of `AnimationList.dat`, including the packs that live in prop meshes.
 fn walk_animation_list(bytes: &[u8], mut visit: impl FnMut(AnimListLine)) -> Result<()> {
     let mut off = 0usize;
-    let _ver = read_u32(bytes, off)?;
+    let _ver = u32_at(bytes, off)?;
     off += 4;
-    let n_packs = read_u32(bytes, off)? as usize;
+    let n_packs = u32_at(bytes, off)? as usize;
     off += 4;
 
     for _ in 0..n_packs {
         let pname = read_len_string(bytes, &mut off)?;
         let pack = pname.trim_end_matches(':').to_string();
-        let cnt = read_u32(bytes, off)? as usize;
+        let cnt = u32_at(bytes, off)? as usize;
         off += 4;
 
         for _ in 0..cnt {
             let name = read_len_string(bytes, &mut off)?;
-            let f0_1 = read_u32(bytes, off)?;
-            let f1_1 = read_u32(bytes, off + 4)?;
-            let loop_flag = read_u32(bytes, off + 8)?;
+            let f0_1 = u32_at(bytes, off)?;
+            let f1_1 = u32_at(bytes, off + 4)?;
+            let loop_flag = u32_at(bytes, off + 8)?;
             let speed = read_f32(bytes, off + 12);
-            let n_ev1 = read_u32(bytes, off + 27)? as usize;
-            let n_ev2 = read_u32(bytes, off + 31)? as usize;
+            let n_ev1 = u32_at(bytes, off + 27)? as usize;
+            let n_ev2 = u32_at(bytes, off + 31)? as usize;
             off += 35;
             for _ in 0..n_ev1 {
                 off += 4;
-                let l1 = read_u32(bytes, off)? as usize;
+                let l1 = u32_at(bytes, off)? as usize;
                 off += 4 + l1 + 37;
             }
             let mut particle_events = Vec::with_capacity(n_ev2.min(bytes.len() / 30));
             for _ in 0..n_ev2 {
-                let ev_start = read_u32(bytes, off)?;
-                let ev_end = read_u32(bytes, off + 4)?;
+                let ev_start = u32_at(bytes, off)?;
+                let ev_end = u32_at(bytes, off + 4)?;
                 off += 8;
                 let effect_name = read_len_string(bytes, &mut off)?;
                 let bone_name = read_len_string(bytes, &mut off)?;

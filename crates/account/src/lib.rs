@@ -6,8 +6,8 @@
 //! is forgotten, and has no way into text: [`Secret`] cannot be printed or saved.
 
 pub mod find;
-pub mod http;
-pub mod service;
+mod http;
+mod service;
 pub mod session;
 
 pub use service::{Fault, Note, Pool, Reply, Route, Service, Transport};

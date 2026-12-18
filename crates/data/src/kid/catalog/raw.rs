@@ -4,7 +4,6 @@ use super::*;
 
 #[derive(Clone, Copy, Debug, Deserialize)]
 #[serde(untagged)]
-#[allow(dead_code)]
 pub enum ScaleSpec {
     Uniform(f32),
     Vec3([f32; 3]),
@@ -115,7 +114,6 @@ pub struct RawAbility {
 }
 
 #[derive(Clone, Debug, Deserialize)]
-#[allow(dead_code)]
 pub struct RawOutfitDef {
     pub name: String,
     #[serde(rename = "type", default)]
@@ -327,22 +325,6 @@ impl RawOutfitDef {
     /// own has the plain diamond.
     pub fn cape_star(&self) -> &str {
         self.wing_star.as_deref().filter(|n| !n.is_empty() && *n != "None").unwrap_or("Diamond")
-    }
-
-    pub fn wing_star_tint_rgb(&self) -> [f32; 3] {
-        if let Some(arr) = &self.wing_star_colors
-            && let Some(hsv) = arr
-                .first()
-                .and_then(|v| v.get("highEnergy"))
-                .and_then(|v| v.as_array())
-                .filter(|a| a.len() >= 3)
-            {
-                let h = hsv[0].as_f64().unwrap_or(45.0) as f32;
-                let s = hsv[1].as_f64().unwrap_or(50.0) as f32;
-                let v = hsv[2].as_f64().unwrap_or(95.0) as f32;
-                return hsv_deg_pct_to_rgb(h, s, v);
-            }
-        [1.0, 0.90, 0.56]
     }
 }
 

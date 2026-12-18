@@ -15,6 +15,7 @@ use std::collections::HashMap;
 use std::path::Path;
 
 use super::meshopt;
+use crate::bytes::u32_at;
 
 const MAGIC: &[u8; 4] = b"LVL0";
 pub const TERRAIN_VERTEX_SIZE: usize = 36;
@@ -127,11 +128,6 @@ pub struct ObjectLight {
 pub struct BakedLevel {
     pub terrain: Option<BakedTerrain>,
     pub object_lights: HashMap<u32, ObjectLight>,
-}
-
-fn u32_at(d: &[u8], off: usize) -> Result<u32> {
-    let b = d.get(off..off + 4).context("baked data truncated")?;
-    Ok(u32::from_le_bytes(b.try_into()?))
 }
 
 pub fn load(path: &Path) -> Result<BakedLevel> {

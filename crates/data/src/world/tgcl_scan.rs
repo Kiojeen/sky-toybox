@@ -4,6 +4,7 @@
 //! building one level. Collecting cameras, sounds and creatures from all 117 levels only needs a
 //! few classes, so this reader steps over everything else without allocating.
 
+use crate::bytes::u32_at;
 use anyhow::{Result, bail};
 
 const HEADER_LEN: usize = 44;
@@ -67,13 +68,6 @@ pub struct Scan<'a> {
     classes: Vec<Class<'a>>,
     /// Objects of the wanted classes, in file order.
     pub records: Vec<Record<'a>>,
-}
-
-fn u32_at(data: &[u8], at: usize) -> Result<u32> {
-    match at.checked_add(4).and_then(|end| data.get(at..end)) {
-        Some(b) => Ok(u32::from_le_bytes([b[0], b[1], b[2], b[3]])),
-        None => bail!("unexpected end of TGCL data at {at}"),
-    }
 }
 
 fn cstr_at(data: &[u8], at: usize) -> Result<&[u8]> {

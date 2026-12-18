@@ -5,7 +5,6 @@ pub mod measure;
 pub mod raster;
 pub mod shapes;
 
-use glam::Vec3;
 use data::kid::anim::AnimLibrary;
 use data::kid::catalog::AssetCatalog;
 use data::kid::pose::{AvatarPose, AvatarSize, CustomPoseState};
@@ -87,13 +86,4 @@ pub fn kid_scene(test: &str, kid: Kid) -> Option<ExportSceneData> {
         &preset.atmosphere,
         true,
     ))
-}
-
-/// Lowest and highest corner of everything in the scene.
-pub fn scene_bounds(scene: &ExportSceneData) -> (Vec3, Vec3) {
-    scene
-        .meshes
-        .iter()
-        .flat_map(|m| &m.positions)
-        .fold((Vec3::INFINITY, Vec3::NEG_INFINITY), |(lo, hi), p| (lo.min(Vec3::from(*p)), hi.max(Vec3::from(*p))))
 }

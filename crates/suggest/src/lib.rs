@@ -1,16 +1,16 @@
 //! Outfit suggestions, the randomizer and dye picks.
 //!
-//! - [`color`]: OKLab / OKLCH and colour-harmony maths.
-//! - [`index`]: per-item features built once per catalog ([`StyleIndex`]).
+//! - `color`: OKLab / OKLCH and colour-harmony maths.
+//! - `index`: per-item features built once per catalog ([`StyleIndex`]).
 //! - [`engine`]: scoring (0–100 with a reason) and seeded generation with locks, modes
 //!   and diversity.
 //!
 //! The Style panel keeps one [`StyleIndex`] and calls [`suggest_outfits`],
 //! [`recommend_slot`], [`random_outfit`], [`outfit_for_color`] and [`dyes_for_piece`].
 
-pub mod color;
+mod color;
 pub mod engine;
-pub mod index;
+mod index;
 
 pub use engine::{
     OutfitScore, OutfitSuggestion, ScoreBreakdown, SlotRecommendation, SuggestMode,

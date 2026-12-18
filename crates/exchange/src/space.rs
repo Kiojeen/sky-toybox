@@ -1,6 +1,7 @@
 //! Places, directions and colours of the app turned into those of the files, and back.
 
 use crate::scene::ExportSkeleton;
+use data::srgb::srgb_to_linear;
 use glam::{Mat4, Quat, Vec3};
 
 /// Scale Sky engine units (~15 units tall Sky Kid) into standard meters (~1.88 m) for Blender/FBX/GLB.
@@ -72,17 +73,6 @@ pub(crate) fn skeleton_transforms(skel: &ExportSkeleton) -> Vec<(Vec3, Quat, Vec
     out
 }
 
-/// One channel, 0 to 1.
-pub fn srgb_to_linear(c: f32) -> f32 {
-    if c <= 0.04045 { c / 12.92 } else { ((c + 0.055) / 1.055).powf(2.4) }
-}
-
-/// One channel, 0 to 1.
-pub fn linear_to_srgb(c: f32) -> f32 {
-    let c = c.clamp(0.0, 1.0);
-    if c <= 0.003_130_8 { c * 12.92 } else { 1.055 * c.powf(1.0 / 2.4) - 0.055 }
-}
-
 /// An sRGB colour (possibly brighter than 1, strength folded in) as a linear colour with
 /// its peak at most 1 and the leftover strength.
 pub(crate) fn linear_color_and_strength(c: [f32; 3]) -> ([f32; 3], f32) {
@@ -95,7 +85,7 @@ pub(crate) fn linear_color_and_strength(c: [f32; 3]) -> ([f32; 3], f32) {
 }
 
 /// Bilinear, wrapping sample of an rgba8 image; `srgb` returns linear colour from sRGB texels.
-pub(crate) fn sample_rgba(img: &(u32, u32, Vec<u8>), uv: [f32; 2], srgb: bool) -> [f32; 4] {
+pub fn sample_rgba(img: &(u32, u32, Vec<u8>), uv: [f32; 2], srgb: bool) -> [f32; 4] {
     let (w, h) = (img.0.max(1) as i64, img.1.max(1) as i64);
     if img.2.len() < (w * h * 4) as usize {
         return [1.0; 4];

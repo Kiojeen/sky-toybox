@@ -127,6 +127,10 @@ impl AnimLibrary {
         let pack = own_clip(id).pack;
         self.loaded_packs.remove(&pack);
         self.seams.retain(|(p, _, _), _| *p != pack);
+        self.bone_maps.remove(&pack);
+        for maps in self.bone_maps.values_mut() {
+            maps.remove(&pack);
+        }
     }
 
     fn entry_of(&self, c: &ClipName) -> Option<AnimEntryMeta> {

@@ -398,7 +398,6 @@ pub fn level_to_studio(origin: Vec3) -> Mat4 {
 
 /// Preset or user-customized 3D Sky Realm map background.
 #[derive(Clone, Debug)]
-#[allow(dead_code)]
 pub struct MapStagePreset {
     pub id: String,
     pub name: String,

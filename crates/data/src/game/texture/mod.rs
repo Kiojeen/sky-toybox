@@ -37,6 +37,7 @@ pub mod save;
 pub mod uses;
 
 use anyhow::{Context, Result, bail};
+use crate::bytes::u32_at;
 use std::ops::Range;
 use std::path::Path;
 
@@ -436,11 +437,6 @@ impl Header {
             None => format!("0x{:04X}", self.gl_internal),
         }
     }
-}
-
-fn u32_at(b: &[u8], off: usize) -> Result<u32> {
-    let s = off.checked_add(4).and_then(|end| b.get(off..end)).context("KTX truncated")?;
-    Ok(u32::from_le_bytes([s[0], s[1], s[2], s[3]]))
 }
 
 /// KTX key/value pairs: `u32 size`, `key\0value\0`, padded to 4 bytes.

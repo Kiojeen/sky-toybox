@@ -2,7 +2,8 @@
 
 use super::vertices::Vertices;
 use crate::scene::{ExportDye, ExportMesh};
-use crate::space::{linear_to_srgb, sample_rgba};
+use crate::space::sample_rgba;
+use data::srgb::linear_to_srgb;
 use std::sync::Arc;
 
 /// What the shader draws at a point: diffuse times tint, then the dyes through the mask.

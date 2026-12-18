@@ -18,7 +18,9 @@ mod pose;
 mod prepare;
 pub mod realm;
 mod strokes;
+mod mesh_cache;
 mod sync;
+mod sync_map;
 #[cfg(test)]
 mod tests;
 #[cfg(test)]

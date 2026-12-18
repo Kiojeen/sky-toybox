@@ -3,14 +3,14 @@
 //! * [`stage`]: kids, props, backdrops, light and post styles.
 //! * [`level`]: Sky levels drawn the way the game draws them.
 //! * [`headless`]: the same device without a window.
-//! * [`camera`], [`particles`]: the orbit camera and the kids' particle effects.
+//! * [`camera`]: the orbit camera.
 
 pub mod camera;
 pub mod headless;
 pub mod level;
 mod emote_fx;
 pub mod movement_fx;
-pub mod particles;
+mod particles;
 pub mod stage;
 #[cfg(test)]
 pub(crate) mod timing;

@@ -11,15 +11,15 @@
 //! Nothing is read while nobody asks. Every message says how long it is and which version of
 //! this format it is written in; both sides check each count before they believe it.
 //!
-//! * [`wire`]: bytes to numbers and back.
-//! * [`message`]: the messages.
+//! * `wire`: bytes to numbers and back.
+//! * `message`: the messages.
 //! * [`channel`]: a Unix socket in the user's own folder, or a named pipe on Windows.
 //! * [`probe`]: which few texels stand for a texture, so both sides compare the same ones.
 
 pub mod channel;
-pub mod message;
+mod message;
 pub mod probe;
-pub mod wire;
+mod wire;
 
 pub use message::{
     Ask, Attribute, Binding, Block, Bound, BufferSlice, Content, Done, Draw, Hello, ImageAsk, ImageInfo, Message, Pass, Pipeline, Resource, Scene,

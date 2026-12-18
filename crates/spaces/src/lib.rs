@@ -3,7 +3,7 @@
 
 pub mod compare;
 pub mod design;
-pub mod items;
+mod items;
 pub mod layout;
 pub mod limits;
 pub mod memory;

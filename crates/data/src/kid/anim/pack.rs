@@ -28,9 +28,9 @@ pub fn parse_animpack_file(name: &str, path: &Path) -> Result<LoadedAnimPack> {
 
 pub fn parse_animpack_bytes(name: &str, bytes: &[u8]) -> Result<LoadedAnimPack> {
     anyhow::ensure!(bytes.len() > 0x60, "animpack too small");
-    let nb = read_u32(bytes, 0x44)? as usize;
-    let _nf = read_u32(bytes, 0x48)?;
-    let fps = read_u32(bytes, 0x4c)?;
+    let nb = u32_at(bytes, 0x44)? as usize;
+    let _nf = u32_at(bytes, 0x48)?;
+    let fps = u32_at(bytes, 0x4c)?;
     // Each bone owns 172 header bytes before the compressed block; reject counts the file
     // cannot hold before they size any allocation or loop.
     anyhow::ensure!(
@@ -66,8 +66,8 @@ pub fn parse_animpack_bytes(name: &str, bytes: &[u8]) -> Result<LoadedAnimPack> 
     }
 
     let comp_off = 0x55 + nb * 172;
-    let comp_sz = read_u32(bytes, comp_off)? as usize;
-    let uncomp_sz = read_u32(bytes, comp_off + 4)? as usize;
+    let comp_sz = u32_at(bytes, comp_off)? as usize;
+    let uncomp_sz = u32_at(bytes, comp_off + 4)? as usize;
     // LZ4 can't expand more than ~255x; a bigger claim means a corrupt header,
     // and trusting it would let one bad file request gigabytes up front.
     if uncomp_sz > comp_slice_len_limit(bytes.len()) {
@@ -79,7 +79,7 @@ pub fn parse_animpack_bytes(name: &str, bytes: &[u8]) -> Result<LoadedAnimPack> 
     let dec = lz4_flex::block::decompress(comp_slice, uncomp_sz)
         .map_err(|e| anyhow::anyhow!("animpack LZ4 decompress error: {e}"))?;
 
-    let nclips = read_u32(&dec, 0)? as usize;
+    let nclips = u32_at(&dec, 0)? as usize;
     anyhow::ensure!(
         nclips.checked_mul(60).is_some_and(|need| need <= dec.len()),
         "animpack claims {nclips} clips, more than {} decompressed bytes can hold",
@@ -102,9 +102,9 @@ pub fn parse_animpack_bytes(name: &str, bytes: &[u8]) -> Result<LoadedAnimPack> 
     let mut clips = Vec::with_capacity(nclips);
     for _ in 0..nclips {
         anyhow::ensure!(off + 60 + nb <= dec.len(), "unexpected EOF in animpack clips");
-        let f0 = read_u32(&dec, off)?;
-        let f1 = read_u32(&dec, off + 4)?;
-        let fl = read_u32(&dec, off + 8)?;
+        let f0 = u32_at(&dec, off)?;
+        let f1 = u32_at(&dec, off + 4)?;
+        let fl = u32_at(&dec, off + 8)?;
         anyhow::ensure!(fl <= 1 && f1 >= f0, "invalid clip header fl={fl} f=[{f0},{f1}]");
 
         let trans_min = read_vec3_f32(&dec, off + 36);
@@ -159,11 +159,6 @@ pub fn parse_animpack_bytes(name: &str, bytes: &[u8]) -> Result<LoadedAnimPack> 
     })
 }
 
-pub(super) fn read_u32(b: &[u8], off: usize) -> Result<u32> {
-    let slice = b.get(off..off + 4).context("unexpected EOF reading u32")?;
-    Ok(u32::from_le_bytes(slice.try_into()?))
-}
-
 pub(super) fn read_f32(b: &[u8], off: usize) -> f32 {
     b.get(off..off + 4)
         .and_then(|s| s.try_into().ok())
@@ -176,7 +171,7 @@ pub(super) fn read_vec3_f32(b: &[u8], off: usize) -> Vec3 {
 }
 
 pub(super) fn read_len_string(b: &[u8], off: &mut usize) -> Result<String> {
-    let len = read_u32(b, *off)? as usize;
+    let len = u32_at(b, *off)? as usize;
     *off += 4;
     let slice = b.get(*off..*off + len).context("string exceeds buffer")?;
     *off += len;

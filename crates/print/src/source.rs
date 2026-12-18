@@ -9,6 +9,7 @@ use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
 
 use crate::bvh::{Bvh, mix3};
+use data::srgb::linear_to_srgb;
 use crate::mesh::Groups;
 use crate::par;
 
@@ -60,38 +61,12 @@ fn to_print(p: [f32; 3]) -> Vec3 {
     Vec3::new(-p[0], p[2], p[1])
 }
 
-fn srgb_to_linear(c: f32) -> f32 {
-    if c <= 0.04045 { c / 12.92 } else { ((c + 0.055) / 1.055).powf(2.4) }
-}
-
-pub fn linear_to_srgb(c: f32) -> f32 {
-    let c = c.clamp(0.0, 1.0);
-    if c <= 0.003_130_8 { c * 12.92 } else { 1.055 * c.powf(1.0 / 2.4) - 0.055 }
-}
-
 /// Bilinear, wrapping texture read.
 fn sample(img: &(u32, u32, Vec<u8>), uv: Vec2, linear: bool) -> [f32; 4] {
-    let (w, h) = (img.0.max(1) as i64, img.1.max(1) as i64);
-    if img.2.len() < (w * h * 4) as usize || !uv.is_finite() {
+    if !uv.is_finite() {
         return [1.0; 4];
     }
-    let (x, y) = (uv.x * w as f32 - 0.5, uv.y * h as f32 - 0.5);
-    let (x0, y0) = (x.floor(), y.floor());
-    let (fx, fy) = (x - x0, y - y0);
-    let texel = |xi: i64, yi: i64| -> [f32; 4] {
-        let o = ((yi.rem_euclid(h) * w + xi.rem_euclid(w)) * 4) as usize;
-        std::array::from_fn(|k| {
-            let v = img.2[o + k] as f32 / 255.0;
-            if linear && k < 3 { srgb_to_linear(v) } else { v }
-        })
-    };
-    let (x0, y0) = (x0 as i64, y0 as i64);
-    let (a, b, c, d) = (texel(x0, y0), texel(x0 + 1, y0), texel(x0, y0 + 1), texel(x0 + 1, y0 + 1));
-    std::array::from_fn(|k| {
-        let top = a[k] + (b[k] - a[k]) * fx;
-        let bottom = c[k] + (d[k] - c[k]) * fx;
-        top + (bottom - top) * fy
-    })
+    exchange::sample_rgba(img, uv.to_array(), linear)
 }
 
 impl Paint {
