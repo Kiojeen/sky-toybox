@@ -12,6 +12,9 @@ pub mod particles;
 pub mod stage;
 #[cfg(test)]
 pub(crate) mod timing;
+#[cfg(test)]
+#[global_allocator]
+static COUNTING: timing::Counting = timing::Counting;
 
 /// Timestamps for a render pass when a test measures them; nothing in the app.
 #[cfg(test)]

@@ -83,6 +83,7 @@ fn stage_frame_timings() {
         }
         wait();
         let (start, mut cpu) = (Instant::now(), 0.0);
+        let before = crate::timing::allocated();
         let mut sums: Vec<(String, f64)> = Vec::new();
         for i in 0..30 {
             let t = Instant::now();
@@ -98,6 +99,16 @@ fn stage_frame_timings() {
         }
         let total = start.elapsed().as_secs_f64();
         let passes: Vec<String> = sums.iter().map(|(l, ms)| format!("{l} {ms:.2}")).collect();
-        eprintln!("{:<14} {:>9.2} {:>9.2}  {}{}", style.label(), cpu / 30.0 * 1e3, total / 30.0 * 1e3, passes.join(", "), if timed { "" } else { "(no timestamps)" });
+        let after = crate::timing::allocated();
+        eprintln!(
+            "{:<14} {:>9.2} {:>9.2}  {} allocations, {:.1} KB a frame; {}{}",
+            style.label(),
+            cpu / 30.0 * 1e3,
+            total / 30.0 * 1e3,
+            (after.0 - before.0) / 30,
+            (after.1 - before.1) as f64 / 30.0 / 1e3,
+            passes.join(", "),
+            if timed { "" } else { "(no timestamps)" }
+        );
     }
 }

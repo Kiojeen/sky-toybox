@@ -127,6 +127,50 @@ lto = "fat"
 codegen-units = 1
 strip = true
 
+# Large code that runs a few times a second at most (the few web requests, the window system's
+# protocols, the clipboard) is built for size; everything that draws, decodes or mixes keeps
+# full speed.
+[profile.release.package.ureq]
+opt-level = "s"
+[profile.release.package.ureq-proto]
+opt-level = "s"
+[profile.release.package.rustls]
+opt-level = "s"
+[profile.release.package.rustls-webpki]
+opt-level = "s"
+[profile.release.package.x11rb]
+opt-level = "s"
+[profile.release.package.x11rb-protocol]
+opt-level = "s"
+[profile.release.package.wayland-client]
+opt-level = "s"
+[profile.release.package.wayland-backend]
+opt-level = "s"
+[profile.release.package.wayland-protocols]
+opt-level = "s"
+[profile.release.package.wayland-protocols-wlr]
+opt-level = "s"
+[profile.release.package.wayland-protocols-plasma]
+opt-level = "s"
+[profile.release.package.wayland-protocols-misc]
+opt-level = "s"
+[profile.release.package.wayland-protocols-experimental]
+opt-level = "s"
+[profile.release.package.smithay-client-toolkit]
+opt-level = "s"
+[profile.release.package.smithay-clipboard]
+opt-level = "s"
+[profile.release.package.wl-clipboard-rs]
+opt-level = "s"
+[profile.release.package.arboard]
+opt-level = "s"
+[profile.release.package.rfd]
+opt-level = "s"
+[profile.release.package.moxcms]
+opt-level = "s"
+[profile.release.package.image]
+opt-level = "s"
+
 # Optimised but quick to link; for measuring and for everyday use while developing.
 [profile.quick]
 inherits = "release"

@@ -300,7 +300,7 @@ fn shade(baked: MeshOut, front: bool) -> Surface {
         }
     }
     // A see-through surface that is clear here adds nothing: the lighting is not worked out.
-    if MODE == 2u && alpha < 0.002 && (obj.info.y & FLAG_READY) == 0u {
+    if MODE == 2u && alpha < 0.0005 && (obj.info.y & FLAG_READY) == 0u {
         return Surface(vec3f(0.0), 0.0);
     }
     let c = i.color;

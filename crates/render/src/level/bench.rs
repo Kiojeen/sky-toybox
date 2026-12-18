@@ -104,6 +104,7 @@ fn level_frame_timings() {
             draw(&rig, &mut r, &scene, eye, |_| {});
             wait();
             let (start, mut encode) = (Instant::now(), 0.0);
+            let before = crate::timing::allocated();
             for _ in 0..60 {
                 let t = Instant::now();
                 draw(&rig, &mut r, &scene, eye, |_| {});
@@ -111,7 +112,15 @@ fn level_frame_timings() {
                 wait();
             }
             let total = start.elapsed().as_secs_f64();
-            eprintln!("{:<26} {:>10.2} {:>10.2}", format!("{name} {view}"), encode / 60.0 * 1e3, total / 60.0 * 1e3);
+            let after = crate::timing::allocated();
+            eprintln!(
+                "{:<26} {:>10.2} {:>10.2}  {:>6} allocations, {:>6.1} KB a frame",
+                format!("{name} {view}"),
+                encode / 60.0 * 1e3,
+                total / 60.0 * 1e3,
+                (after.0 - before.0) / 60,
+                (after.1 - before.1) as f64 / 60.0 / 1e3
+            );
         }
     }
 }
@@ -220,5 +229,32 @@ fn level_scene_breakdown() {
             let (total, scene_ms, _) = best.unwrap_or_default();
             eprintln!("{name:<24} {what:<28} frame {total:>6.2}  scene pass {scene_ms:>6.2}");
         }
+    }
+}
+
+/// How long the parts of a level load take when run alone (they overlap in a real load).
+#[test]
+#[ignore = "a measurement"]
+fn level_load_phases() {
+    let Some(rig) = Rig::new("level_load_phases") else {
+        return;
+    };
+    eprintln!("{:<26} {:>10} {:>10} {:>10}", "level", "baked ms", "clouds ms", "all ms");
+    for name in levels() {
+        let Some(info) = rig.install.level(&name) else {
+            continue;
+        };
+        let progress = Progress::default();
+        let t = Instant::now();
+        let baked = data::game::baked::load_level(info).ok().flatten();
+        let baked_ms = t.elapsed().as_secs_f64() * 1e3;
+        let t = Instant::now();
+        if let Some(terrain) = baked.as_ref().and_then(|b| b.terrain.as_ref()) {
+            let _ = clouds::build(&terrain.vertices, &terrain.clouds, &progress, &|| {});
+        }
+        let clouds_ms = t.elapsed().as_secs_f64() * 1e3;
+        let t = Instant::now();
+        let _ = scene::load(&rig.install, info, rig.bc, &Progress::default());
+        eprintln!("{:<26} {:>10.0} {:>10.0} {:>10.0}", info.id, baked_ms, clouds_ms, t.elapsed().as_secs_f64() * 1e3);
     }
 }
