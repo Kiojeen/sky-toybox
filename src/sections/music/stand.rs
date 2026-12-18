@@ -177,8 +177,6 @@ impl Stand {
         sheet.layers.iter().map(|l| Some((l.instrument.clone(), Arc::clone(self.kits.get(present(all, &l.instrument))?)))).collect()
     }
 
-    // ---- the transport ----
-
     pub fn is_playing(&self) -> bool {
         !matches!(self.mode, Mode::Still)
     }

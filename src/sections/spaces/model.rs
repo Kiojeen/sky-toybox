@@ -103,8 +103,6 @@ fn placed(items: &Items, at: Vec3, turn: Quat, kept: SpaceItem) -> MapMeshPlacem
     }
 }
 
-// ---- designs, our own files ----
-
 /// The open design as a file. Scenery and models that are not items of the game stay behind;
 /// their number is returned.
 pub fn design_of(scene: &Scene, items: &Items) -> Option<(Design, usize)> {
@@ -202,8 +200,6 @@ pub fn add_design(project: &mut Project, d: &Design, places: &[Place], items: &I
     }
     Ok(id)
 }
-
-// ---- layouts, the game's form ----
 
 /// The visible items as the game takes them, measured from `origin`.
 pub fn layout_of(scene: &Scene, origin: Origin) -> Option<Layout> {

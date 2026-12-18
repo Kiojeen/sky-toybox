@@ -179,7 +179,7 @@ fn find(text: &str, lib: &Library, session: &Session, music: &Music) -> Vec<Hit>
         let mut hits: Vec<Hit> = list
             .filter_map(|(icon, name, note, also, acts)| Some(Hit { rank: rank(&name, &also, &words)?, icon, name, note, acts }))
             .collect();
-        hits.sort_by(|a, b| a.rank.cmp(&b.rank));
+        hits.sort_by_key(|a| a.rank);
         hits.truncate(most);
         all.extend(hits);
     };

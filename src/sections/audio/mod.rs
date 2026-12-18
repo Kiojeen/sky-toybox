@@ -30,7 +30,7 @@ use names::{Emote, Names, Plan};
 use serde::{Deserialize, Serialize};
 use audio::bank::AudioIndex;
 use audio::files;
-use ui::dock::{Dock, DockLayout, Edge, Panel, Side, Stack, panels_menu};
+use ui::dock::{Dock, DockLayout, Edge, Panel, Side, Stack};
 use ui::icon::{Icon, icon_button, icon_text_button, icon_toggle, paint_icon};
 use ui::palette;
 use ui::theme::{Type, space};
@@ -224,8 +224,6 @@ impl Room {
             self.file = Some(Pick::open(cx.ctx, &dir, "Open a sound of your own", Some(("Sounds", &files::EXTENSIONS))));
         }
     }
-
-    // ---- the middle ----
 
     fn centre(&mut self, ui: &mut egui::Ui, cx: &mut Cx, game: Option<&Game>) {
         let p = palette();
@@ -539,11 +537,7 @@ impl Pane for Sounds {
     }
 
     fn view_menu(&mut self, ui: &mut egui::Ui, cx: &mut Cx, _stage: &mut Stage) {
-        ui.menu_button("Panels", |ui| panels_menu(ui, &mut self.dock, home));
-        if ui.button("Put panels back").on_hover_text("The arrangement this section came with").clicked() {
-            self.dock = Dock::new(layout()).keeping(Edge::Left);
-            self.dock.mark_changed();
-        }
+        crate::sections::dock_menu(ui, &mut self.dock, home, || Dock::new(layout()).keeping(Edge::Left));
         ui.checkbox(&mut cx.prefs.audio.file_names, "The game's own names in the list");
         ui.checkbox(&mut cx.prefs.audio.autoplay, "Play sounds as they are picked");
     }

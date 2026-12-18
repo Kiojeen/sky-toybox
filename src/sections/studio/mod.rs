@@ -31,7 +31,7 @@ use crate::core::{Action, Cx, Prefs, Section};
 use crate::stage::{Stage, view::ViewOpts};
 use egui::UiBuilder;
 use serde::{Deserialize, Serialize};
-use ui::dock::{Dock, DockLayout, Edge, Panel, Side, Stack, panels_menu};
+use ui::dock::{Dock, DockLayout, Edge, Panel, Side, Stack};
 use ui::icon::{Icon, icon_text_button};
 use ui::widgets::{empty_state, progress_bar};
 use ui::theme::{Type, space};
@@ -277,11 +277,8 @@ impl Pane for Studio {
     }
 
     fn view_menu(&mut self, ui: &mut egui::Ui, _cx: &mut Cx, stage: &mut Stage) {
-        ui.menu_button("Panels", |ui| panels_menu(ui, self.dock(), home));
-        if ui.button("Put panels back").on_hover_text("The arrangement this section came with").clicked() {
-            *self.dock() = Dock::new(if self.now == Section::World { world_layout() } else { avatar_layout() });
-            self.dock().mark_changed();
-        }
+        let world = self.now == Section::World;
+        crate::sections::dock_menu(ui, self.dock(), home, || Dock::new(if world { world_layout() } else { avatar_layout() }));
         ui.checkbox(&mut stage.overlays, "Handles and marks");
     }
 

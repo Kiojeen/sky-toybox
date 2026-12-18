@@ -264,8 +264,7 @@ impl Stage {
         let Some(p) = lens.pointer else { return true };
         let mut v = d.start;
         let steps = self.steps(lens.snap);
-        let label;
-        match d.grip {
+        let label = match d.grip {
             Grip::Axis(i) => {
                 let axis = AXES[i].0;
                 let mut by = lens.along(p, d.start.at + lift, axis).map_or(0.0, |t| t - d.from);
@@ -273,7 +272,7 @@ impl Stage {
                     by = s.along(d.start.at, i, by);
                 }
                 v.at += axis * by;
-                label = format!("{} {by:+.1}", ["X", "Y", "Z"][i]);
+                format!("{} {by:+.1}", ["X", "Y", "Z"][i])
             }
             Grip::Ground => {
                 if let Some(h) = lens.on_ground(p, d.start.at.y + lift.y) {
@@ -281,7 +280,7 @@ impl Stage {
                     v.at = to;
                     v.rot = turn.unwrap_or(v.rot);
                 }
-                label = format!("{:.1}, {:.1}", v.at.x, v.at.z);
+                format!("{:.1}, {:.1}", v.at.x, v.at.z)
             }
             Grip::Ring(i) => {
                 let axis = AXES[i].0;
@@ -292,7 +291,7 @@ impl Stage {
                     turn = (turn / step).round() * step;
                 }
                 v.rot = Quat::from_axis_angle(axis, turn) * d.start.rot;
-                label = format!("{:+.0}°", turn.to_degrees());
+                format!("{:+.0}°", turn.to_degrees())
             }
             Grip::Size => {
                 let mut k = d.start.size * p.distance(c) / d.from;
@@ -300,9 +299,9 @@ impl Stage {
                     k = (k * 10.0).round() / 10.0;
                 }
                 v.size = k.clamp(0.1, 10.0);
-                label = format!("{:.0}%", v.size * 100.0);
+                format!("{:.0}%", v.size * 100.0)
             }
-        }
+        };
         if lens.down && v != now {
             let scene = project.scene_mut();
             put(scene, self.selection, v);

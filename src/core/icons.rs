@@ -62,11 +62,6 @@ impl Icons {
         icon
     }
 
-    /// Whether the atlases or the image files have `name`.
-    pub fn has(&self, name: &str) -> bool {
-        self.catalog.as_ref().is_some_and(|c| c.icon_regions.contains_key(name) || c.resolve_image_path(name).is_some())
-    }
-
     /// The tint the atlas file itself gives an icon.
     pub fn authored_tint(&self, name: &str) -> Option<[f32; 3]> {
         self.catalog.as_ref()?.icon_regions.get(name)?.color

@@ -20,6 +20,7 @@ link); CPU times in the plain test profile say nothing.
 | The stage (kid) by style: CPU, GPU, allocations | `... stage_frame_timings` |
 | Posing one kid (a clip, and a clip faded into another), with a checksum of the matrices | `cargo test --profile quick -p data -- --ignored --nocapture sampling_costs` |
 | Every section of the app: CPU per frame, and whether it asks for the next frame at once | `cargo test --profile quick --lib -- --ignored --nocapture section_frame_costs` |
+| What the undo history costs on the longest example film | `cargo test --profile quick --lib -- --ignored --nocapture session_costs` |
 
 `TOYBOX_LEVELS=Dawn,MainStreet` picks levels and `TOYBOX_SIZE=1280x800` the size. Pass times use
 timestamp queries that only test builds switch on (`crates/render/src/timing.rs`), so a pass
@@ -83,6 +84,12 @@ be reused between frames but it is not where the time is.
   frame while nothing changes; those three redraw all the time because something in them moves.
   A started app on Home used no CPU over five seconds.
 * **Per frame.** Every section draws in 0.05 to 1.1 ms of CPU on average, 5 ms at worst.
+* **History.** The undo history keeps whole projects, which is cheap because the heavy parts of a
+  project are shared: on the 27-shot example film, the check that nothing changed takes 3 us per
+  frame (the app makes it, and the unsaved-work check, once each), a snapshot 16 us, recording
+  a change 33 us, an undo and redo 68 us. A frame of that film is 3.8 ms, 70 per cent of it the
+  renderer encoding its passes for nine scenes and 20 per cent the panels, so a smaller history
+  would gain nothing; keep it as it is.
 * **Start.** The window is up 0.3 to 0.4 s after the program starts. The game is read by seven
   background threads that use about 2.6 CPU seconds in the first four; the whole library is ready
   in under a second once its indexes are cached. 185 MB resident on Home.

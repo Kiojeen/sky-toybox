@@ -148,8 +148,6 @@ pub enum Action {
     ExampleFilm(Example),
     About,
     Palette,
-    /// Read the game from this folder.
-    UseGameFolder(PathBuf),
     ChooseGameFolder,
     HideUi,
     /// Export what the open section makes.

@@ -220,8 +220,6 @@ impl Deck {
         }
     }
 
-    // ---- playing ----
-
     /// Tells the player what changed: effects, the part to play and where to go round.
     pub fn sync(&mut self, player: &Player, fx: &FxSettings, looping: bool) {
         let Some(o) = &self.open else { return };
@@ -262,8 +260,6 @@ impl Deck {
             w.play = false;
         }
     }
-
-    // ---- changing ----
 
     /// The selected frames, when they make up at least one.
     pub fn part_frames(&self) -> Option<(usize, usize)> {

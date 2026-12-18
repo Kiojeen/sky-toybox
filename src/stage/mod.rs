@@ -45,7 +45,7 @@ use std::collections::{BTreeMap, HashMap};
 use std::path::PathBuf;
 use std::sync::Arc;
 
-pub use view::{Tool, ViewOut};
+pub use view::Tool;
 
 /// Scenes kept ready beside the one on the stage, so films cut between them without loading.
 const PARKED: usize = 3;

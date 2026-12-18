@@ -17,7 +17,7 @@ fn sample_film(w: &mut Window) {
     use film::camera::{Move, Pose};
     use film::{Join, Mark, Title, TitlePlace};
     let items = &w.app.lib.anims.as_ref().unwrap().browser_items;
-    let wave = items.iter().find(|i| i.display_name().to_lowercase().contains("wave")).or(items.first()).map(|i| crate::sections::studio::emotes::clips_of(i)).unwrap();
+    let wave = items.iter().find(|i| i.display_name().to_lowercase().contains("wave")).or(items.first()).map(crate::sections::studio::emotes::clips_of).unwrap();
     let p = &mut w.app.session.project;
     let second = p.new_kid("Moth");
     let scene = p.scene_mut();

@@ -99,7 +99,7 @@ pub fn blit(dst: &mut [u8], dw: u32, dh: u32, src: &[u8], sw: u32, sh: u32, at: 
 
 /// Forces every pixel opaque.
 pub fn make_opaque(rgba: &mut [u8]) {
-    for px in rgba.chunks_exact_mut(4) {
+    for px in rgba.as_chunks_mut::<4>().0 {
         px[3] = 255;
     }
 }
@@ -475,7 +475,7 @@ mod tests {
         let mut dst = vec![0u8; 4 * 4 * 4];
         let src = vec![9u8; 3 * 3 * 4];
         blit(&mut dst, 4, 4, &src, 3, 3, [2, 2]);
-        let set = dst.chunks_exact(4).filter(|p| p[0] == 9).count();
+        let set = dst.as_chunks::<4>().0.iter().filter(|p| p[0] == 9).count();
         assert_eq!(set, 4);
     }
 

@@ -1,10 +1,16 @@
 //! Sky Toybox: one desktop app for everything made of Sky.
+//!
+//! The library holds the whole app; `main.rs` only picks which of three things to start.
 
-pub mod agent;
-pub mod app;
-pub mod core;
+mod agent;
+mod app;
+mod core;
 #[cfg(test)]
 mod dev;
-pub mod sections;
+mod sections;
 mod shell;
-pub mod stage;
+mod stage;
+
+pub use agent::serve;
+pub use app::run;
+pub use sections::music::remote::command as music_command;

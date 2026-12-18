@@ -3,7 +3,7 @@
 use super::gizmo::{AXES, GRAB, Lens, draw_ring, ring, segment_distance, value_tag};
 use super::{Stage, Tool};
 use egui::{Align2, Color32, FontId, Painter, Stroke};
-use glam::{EulerRot, Quat, Vec3};
+use glam::{EulerRot, Quat};
 use data::kid::pose::{CustomPoseState, EDITABLE_BONES, bone_hierarchy_edges};
 use data::scene::AvatarSceneTransform;
 use ui::palette;
@@ -128,10 +128,5 @@ impl Stage {
             }
         }
         false
-    }
-
-    /// Where a joint is now, for cameras that look at a face.
-    pub fn joint(&self, name: &str) -> Option<Vec3> {
-        self.render.posed_joints.get(name).copied()
     }
 }

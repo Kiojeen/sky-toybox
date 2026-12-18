@@ -376,8 +376,6 @@ impl Wave {
         resp.on_hover_text(if view.1 < frames { "The whole sound. Drag to move the view" } else { "The whole sound. Click to play from there" });
     }
 
-    // ---- spectrogram ----
-
     fn heat(&mut self, ui: &egui::Ui, paint: &Painter, body: Rect, view: (f64, f64), sound: &Arc<Sound>) {
         let p = palette();
         let colours = [p.inset, p.accent, p.text];

@@ -253,8 +253,6 @@ impl Director {
         self.ctx.run_ui(Default::default(), |_| {}).textures_delta.clear();
     }
 
-    // ---- scenes ----
-
     fn scene_id(&self, r: &Ref) -> Result<u64> {
         r.pick("scene", self.project.scenes.iter().map(|s| (s.id, s.name.as_str())))
     }

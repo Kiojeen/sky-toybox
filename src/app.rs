@@ -197,8 +197,6 @@ impl App {
         }
     }
 
-    // ---- files ----
-
     /// Does `then` at once, or after asking what to do with unsaved work.
     fn leave_project(&mut self, ctx: &egui::Context, then: Then) {
         self.session.record();
@@ -355,8 +353,6 @@ impl App {
         self.session.close();
     }
 
-    // ---- actions ----
-
     pub fn go(&mut self, ctx: &egui::Context, to: Section) {
         let from = self.section;
         if from == to {
@@ -427,7 +423,6 @@ impl App {
                     self.leave_project(ctx, Then::Quit);
                 }
             }
-            Action::UseGameFolder(p) => self.use_game(ctx, p),
             Action::ChooseGameFolder => {
                 let start = self.lib.root.clone().or(self.prefs.game_path.clone()).unwrap_or_default();
                 self.pick = Some((Asking::GameFolder, Some(Pick::folder(ctx, &start, "Choose the folder Sky is installed in"))));
@@ -546,7 +541,7 @@ pub fn run(file: Option<PathBuf>) -> eframe::Result {
     };
     if let egui_wgpu::WgpuSetup::CreateNew(setup) = &mut options.wgpu_options.wgpu_setup {
         setup.instance_descriptor.backends = render::headless::backends();
-        setup.device_descriptor = std::sync::Arc::new(|adapter| render::headless::device_descriptor(adapter));
+        setup.device_descriptor = std::sync::Arc::new(render::headless::device_descriptor);
     }
     let ran = eframe::run_native(
         crate::core::APP_NAME,

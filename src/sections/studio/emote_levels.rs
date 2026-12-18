@@ -52,10 +52,6 @@ impl Families {
         Self { list, of_clip }
     }
 
-    pub fn is_empty(&self) -> bool {
-        self.list.is_empty()
-    }
-
     /// The emote a tile belongs to.
     pub fn of(&self, item: &AnimBrowserItem) -> Option<Family<'_>> {
         let e = item.icon_entry();

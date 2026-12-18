@@ -54,7 +54,7 @@ fn picture(keys: bool) -> Frame {
     }
     if keys {
         for key in 0..15 {
-            let (cx, cy) = (150 + (key % 5) as i32 * 80, 100 + (key / 5) as i32 * 80);
+            let (cx, cy) = (150 + (key % 5) * 80, 100 + (key / 5) * 80);
             for dy in -22..=22i32 {
                 for dx in -22..=22i32 {
                     if dx * dx + dy * dy < 22 * 22 {
