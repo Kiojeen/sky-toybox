@@ -97,20 +97,45 @@ struct Work {
 /// Below this a surface is simplified in one go.
 const SLICE: usize = 40_000;
 
-/// Simplifies to about `target` triangles; stops earlier when every further step would move the
-/// surface more than `max_error` mm. `color_weight` (mm of error per unit of Lab difference)
-/// keeps painted edges such as eyes in place.
-pub fn simplify(surface: Surface, target: usize, max_error: f32, color_weight: f32, progress: &Progress) -> anyhow::Result<Surface> {
+/// How far to simplify: as far as the error allows, but to at least `cap` triangles and not below
+/// `floor`. Equal numbers give that exact count.
+#[derive(Clone, Copy, Debug)]
+pub struct Goal {
+    pub floor: usize,
+    pub cap: usize,
+}
+
+impl Goal {
+    pub fn exactly(n: usize) -> Self {
+        Self { floor: n, cap: n }
+    }
+
+    /// Fewest triangles that keep the error small, but never more than `cap`.
+    pub fn within(cap: usize) -> Self {
+        Self { floor: 1000, cap }
+    }
+
+    /// The share of the work a slice with `share` of the triangles takes.
+    fn part(self, share: f64) -> Self {
+        Self { floor: (self.floor as f64 * share) as usize, cap: (self.cap as f64 * share) as usize }
+    }
+}
+
+/// Simplifies until every further step would move the surface more than `max_error` mm, or the
+/// goal is reached; goes on past the error only while there are more triangles than the cap.
+/// `color_weight` (mm of error per unit of Lab difference) keeps painted edges such as eyes in
+/// place.
+pub fn simplify(surface: Surface, goal: Goal, max_error: f32, color_weight: f32, progress: &Progress) -> anyhow::Result<Surface> {
     let total = surface.mesh.triangles.len();
-    if total <= target {
+    if total <= goal.floor {
         return Ok(surface);
     }
     // First horizontal slices side by side, with their seams fixed, down to a little above the
-    // target; then the whole in one go, which also thins out the seams.
-    let rough = target + target / 3;
+    // goal; then the whole in one go, which also thins out the seams.
+    let rough = Goal { floor: goal.floor, cap: goal.cap + goal.cap / 3 };
     let slices = total.div_ceil(SLICE);
     let mut surface = surface;
-    if slices > 2 && total > rough + SLICE {
+    if slices > 2 && total > rough.floor + SLICE * 2 {
         let mesh = &surface.mesh;
         let height = |t: usize| mesh.triangles[t].iter().map(|&i| mesh.positions[i as usize].z).sum::<f32>();
         let mut order: Vec<u32> = (0..total as u32).collect();
@@ -147,7 +172,7 @@ pub fn simplify(surface: Surface, target: usize, max_error: f32, color_weight: f
                 vertex_colors: ids.iter().map(|&i| surface.vertex_colors[i as usize]).collect(),
             };
             let locked: Vec<bool> = ids.iter().map(|&i| seam[i as usize]).collect();
-            let goal = (list.len() as f64 * rough as f64 / total as f64) as usize;
+            let goal = rough.part(list.len() as f64 / total as f64);
             let (out, names) = reduce(part, locked, goal, max_error, color_weight, &quiet, progress)?;
             // Vertices keep their old number so the seams join again.
             anyhow::Ok((out, names.into_iter().map(|i| ids[i as usize]).collect::<Vec<u32>>()))
@@ -176,10 +201,10 @@ pub fn simplify(surface: Surface, target: usize, max_error: f32, color_weight: f
         surface = joined;
     }
     let left = surface.mesh.triangles.len();
-    if left > target {
-        progress.set_stage("Simplifying", left - target);
+    if left > goal.floor {
+        progress.set_stage("Simplifying", left - goal.floor);
         let locked = vec![false; surface.mesh.positions.len()];
-        surface = reduce(surface, locked, target, max_error, color_weight, progress, progress)?.0;
+        surface = reduce(surface, locked, goal, max_error, color_weight, progress, progress)?.0;
     }
     Ok(surface)
 }
@@ -188,7 +213,7 @@ pub fn simplify(surface: Surface, target: usize, max_error: f32, color_weight: f
 fn reduce(
     surface: Surface,
     locked: Vec<bool>,
-    target: usize,
+    goal: Goal,
     max_error: f32,
     color_weight: f32,
     progress: &Progress,
@@ -237,9 +262,9 @@ fn reduce(
     let limit = max_error * max_error;
     let mut near = Vec::new();
     let mut ticks = 0u32;
-    while left > target {
+    while left > goal.floor {
         let Some(c) = heap.pop() else { break };
-        if c.cost > limit {
+        if c.cost > limit && left <= goal.cap {
             break;
         }
         if w.stamp[c.a as usize].wrapping_add(w.stamp[c.b as usize]) != c.stamp

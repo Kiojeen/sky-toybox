@@ -94,3 +94,14 @@ fn figures_are_written_in_every_format() {
     finish(&mut w);
     assert!(tall(&w) > 100.0, "{}", tall(&w));
 }
+
+#[test]
+fn the_detail_note_says_what_the_grid_and_the_figure_are() {
+    use print::Detail;
+    let before = figure::detail_note(Detail::Normal, 100.0, None);
+    assert!(before.starts_with("0.15 mm grid"), "{before}");
+    assert!(!before.contains("triangles"));
+    assert!(figure::detail_note(Detail::Fine, 100.0, Some(259_074)).ends_with("259,074 triangles."));
+    // A taller figure gets a coarser grid in millimetres, the same detail in proportion.
+    assert!(figure::detail_note(Detail::Normal, 200.0, None).starts_with("0.29 mm grid"));
+}

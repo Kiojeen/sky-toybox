@@ -9,7 +9,7 @@ use print::{CutAt, Detail, LoosePieces, PostMode, PrintSettings};
 use ui::icon::{Icon, icon_button, icon_text_button};
 use ui::palette;
 use ui::theme::{Type, space};
-use ui::widgets::{ValueFormat, empty_state, fold, hint, paint_text, property_with, scroll_body, section_label, segmented, slider_row, toggle_row};
+use ui::widgets::{ValueFormat, count, empty_state, fold, hint, paint_text, property_with, scroll_body, section_label, segmented, slider_row, toggle_row};
 
 pub(super) const MM: ValueFormat = ValueFormat::unit(0, " mm");
 pub(super) const TENTH: ValueFormat = ValueFormat::unit(1, " mm");
@@ -29,6 +29,9 @@ impl Print {
             slider_row(ui, "Height", &mut s.height, 40.0..=300.0, d.height, MM);
             toggle_row(ui, "Count the stand in the height", &mut s.height_includes_stand);
             property_with(ui, "Detail", |ui| segmented(ui, &mut s.detail, &Detail::ALL.map(|d| (d, d.label()))));
+            // The grid is what limits fine detail such as hems and eyes; triangles only follow it.
+            let made = self.press.made.as_ref().filter(|m| m.settings.detail == s.detail && m.settings.height == s.height);
+            hint(ui, detail_note(s.detail, s.height, made.map(|m| m.figure.assembled.triangles.len())));
             section_label(ui, "Colours");
             self.colours(ui, &mut s.palette);
             section_label(ui, "Thin parts");
@@ -193,4 +196,13 @@ fn cuts(ui: &mut egui::Ui, s: &mut PrintSettings, top: f32) {
         slider_row(ui, "Gap", &mut split.tolerance, 0.0..=0.5, d.tolerance, HUNDREDTH);
         hint(ui, "The gap is left around every peg. Printers that lay plastic thickly need more.");
     });
+}
+
+/// What a detail level means for this height: the grid it works on and what it made.
+pub(super) fn detail_note(detail: Detail, height: f32, triangles: Option<usize>) -> String {
+    let grid = format!("{:.2} mm grid; anything thinner than about three cells blurs.", detail.cell_mm(height));
+    match triangles {
+        Some(n) => format!("{grid} {} triangles.", count(n)),
+        None => grid,
+    }
 }

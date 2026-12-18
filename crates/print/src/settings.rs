@@ -47,21 +47,38 @@ impl Detail {
     }
 
     /// Grid cells over the figure's height; the surface itself is placed much finer than a cell.
+    ///
+    /// The grid is what limits detail, not the triangle count: cloth hems and slits between strips
+    /// only come out clean when a wall is several cells thick. At 100 mm: 0.25, 0.147 and 0.1 mm.
     pub(crate) fn cells(self) -> f32 {
         match self {
-            Detail::Draft => 200.0,
-            Detail::Normal => 400.0,
-            Detail::Fine => 680.0,
+            Detail::Draft => 400.0,
+            Detail::Normal => 680.0,
+            Detail::Fine => 1000.0,
         }
     }
 
-    /// Triangles left after simplifying, unless the user sets a number.
+    /// Width of one grid cell in millimetres for a figure of this height.
+    pub fn cell_mm(self, height_mm: f32) -> f32 {
+        height_mm / self.cells()
+    }
+
+    /// Most triangles the solid keeps, unless the user sets a number. Simplifying stops earlier
+    /// where the surface would move more than [`Detail::max_error`], so this is rarely reached:
+    /// a kid takes a fifth of it.
     pub fn triangle_budget(self) -> usize {
         match self {
-            Detail::Draft => 60_000,
-            Detail::Normal => 200_000,
-            Detail::Fine => 500_000,
+            Detail::Draft => 150_000,
+            Detail::Normal => 500_000,
+            Detail::Fine => 1_000_000,
         }
+    }
+
+    /// How far simplifying may move the surface, in grid cells (a mean square measure, which
+    /// the farthest vertex stays within a few times). 0.05 is 0.007 mm at normal detail; measured
+    /// against the grid's own surface 99 in 100 vertices are within 0.01 mm.
+    pub(crate) fn max_error(self) -> f32 {
+        0.05
     }
 }
 

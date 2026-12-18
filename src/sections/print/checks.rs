@@ -169,7 +169,9 @@ fn findings(r: &Report, checked: bool, bed: usize, s: &print::PrintSettings, lim
     let total: f32 = r.pieces.iter().map(|p| p.area_mm2).sum::<f32>().max(1e-3);
     let thin = r.pieces.iter().map(|p| p.thin_share * p.area_mm2).sum::<f32>() / total;
     let least = r.pieces.iter().map(|p| p.thinnest_mm).fold(f32::MAX, f32::min);
-    if thin < 0.002 {
+    // A fine grid shows every cloth rim running out to a point; half a per cent of the surface is
+    // that and nothing a printer would skip.
+    if thin < 0.005 {
         add(How::Good, "Walls are thick enough".into(), format!("Hardly anything is under {:.1} mm.", limits.thin), Show::Paint(Paint::Walls), None);
     } else {
         let fix = (s.min_wall < limits.thin + 0.15).then_some(("Thicken", Fix::Thicken));
