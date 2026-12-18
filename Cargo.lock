@@ -15,7 +15,6 @@ dependencies = [
 name = "account"
 version = "0.3.0"
 dependencies = [
- "anyhow",
  "data",
  "glam",
  "rcgen",
@@ -930,7 +929,6 @@ dependencies = [
  "data",
  "glam",
  "png",
- "serde",
  "serde_json",
  "zune-jpeg",
 ]
@@ -2509,7 +2507,6 @@ dependencies = [
  "exchange",
  "glam",
  "miniz_oxide 0.8.9",
- "png",
  "render",
  "serde",
  "serde_json",
@@ -2674,7 +2671,6 @@ dependencies = [
  "glam",
  "half",
  "png",
- "serde",
  "serde_json",
  "wgpu",
 ]
@@ -2981,7 +2977,6 @@ dependencies = [
  "suggest",
  "ui",
  "ureq",
- "weezl",
  "wgpu",
  "winresource",
  "zune-jpeg",
@@ -3117,7 +3112,6 @@ name = "suggest"
 version = "0.3.0"
 dependencies = [
  "data",
- "glam",
 ]
 
 [[package]]
@@ -3344,7 +3338,6 @@ dependencies = [
 name = "ui"
 version = "0.3.0"
 dependencies = [
- "anyhow",
  "data",
  "egui",
  "rfd",

@@ -24,7 +24,7 @@ struct Frame {
     prev_view_proj: mat4x4f, // last frame's unjittered eye-relative view-projection (u_viewProjOld)
     taa: vec4f,            // xyz = eye - last eye, w = weight of this frame (1 = no history, < 0 = plain average)
     flames: array<vec4f, FLAMES>, // where, and how tall
-    glows: array<vec4f, FLAMES>,  // x = how much of its light counts
+    glows: array<vec4f, FLAMES>,  // see `flame_light`
     crowd: array<vec4f, CASTERS>, // a ball around each one who casts a shadow: middle, radius
     casters: array<vec4f, CASTER_BALLS>, // the balls each of them is made of
 };
@@ -81,15 +81,16 @@ fn decode_light0(l0: vec4f, l1: vec4f) -> vec4f {
 fn flame_light(p: vec3f, n: vec3f) -> vec3f {
     var sum = 0.0;
     for (var i = 0u; i < u32(frame.cheap2.z); i++) {
-        let f = frame.flames[i];
-        let to = f.xyz - p;
+        let to = frame.flames[i].xyz - p;
         let d2 = dot(to, to);
-        let full = 0.1 + 0.2 * f.w;
-        let reach = FLAME_REACH * (0.6 + 0.4 * f.w);
-        let edge = full / (reach * reach);
-        let there = clamp((full / max(d2, 1e-4) - edge) / (1.0 - edge), 0.0, 1.0);
-        let flicker = 1.0 + 0.06 * sin(frame.eye.w * 9.0 + f.x * 7.0) + 0.04 * sin(frame.eye.w * 23.0 + f.z * 5.0);
-        sum += there * flicker * frame.glows[i].x * (0.5 + 0.5 * dot(n, to * inverseSqrt(max(d2, 1e-4))));
+        // Per flame, from the CPU: x = share of its light times its flicker, y = reach squared,
+        // z = the distance squared at which it is full, w = what is left of it at the reach.
+        let g = frame.glows[i];
+        if d2 >= g.y {
+            continue;
+        }
+        let there = clamp((g.z / max(d2, 1e-4) - g.w) / (1.0 - g.w), 0.0, 1.0);
+        sum += there * g.x * (0.5 + 0.5 * dot(n, to * inverseSqrt(max(d2, 1e-4))));
     }
     return FLAME_GLOW * sum * max(frame.post.z, 0.004);
 }

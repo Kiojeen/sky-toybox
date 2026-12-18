@@ -540,3 +540,34 @@ fn about_shows_the_maker_and_both_links() {
     assert!(w.find("Source code").is_some(), "the link to the source is shown");
     w.press(Key::Escape, Modifiers::NONE);
 }
+
+/// What each section costs per frame, and whether it asks for frames while nothing changes.
+///
+/// `cargo test --profile quick --lib -- --ignored --nocapture section_frame_costs`
+#[test]
+#[ignore = "a measurement"]
+fn section_frame_costs() {
+    let Some(mut w) = Window::open("section_frame_costs", [1600.0, 900.0]) else { return };
+    let started = std::time::Instant::now();
+    w.settle();
+    eprintln!("open and settle {:.0} ms", started.elapsed().as_secs_f64() * 1e3);
+    eprintln!("{:<10} {:>8} {:>8} {:>8}  frames that ask for the next at once, of 120", "section", "mean ms", "p95 ms", "max ms");
+    for section in crate::core::Section::ALL {
+        let ctx = w.ctx.clone();
+        w.app.go(&ctx, section);
+        // A section may start work as it opens; let that finish before judging it idle.
+        w.settle();
+        w.frames(30);
+        let (mut times, mut eager) = (Vec::new(), 0);
+        for _ in 0..120 {
+            let t = std::time::Instant::now();
+            let out = w.frame();
+            times.push(t.elapsed().as_secs_f64() * 1e3);
+            let again = out.viewport_output.get(&egui::ViewportId::ROOT).is_some_and(|v| v.repaint_delay.is_zero());
+            eager += usize::from(again);
+        }
+        times.sort_by(f64::total_cmp);
+        let mean = times.iter().sum::<f64>() / times.len() as f64;
+        eprintln!("{:<10} {:>8.2} {:>8.2} {:>8.2}  {eager}", section.title(), mean, times[times.len() * 95 / 100], times[times.len() - 1]);
+    }
+}
