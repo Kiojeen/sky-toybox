@@ -52,6 +52,29 @@ level renderer follows) multiplies them: `diffuse1Tex` read at the first set of 
   of `CharRampEvents2`), so they come out nearly black. The game may add something the tables do not
   show.
 
+## Pieces that come in two
+
+Some worn items are drawn with a second item that the closet never lists. Nothing in the tables links
+them: the second one has `inCloset` false, the same slot, and its name is the first one's with a word added.
+
+* **`Strokes`** (3 items): the Starry scarf, mask and earrings of the Van Gogh season. The item itself
+  only draws a dark navy, soft-edged swirl (the top rows of `S31StarryAlpha` are that shadow, fading in
+  alpha), which looked like a texture that failed to load: a black blur round the cape. The brush
+  strokes in blue and yellow are the `...Strokes` item, with the same texture, the `AvatarScrollAlphaTest`
+  shader (cut-out at an alpha of about 0.4) and `u_scrollSpeed` 0.035 (0.1 for the earrings), so they
+  drift along the mesh. The strokes are painted colours, so the dyes of the scarf do not apply.
+* **`Ears`** (2 items): the cat ears of the Mischief cat hair and of the Ivory hat hair. The hair is a
+  clipped shader, so a hat does not push through it; the ears are plain and left out of that.
+
+Every texture an item names (diffuse, attribute, mask and second colour) is in the install and decodes.
+The only gaps in the table are four pieces that name a mesh the install does not hold
+(`Neck_AP31StrawHat`, `IvoryBasket`, `Wing_MaskRampEffects`, `NPC_SkinnyIntellectualShawlUp`) and a
+normal map (`Upnormal`) on a hidden prop that the app does not read.
+
+Not settled: two tails (`Tail_MoonlightRabbit`, `Tail_AP27ManateeTail`) sit behind the hips under the
+default cape and show no change in a full-body picture; the sandcastles and the black spider-web and
+classic black capes are as dark as their ramps say.
+
 ## Emotes
 
 * `CollectibleDefs.emote_category` groups the 118 emotes as the game's menu does: gesture, somber,

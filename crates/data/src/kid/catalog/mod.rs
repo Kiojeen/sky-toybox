@@ -149,6 +149,9 @@ pub struct IconRegion {
     pub color: Option<[f32; 3]>,
 }
 
+/// The words that name an item's second piece: see [`AssetCatalog::overlay_of`].
+const OVERLAY_SUFFIXES: [&str; 2] = ["Strokes", "Ears"];
+
 #[derive(Clone)]
 pub struct AssetCatalog {
     pub root: PathBuf,
@@ -259,6 +262,18 @@ impl AssetCatalog {
             }
             m
         }))
+    }
+
+    /// The second piece the game draws with `item`, if it has one. It is another item of the same
+    /// slot, kept out of the closet and named like the first with a word added: `Strokes` for the
+    /// brush strokes of the Van Gogh season, whose scarf, mask and earrings draw only a dark soft
+    /// shadow of their swirl themselves, and `Ears` for the cat ears and the like that a hat
+    /// must not clip with the hair. Nothing in the tables links the two.
+    pub fn overlay_of(&self, item: &OutfitItem) -> Option<&OutfitItem> {
+        OVERLAY_SUFFIXES.iter().find_map(|suffix| {
+            let overlay = self.items.get(*self.by_name.get(&format!("{}{suffix}", item.name))?)?;
+            (overlay.slot == item.slot && !overlay.raw.in_closet).then_some(overlay)
+        })
     }
 
     pub fn resolve_mesh_path(&self, mesh_name: &str) -> Option<&PathBuf> {
@@ -543,6 +558,76 @@ fn fallback_color_from_name(name: &str, slot: OutfitSlot) -> [f32; 3] {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn items_with_a_second_piece_draw_it_too() {
+        let Some(root) = crate::testing::game_root("items_with_a_second_piece_draw_it_too") else {
+            return;
+        };
+        let catalog = AssetCatalog::load(&root).expect("catalog");
+        let overlay = |name: &str| {
+            let item = catalog.items.iter().find(|it| it.name == name).unwrap_or_else(|| panic!("missing {name}"));
+            catalog.overlay_of(item).map(|o| o.name.as_str())
+        };
+        for kind in ["Neck", "Mask"] {
+            let name = format!("CharSkyKid_{kind}_AP31Starry");
+            assert_eq!(overlay(&name), Some(format!("{name}Strokes").as_str()));
+        }
+        assert_eq!(overlay("CharSkyKid_Horn_AP31StarryEarring"), Some("CharSkyKid_Horn_AP31StarryEarringStrokes"));
+        assert_eq!(overlay("CharSkyKid_Hair_MischiefCat"), Some("CharSkyKid_Hair_MischiefCatEars"));
+        assert_eq!(overlay("CharSkyKid_Hair_IvoryHat"), Some("CharSkyKid_Hair_IvoryHatEars"));
+        // A piece in the closet is an item of its own, not a second piece.
+        assert_eq!(overlay("CharSkyKid_Hat_MischiefCatEars"), None);
+        let pieces = catalog.items.iter().filter(|it| catalog.overlay_of(it).is_some()).count();
+        assert_eq!(pieces, 5, "items that bring a second piece");
+        for item in catalog.items.iter().filter_map(|it| catalog.overlay_of(it)) {
+            assert!(catalog.resolve_mesh_path(&item.raw.mesh).is_some(), "{}: mesh {}", item.name, item.raw.mesh);
+            assert!(catalog.resolve_image_path(&item.raw.diffuse_tex).is_some(), "{}: texture {}", item.name, item.raw.diffuse_tex);
+        }
+    }
+
+    /// The textures an item names must exist and decode, or the piece is drawn white or black. The
+    /// few pieces below name something the install does not have; the table is as it ships.
+    #[test]
+    fn every_texture_an_item_names_decodes() {
+        let Some(root) = crate::testing::game_root("every_texture_an_item_names_decodes") else {
+            return;
+        };
+        let catalog = AssetCatalog::load(&root).expect("catalog");
+        let mut seen: HashMap<String, bool> = HashMap::new();
+        let mut broken: Vec<String> = Vec::new();
+        for item in &catalog.items {
+            let r = &item.raw;
+            let paint = r.paint().unwrap_or("");
+            for name in [&r.diffuse_tex, &r.attrib_tex, &r.mask_tex, paint] {
+                if name.is_empty() || name == "None" {
+                    continue;
+                }
+                let ok = *seen.entry(name.to_string()).or_insert_with(|| {
+                    catalog.resolve_image_path(name).is_some_and(|p| crate::game::ktx::load_ktx_file(p).is_ok_and(|i| i.width > 0 && !i.rgba.is_empty()))
+                });
+                if !ok {
+                    broken.push(format!("{}: {name}", item.name));
+                }
+            }
+            let has_mesh = !r.mesh.is_empty() && r.mesh != "None" && !r.use_placeable_mesh;
+            if has_mesh && catalog.resolve_mesh_path(&r.mesh).is_none() {
+                broken.push(format!("{}: mesh {}", item.name, r.mesh));
+            }
+        }
+        broken.sort();
+        // Four pieces that name a mesh the install does not hold (a basket and a hat in the
+        // closet among them); every texture is there.
+        assert_eq!(
+            broken,
+            [
+                "CharSkyKid_Neck_AP31StrawHat: mesh Neck_AP31StrawHat",
+                "CharSkyKid_Prop_Basket: mesh IvoryBasket",
+                "CharSkyKid_Wing_MaskRampEffects: mesh Wing_MaskRampEffects",
+                "NPC_SkinnyIntellectualShawlUp: mesh NPC_SkinnyIntellectualShawlUp",
+            ]
+        );
+    }
 
     #[test]
     fn non_back_props_are_identified_from_outfit_defs() {
