@@ -34,10 +34,11 @@ held open.
 
 * `CollectibleDefs.emote_category` groups the 118 emotes as the game's menu does: gesture, somber,
   cheerful, performance, dance and group. Headings exist in the strings (`emote_category_<x>`).
-* `max_level` is 4 for most emotes (6 for the wave), but the animation list only has clips for levels 1
-  and 2. 120 emotes have both, 52 only level 1 and 44 only level 2. The rest of the levels reuse them.
-* Of the 120 with both, level 2 is longer in 75, has more sound events in 58 and a different set of
-  particle effects in 84, so it is a different take rather than a stronger version.
+* `max_level` is 4 for most emotes (6 for the wave and cry), but the animation list only has clips for up
+  to three sets of them. Set 1 is level 1, set 2 is level 3; levels 2 and 4 are the same clip with its
+  particle effects. Sound events agree, named for levels 1, 3 and 5 only. See `docs/emotes.md`.
+* Set 2 is longer than set 1 in many emotes and has its own sound events and effects, so it is a different
+  take rather than a stronger version of set 1.
 * `speedMult` is `[0.0]` for all but a handful: not a pace for the emote.
 
 ## Star maps

@@ -173,7 +173,7 @@ impl Animate {
     /// The open animation as a clip at the playhead.
     fn clip(&self, cx: &Cx, looping: bool) -> Option<Playing> {
         let entry = cx.lib.clip(own_play(self.open).first()?)?.clone();
-        Some(Playing { entry, secs: self.running.unwrap_or(self.at as f32) / RATE * CLIP_RATE, looping })
+        Some(Playing { entry, secs: self.running.unwrap_or(self.at as f32) / RATE * CLIP_RATE, looping, effects: true })
     }
 
     /// The selected poses, or the one at the playhead.

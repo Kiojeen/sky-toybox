@@ -68,7 +68,7 @@ fn of_game(ui: &mut egui::Ui, cx: &mut Cx, deck: &Deck, index: &AudioIndex, name
             let teacher = if n.emotes.len() <= 4 { n.spirits.first().map_or("", String::as_str) } else { "" };
             let r = text_row(ui, false, Some(Icon::Kid), &e.name, teacher);
             if r.on_hover_text("Play it on your kid").clicked() {
-                cx.act(Action::Emote { label: e.name.clone(), clips: e.clips.clone() });
+                cx.act(Action::Emote { label: e.name.clone(), clips: e.clips.clone(), effects: true });
                 cx.go(Section::Avatar);
             }
         }

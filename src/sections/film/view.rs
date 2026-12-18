@@ -242,9 +242,9 @@ impl Film {
         let Some(d) = r.dnd_release_payload::<Dragged>() else { return };
         let Some((i, t)) = self.now(&cx.session.project.film) else { return };
         match &*d {
-            Dragged::Emote { label, clips } => {
+            Dragged::Emote { label, clips, effects } => {
                 if let Some(kid) = cx.session.project.kid().map(|k| k.id) {
-                    self.add_act(cx, i, kid, t, label, clips.clone());
+                    self.add_act(cx, i, kid, t, label, clips.clone(), *effects);
                 }
             }
             Dragged::Sound(s) => cx.act(crate::core::Action::SoundToFilm(s.clone())),

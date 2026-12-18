@@ -32,7 +32,7 @@ fn shot(f: &mut Film, d: &mut Dice) -> Shot {
     }
     let mut role = Role::new(1 + d.below(2) as u64);
     for _ in 0..d.below(3) {
-        role.acts.push(Act { id: f.new_id(), start: d.secs(secs), secs: MIN_CLIP + d.secs(3.0), label: "A".into(), clips: vec![ClipRef { pack: "p".into(), name: "n".into() }], speed: 1.0, looping: d.below(2) == 0, trim: 0.0 });
+        role.acts.push(Act { id: f.new_id(), start: d.secs(secs), secs: MIN_CLIP + d.secs(3.0), label: "A".into(), clips: vec![ClipRef { pack: "p".into(), name: "n".into() }], speed: 1.0, looping: d.below(2) == 0, trim: 0.0, effects: true });
     }
     for i in 0..d.below(4) {
         role.path.push(Mark { t: i as f32 * secs / 4.0, pos: [d.secs(20.0), 0.0, d.secs(20.0)], yaw_deg: None });

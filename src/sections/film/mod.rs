@@ -126,6 +126,7 @@ pub struct Film {
     styles: Styles,
     spots: GameCameras,
     sound: FilmSound,
+    emote_sounds: crate::core::emote_sound::FilmEmotes,
     export: export::Export,
     picking_sound: Option<Pick>,
     thumbs: HashMap<u64, thumbs::Thumb>,
@@ -159,6 +160,7 @@ impl Film {
             styles: Default::default(),
             spots: Default::default(),
             sound: Default::default(),
+            emote_sounds: Default::default(),
             export: Default::default(),
             picking_sound: None,
             thumbs: HashMap::new(),
@@ -493,7 +495,7 @@ impl Film {
     }
 
     /// Gives `kid` an emote `t` seconds into shot `i`, as long as it naturally takes.
-    fn add_act(&mut self, cx: &mut Cx, i: usize, kid: u64, t: f32, label: &str, clip: Vec<ClipRef>) {
+    fn add_act(&mut self, cx: &mut Cx, i: usize, kid: u64, t: f32, label: &str, clip: Vec<ClipRef>, effects: bool) {
         let round = clips::emote_secs(&clip, true, 1.0, cx.lib);
         let film = &mut cx.session.project.film;
         let id = film.new_id();
@@ -506,7 +508,7 @@ impl Film {
         for a in acts.iter_mut().filter(|a| a.start < start && a.start + a.secs > start) {
             a.secs = (start - a.start).max(film::edit::MIN_CLIP);
         }
-        acts.push(Act { id, start, secs, label: label.into(), clips: clip, speed: 1.0, looping: true, trim: 0.0 });
+        acts.push(Act { id, start, secs, label: label.into(), clips: clip, speed: 1.0, looping: true, trim: 0.0, effects });
         acts.sort_by(|a, b| a.start.total_cmp(&b.start));
         self.sel = Sel::Act { shot: shot.id, kid, id };
     }
@@ -650,9 +652,9 @@ impl Film {
             ui::widgets::empty_state(ui, Icon::Film, "No shot yet", "Add a shot first; then emotes go to the kid at the playhead.", None);
             return;
         };
-        let playing = project.film.shots[i].role(kid).and_then(|r| r.act_at(t)).map_or(Vec::new(), |a| a.clips.clone());
-        if let Some((label, clips)) = self.emotes.browse(ui, cx, &playing) {
-            self.add_act(cx, i, kid, t, &label, clips);
+        let (playing, effects) = project.film.shots[i].role(kid).and_then(|r| r.act_at(t)).map_or((Vec::new(), true), |a| (a.clips.clone(), a.effects));
+        if let Some(pick) = self.emotes.browse(ui, cx, &playing, effects) {
+            self.add_act(cx, i, kid, t, &pick.label, pick.clips, pick.effects);
         }
     }
 }
@@ -681,8 +683,14 @@ impl Pane for Film {
             }
         }
         {
-            let Cx { session, audio, lib, jobs, ctx, .. } = cx;
-            self.sound.follow(&session.project.film, audio, lib.sounds.as_ref(), jobs, ctx);
+            let Cx { session, audio, lib, jobs, ctx, prefs, .. } = cx;
+            // The Avatar section may have put an emote's sounds in the player.
+            if audio.emote_mix.swap(false, std::sync::atomic::Ordering::Relaxed) {
+                self.sound.invalidate();
+            }
+            let heard = self.emote_sounds.film(&session.project.film, prefs.emote_sounds, lib);
+            let sounds = lib.sounds.clone();
+            self.sound.follow(heard, audio, sounds.as_ref(), jobs, ctx);
         }
         self.measure(cx);
         let area = ui.max_rect();
@@ -786,7 +794,7 @@ impl Pane for Film {
                     }
                 }
                 let Some((i, t)) = self.now(&cx.session.project.film) else { return };
-                self.add_act(cx, i, kid, t, &label, clips);
+                self.add_act(cx, i, kid, t, &label, clips, true);
                 if let Sel::Act { shot, kid, id } = self.sel
                     && let Some(s) = cx.session.project.film.shot_mut(shot)
                     && let Some(a) = s.role_mut(kid).acts.iter_mut().find(|a| a.id == id)

@@ -2,6 +2,7 @@
 
 use super::rpc::Reply;
 use super::{Director, Ref};
+use crate::sections::studio::emote_levels::{Families, Pick};
 use crate::sections::studio::emotes::clips_of;
 use crate::stage::clips::{emote_secs, of_entry};
 use crate::stage::place::{Kind, can_place, pretty_name};
@@ -105,6 +106,7 @@ impl Director {
             What::Levels => self.lib.levels.iter().filter(|l| fits(q, &[&l.id, &l.title, l.realm])).map(|l| format!("{}: {}, {}", l.id, l.title, l.realm)).collect(),
             What::Emotes => {
                 let items = self.lib.anims.as_ref().map(|a| a.browser_items.clone()).unwrap_or_default();
+                let families = Families::build(&self.lib);
                 let found: Vec<_> = items.iter().filter(|i| fits(q, &[i.display_name(), i.category().label()])).collect();
                 let full = found.len() <= f.limit.unwrap_or(40);
                 let own: Vec<String> = self.project.animations.iter().filter(|m| fits(q, &[&m.name, "own"])).map(|m| format!("{} (the person's own animation, {:.1} s)", m.name, m.secs())).collect();
@@ -120,7 +122,8 @@ impl Director {
                         // Some names are there more than once.
                         let before = items.iter().take_while(|x| !std::ptr::eq(*x, i)).filter(|x| x.display_name().eq_ignore_ascii_case(i.display_name())).count();
                         let nth = if before > 0 { format!(" #{}", before + 1) } else { String::new() };
-                        format!("{}{nth} ({}{secs})", i.display_name(), i.category().label())
+                        let levels = families.as_ref().and_then(|f| f.of(i)).map(|f| format!(", levels {}", f.describe())).unwrap_or_default();
+                        format!("{}{nth} ({}{secs}{levels})", i.display_name(), i.category().label())
                     })
                     .collect();
                 own.into_iter().chain(found).collect()
@@ -267,6 +270,21 @@ impl Director {
             [one] => Ok(one),
             [] => bail!("there is no piece called {name}{}", like(name, c.items.iter().map(|i| i.name.as_str()))),
             _ => bail!("several pieces are called {name}: {}", same.iter().map(|i| i.name.as_str()).collect::<Vec<_>>().join(", ")),
+        }
+    }
+
+    /// An emote at a level: 1 to 4, of those it has. The odd levels are the animations as they are,
+    /// the even ones the same with particle effects. Left out, it is the level its name stands for:
+    /// the animation as it is for an emote with levels, and with its effects for anything else.
+    pub fn emote_at(&self, name: &str, level: Option<u8>) -> Result<Pick> {
+        let (label, clips) = self.emote(name)?;
+        let families = Families::build(&self.lib);
+        let family = families.as_ref().zip(clips.last()).and_then(|(f, c)| f.of_clip(&c.pack, &c.name));
+        match (family, level) {
+            (Some(f), Some(n)) => f.pick(n).with_context(|| format!("{label} has levels {}", f.describe())),
+            (Some(_), None) => Ok(Pick { label, clips, effects: false }),
+            (None, Some(_)) => bail!("{label} has no levels; leave `level` out"),
+            (None, None) => Ok(Pick { label, clips, effects: true }),
         }
     }
 

@@ -97,7 +97,9 @@ impl Export {
             path.as_mut_os_string().push(format!(".{}", s.format.extension()));
         }
         let project = cx.session.project.clone();
-        let film = &project.film;
+        // The emotes' own sounds go into the file with the rest.
+        let with_emotes = cx.prefs.emote_sounds.then(|| crate::core::emote_sound::with_emote_sounds(&project.film, cx.lib));
+        let film = with_emotes.as_ref().unwrap_or(&project.film);
         let fps = rate(s.format, film.fps);
         let total = ((film.secs() * fps as f32).round() as u64).max(1);
         let size = film.aspect.pixels(s.short);

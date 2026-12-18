@@ -110,7 +110,7 @@ impl Animate {
         let clips = own_play(self.open);
         ui.horizontal_wrapped(|ui| {
             if icon_text_button(ui, Icon::Kid, "Give it to the kid").on_hover_text("The selected kid does this in Avatar and World").clicked() {
-                cx.act(Action::Emote { label: label.clone(), clips: clips.clone() });
+                cx.act(Action::Emote { label: label.clone(), clips: clips.clone(), effects: true });
                 if let Some(k) = cx.session.project.kid_mut() {
                     k.play.looping = looping;
                     cx.notes.info(format!("{} now does \u{201c}{label}\u{201d}", k.name));

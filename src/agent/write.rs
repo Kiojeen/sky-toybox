@@ -168,8 +168,9 @@ impl Director {
 
     pub fn export(&mut self, e: Export) -> Result<Reply> {
         let project = self.project.clone();
-        let film = &project.film;
-        ensure!(!film.is_empty(), "the film has no shots yet");
+        ensure!(!project.film.is_empty(), "the film has no shots yet");
+        let with_emotes = self.prefs.emote_sounds.then(|| crate::core::emote_sound::with_emote_sounds(&project.film, &mut self.lib));
+        let film = with_emotes.as_ref().unwrap_or(&project.film);
         let format = match e.format.as_deref().unwrap_or("mp4") {
             "mp4" => VideoFormat::Mp4H264,
             "h265" => VideoFormat::Mp4H265,

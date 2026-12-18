@@ -248,7 +248,7 @@ fn find(text: &str, lib: &Library, session: &Session, music: &Music) -> Vec<Hit>
                     AnimBrowserItem::Single(e) => (e.display_name.clone(), vec![clips::of_entry(e)]),
                     AnimBrowserItem::Sequence(s) => (s.display_name.clone(), clips::of_sequence(s)),
                 };
-                (Icon::Play, label.clone(), "Emote".into(), String::new(), vec![Action::Emote { label, clips }, Action::Go(Section::Avatar)])
+                (Icon::Play, label.clone(), "Emote".into(), String::new(), vec![Action::Emote { label, clips, effects: i.level().is_none() }, Action::Go(Section::Avatar)])
             }),
             PER_KIND,
         );

@@ -103,6 +103,8 @@ pub struct SetKid {
     at: Option<Vec<f32>>,
     facing: Option<f32>,
     emote: Option<String>,
+    /// The emote's level, 1 to 4.
+    level: Option<u8>,
 }
 
 #[derive(Deserialize)]
@@ -392,8 +394,8 @@ impl Director {
             kid.at.yaw_deg = finite("facing", f, -360.0, 360.0)?;
         }
         if let Some(e) = &s.emote {
-            let (label, clips) = self.emote(e)?;
-            (kid.play.label, kid.play.clips) = (label, clips);
+            let pick = self.emote_at(e, s.level)?;
+            (kid.play.label, kid.play.clips, kid.play.effects) = (pick.label, pick.clips, pick.effects);
         }
         let told = format!("{} ({}) stands at {}, facing {:.0}\u{b0}, wearing:{}", kid.name, kid.id, at(kid.at.offset.into()), kid.at.yaw_deg, Self::outfit_text(&c, &kid));
         let into = self.scene_mut(scene)?;

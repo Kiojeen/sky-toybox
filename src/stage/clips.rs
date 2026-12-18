@@ -20,11 +20,19 @@ pub struct Playing {
     /// Seconds into the clip at its stored pace.
     pub secs: f32,
     pub looping: bool,
+    /// The clip's particle effects are shown. Off for the odd levels of an emote.
+    pub effects: bool,
 }
 
 impl Playing {
     pub fn sample(&self) -> ClipSample<'_> {
-        ClipSample { entry: &self.entry, secs: self.secs, looping: self.looping, held: None }
+        ClipSample { entry: &self.entry, secs: self.secs, looping: self.looping, held: None, effects: self.effects }
+    }
+
+    /// The same clip with its effects shown or not.
+    pub fn with_effects(mut self, on: bool) -> Self {
+        self.effects = on;
+        self
     }
 }
 
@@ -36,7 +44,7 @@ pub fn at(clips: &[ClipRef], secs: f32, looping: bool, lib: &mut Library) -> Opt
         clips.iter().position(|k| std::ptr::eq(k, c)).map_or(0.0, |i| lens[i])
     })?;
     let entry = lib.clip(t.clip)?.clone();
-    Some(Playing { entry, secs: t.secs, looping: t.last && looping })
+    Some(Playing { entry, secs: t.secs, looping: t.last && looping, effects: true })
 }
 
 /// Seconds each clip takes at its stored pace; 0 for one the game does not have.
@@ -123,7 +131,7 @@ impl Clock {
         if self.fading.as_ref().is_some_and(|(_, left)| *left <= 0.0) {
             self.fading = None;
         }
-        self.now = at(clips, self.secs, looping, lib);
+        self.now = at(clips, self.secs, looping, lib).map(|p| p.with_effects(walk.is_some() || play.effects));
         (self.now.clone(), self.fading.clone(), Vec::new())
     }
 
@@ -137,7 +145,7 @@ impl Clock {
                 Some(phase) => lib.anims.as_mut().map_or(0.0, |a| a.pass_secs(&entry, true)) * phase,
                 None => p.secs,
             };
-            parts.push((Playing { entry, secs, looping: p.phase.is_some() }, p.weight));
+            parts.push((Playing { entry, secs, looping: p.phase.is_some(), effects: true }, p.weight));
         }
         parts.sort_by(|a, b| b.1.total_cmp(&a.1));
         let mut parts = parts.into_iter();

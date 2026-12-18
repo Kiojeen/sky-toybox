@@ -2,6 +2,7 @@
 //! playing both through one output ([`player`]).
 
 pub mod bank;
+pub mod clip_sound;
 pub mod downmix;
 pub mod dsp;
 pub mod files;

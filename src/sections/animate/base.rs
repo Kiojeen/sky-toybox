@@ -86,9 +86,10 @@ impl Animate {
                 }
             }
             section_label(ui, "Start from an emote");
-            if let Some((label, clips)) = self.emotes.browse(ui, cx, &playing) {
-                let secs = clips::emote_secs(&clips, true, 1.0, cx.lib);
-                let clips = clips.into_iter().map(|c| ClipName { pack: c.pack, name: c.name }).collect();
+            if let Some(pick) = self.emotes.browse(ui, cx, &playing, true) {
+                let secs = clips::emote_secs(&pick.clips, true, 1.0, cx.lib);
+                let label = pick.label;
+                let clips = pick.clips.into_iter().map(|c| ClipName { pack: c.pack, name: c.name }).collect();
                 base = Base { kind: BaseKind::Emote { label, clips }, ..Base::default() };
                 // Nothing made yet: the animation takes the emote's length.
                 if cx.session.project.animation(self.open).is_some_and(|m| m.keys.iter().all(|k| k.pose.is_empty())) && secs > 0.15 {

@@ -5,6 +5,7 @@ mod card;
 pub mod capture;
 mod cast;
 pub mod closet;
+pub mod emote_levels;
 pub mod emotes;
 mod export;
 mod held;
@@ -167,6 +168,8 @@ pub struct Studio {
     avatar: Dock<P>,
     world: Dock<P>,
     pub now: Section,
+    /// Plays the sounds of the kid's emote in time with it.
+    sound: crate::core::emote_sound::EmoteSound,
 }
 
 impl Studio {
@@ -176,6 +179,7 @@ impl Studio {
             avatar: load_dock(prefs, AVATAR_DOCK, avatar_layout()),
             world: load_dock(prefs, WORLD_DOCK, world_layout()),
             now: Section::Avatar,
+            sound: Default::default(),
         }
     }
 
@@ -257,6 +261,7 @@ impl Pane for Studio {
         panels.capture.work(cx, stage, out.rect, out.show.as_ref());
         panels.export.work(cx, stage, out.show.as_ref());
         panels.levels.watch(cx, stage);
+        self.sound.follow(cx, stage);
         dock.show_floats(ui, area, &mut |ui, p| panels.draw(ui, p, cx, stage));
         panels.export.show(cx);
     }

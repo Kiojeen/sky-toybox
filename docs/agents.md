@@ -82,5 +82,6 @@ already cover them.
 - The key of the sheet raises every note, so a pad's name stays the same when the key changes.
 - Wearing a piece takes off the dyes of its slot, as the closet does; give the dyes after it.
 - A held instrument or tool lists `take out`, `hold`, `play` and `put away` as `pack/clip` in `find clothes`; give one of them as `emote`. The prop stays on the back while the kid mimes it.
+- Emotes have levels 1 to 4: 1 and 3 are animations of their own, 2 and 4 are those with particle effects. `find emotes` lists the levels of each; `emote` with `level` on `set_kid`, an act of `set_shot` and `portrait` asks for one. Without `level`, an emote with levels plays level 1 or 3, without effects. The emote's sounds play with it in a film and in an export.
 - `as_spirit` takes the clothes and height of a spirit; wear and dye after it to change a piece.
 - The dice take their seed from the clock; the answer tells it, so a roll can be asked for again.

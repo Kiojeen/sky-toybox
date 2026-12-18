@@ -15,13 +15,15 @@ use std::sync::Arc;
 pub struct Audio {
     pub player: Player,
     pub pool: Arc<Pool>,
+    /// The player's mix is the sounds of an emote in the Avatar section, not the film's.
+    pub emote_mix: std::sync::atomic::AtomicBool,
 }
 
 impl Default for Audio {
     fn default() -> Self {
         // Tests keep time but never open a sound card.
         let player = if cfg!(test) { Player::silent() } else { Player::new() };
-        Self { player, pool: Arc::default() }
+        Self { player, pool: Arc::default(), emote_mix: Default::default() }
     }
 }
 
@@ -158,6 +160,12 @@ impl FilmSound {
             self.made = true;
         }
         new
+    }
+
+    /// Has the player's mix made again at the next [`follow`](Self::follow), for after something
+    /// else used it.
+    pub fn invalidate(&mut self) {
+        self.made = false;
     }
 
     fn get(&self, clip: &SoundClip) -> Option<&Result<Arc<Sound>, String>> {

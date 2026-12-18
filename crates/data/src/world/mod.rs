@@ -190,6 +190,13 @@ impl World {
         out
     }
 
+    /// The sounds a clip plays, with the frame of the clip each starts at. The pack is tried first, since
+    /// the same name may be in two.
+    pub fn clip_sounds(&self, pack: &str, clip: &str) -> &[anim_list::ClipSound] {
+        let in_packs = |only: bool| self.anim_packs.iter().filter(move |p| !only || p.name == pack).find_map(|p| p.clips.iter().find(|c| c.name == clip));
+        in_packs(true).or_else(|| in_packs(false)).map_or(&[], |c| c.sounds.as_slice())
+    }
+
     /// Clips that play an emote, action or stance, with the pack each is in.
     pub fn clips_of<'a>(&'a self, lesson: &spirits::Lesson) -> Vec<(&'a str, &'a anim_list::ClipInfo)> {
         let clips = self.anim_packs.iter().flat_map(|p| p.clips.iter().map(|c| (p.name.as_str(), c)));

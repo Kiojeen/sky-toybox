@@ -103,6 +103,8 @@ struct MarkArg {
 #[serde(deny_unknown_fields)]
 struct ActArg {
     emote: String,
+    /// The emote's level, 1 to 4.
+    level: Option<u8>,
     #[serde(default)]
     start: f32,
     secs: Option<f32>,
@@ -321,11 +323,12 @@ impl Director {
             role.path.push(Mark { t: m.t, pos, yaw_deg: m.facing });
         }
         for a in p.acts {
-            let (label, clips) = self.emote(&a.emote)?;
+            let pick = self.emote_at(&a.emote, a.level)?;
+            let (label, clips, effects) = (pick.label, pick.clips, pick.effects);
             let secs = a.secs.unwrap_or(shot.secs - a.start).max(0.05);
             ensure!(a.start.is_finite() && secs.is_finite() && a.start >= 0.0, "an act's start counts from the shot's, from 0");
             let id = self.project.film.new_id();
-            role.acts.push(Act { id, start: a.start, secs, label, clips, speed: a.speed.unwrap_or(1.0).clamp(0.05, 8.0), looping: a.looping.unwrap_or(true), trim: a.trim.unwrap_or(0.0).max(0.0) });
+            role.acts.push(Act { id, start: a.start, secs, label, clips, speed: a.speed.unwrap_or(1.0).clamp(0.05, 8.0), looping: a.looping.unwrap_or(true), trim: a.trim.unwrap_or(0.0).max(0.0), effects });
         }
         role.acts.sort_by(|a, b| a.start.total_cmp(&b.start));
         Ok(role)

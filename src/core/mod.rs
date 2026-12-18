@@ -13,6 +13,7 @@
 pub mod audio;
 pub mod crash;
 pub mod cx;
+pub mod emote_sound;
 pub mod icons;
 pub mod jobs;
 pub mod library;

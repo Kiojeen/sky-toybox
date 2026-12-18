@@ -25,7 +25,7 @@ Times in seconds. Those inside a shot count from its start; titles and sounds fr
 MOVING
 A `path` is marks of time and place; the kid walks or runs by its speed. A stroll is 4 units a second, a brisk walk 8, a run 12 to 20. \
 Marks on the ground follow the hills. To fly, give marks as [x, y, z] well over the ground (more than 8 units, or they snap to it), set walk to false, and add an act `glide`, `flap` or `dive`; 25 to 60 units a second looks right. \
-Acts are emotes: find them with find emotes. An act plays over walking. Leave a little time before and after.
+Acts are emotes: find them with find emotes. Most emotes have four levels: 1 and 3 are animations of their own, 2 and 4 are those with particle effects (hearts, tears, sparkles); ask for one with `level`, and without it you get the animation as it is. An act plays over walking. Leave a little time before and after.
 
 THE CAMERA
 Easiest is `frame`: kids, a size (close, medium, full, wide, far), an angle (0 the face, 90 its left side, 180 its back, 30 to 45 is the classic), a height over what it looks at, and side for where the kid is in the picture (-0.33 leaves room to look into on the right). \

@@ -187,18 +187,19 @@ impl Looks {
         if let (Some(i), Some(kid)) = (pick, cx.session.project.kid_mut()) {
             dress_as(kid, shown[i], c);
         }
-        if let Some((label, clips)) = emote {
-            cx.act(crate::core::Action::Emote { label, clips });
+        if let Some((label, clips, effects)) = emote {
+            cx.act(crate::core::Action::Emote { label, clips, effects });
         }
     }
 }
 
 /// The emote or shared action a spirit teaches, as the first level of it.
-fn spirit_emote(lib: &Library, w: &World, s: &Spirit) -> Option<(String, Vec<film::ClipRef>)> {
+fn spirit_emote(lib: &Library, w: &World, s: &Spirit) -> Option<(String, Vec<film::ClipRef>, bool)> {
     let lesson = s.teaches.as_ref()?;
     let anims = lib.anims.as_ref()?;
     let item = anims.browser_items.iter().filter(|i| lesson.uses_clip(&i.icon_entry().name)).min_by_key(|i| i.level().unwrap_or(1))?;
-    Some((w.strings.emote_name(&s.id).unwrap_or_else(|| lesson.label()), super::emotes::clips_of(item)))
+    // Level 1 is the clip as it is: the effects belong to level 2.
+    Some((w.strings.emote_name(&s.id).unwrap_or_else(|| lesson.label()), super::emotes::clips_of(item), item.level().is_none()))
 }
 
 /// Puts a spirit's clothes and body on a kid.

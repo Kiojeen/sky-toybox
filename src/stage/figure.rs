@@ -53,7 +53,7 @@ impl Stage {
         // Just short of the end, where a repeating clip would be back at its beginning.
         let own = lib.clips_of(&kid.play);
         let secs = clips::lengths(&own, kid.play.looping, lib).iter().sum::<f32>() * how.moment.clamp(0.0, 0.9999);
-        let clip = clips::at(&own, secs, kid.play.looping, lib);
+        let clip = clips::at(&own, secs, kid.play.looping, lib).map(|p| p.with_effects(kid.play.effects));
         // Springs of its own, always from rest: the same choices make the same figure.
         let key = kid.id | (1 << 60);
         rest_springs(key);

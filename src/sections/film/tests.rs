@@ -34,7 +34,7 @@ fn sample_film(w: &mut Window) {
     film.shots[0].camera.keys = Move::PushIn.keys(near, 4.0);
     film.shots[0].name = "Hello".into();
     let role = film.shots[0].role_mut(kid);
-    role.acts.push(film::Act { id: 900, start: 0.8, secs: 2.2, label: "Wave".into(), clips: wave, speed: 1.0, looping: true, trim: 0.0 });
+    role.acts.push(film::Act { id: 900, start: 0.8, secs: 2.2, label: "Wave".into(), clips: wave, speed: 1.0, looping: true, trim: 0.0, effects: true });
     film.duplicate_shot(0);
     film.shots[1].join = Join::Crossfade(1.0);
     film.shots[1].camera.keys = Move::OrbitLeft.keys(Pose { eye: [18.0, 14.0, -34.0], target: [4.0, 7.0, 0.0], ..Pose::default() }, 4.0);
