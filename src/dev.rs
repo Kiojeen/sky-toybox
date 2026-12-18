@@ -640,3 +640,48 @@ fn section_frame_costs() {
         eprintln!("{:<10} {:>8.2} {:>8.2} {:>8.2}  {eager}", section.title(), mean, times[times.len() * 95 / 100], times[times.len() - 1]);
     }
 }
+
+/// What keeping the history costs on a long film, per frame and per step.
+///
+/// `cargo test --profile quick --lib -- --ignored --nocapture session_costs`
+#[test]
+#[ignore = "a measurement"]
+fn session_costs() {
+    use crate::core::{Action, Example};
+    let Some(mut w) = Window::open("session_costs", [1600.0, 900.0]) else { return };
+    w.settle();
+    w.app.actions.push(Action::ExampleFilm(Example::Carried));
+    w.frames(3);
+    w.settle();
+    let time = |what: &str, mut f: Box<dyn FnMut() + '_>| {
+        for _ in 0..20 {
+            f();
+        }
+        let t = std::time::Instant::now();
+        for _ in 0..500 {
+            f();
+        }
+        eprintln!("{what:<28} {:>8.1} us", t.elapsed().as_secs_f64() * 1e6 / 500.0);
+    };
+    let s = &mut w.app.session;
+    time("record, nothing changed", Box::new(|| {
+        s.record();
+    }));
+    time("is_dirty", Box::new(|| {
+        std::hint::black_box(s.is_dirty());
+    }));
+    time("project clone", Box::new(|| {
+        std::hint::black_box(s.project.clone());
+    }));
+    time("record, changed each time", Box::new(|| {
+        s.project.film.shots[0].secs += 0.001;
+        s.record();
+    }));
+    time("undo and redo", Box::new(|| {
+        s.undo();
+        s.redo();
+    }));
+    time("a whole frame", Box::new(|| {
+        w.frame();
+    }));
+}
