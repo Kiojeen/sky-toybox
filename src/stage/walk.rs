@@ -7,26 +7,53 @@
 //! clip taking its share of the picture ([`Mix`]).
 //!
 //! The kid in flight has no clip of its own: the game keeps single poses for gliding forward,
-//! banking, climbing, falling and diving, and mixes them by how the kid is moving.
+//! banking, climbing, falling and diving, and mixes them by how the kid is moving. `docs/movement.md`
+//! has the numbers and what they were measured against.
+
+mod beats;
+mod mix;
+mod terrain;
+
+pub use beats::{Beat, Feet, crossed};
+pub use mix::{Key, Mix};
+#[cfg(test)]
+pub use terrain::Flat;
+pub use terrain::{HEIGHT, RADIUS, STEP, Terrain};
 
 use super::clips::Part;
 use super::play::{Gaits, Input, JOG_CLIP_SPEED, RUN_CLIP_SPEED, WALK_CLIP_SPEED};
+use data::world::surface::Surface;
 use glam::Vec3;
+use mix::smooth;
 use render::camera::OrbitCamera;
 use std::f32::consts::{PI, TAU};
 
 /// Ground covered in one pass of each clip at its own pace: its length in seconds at that pace
 /// times its speed.
-const WALK_STRIDE: f32 = WALK_CLIP_SPEED * 0.667;
-const JOG_STRIDE: f32 = JOG_CLIP_SPEED * 0.633;
-const RUN_STRIDE: f32 = RUN_CLIP_SPEED * 2.0;
+pub(super) const WALK_STRIDE: f32 = WALK_CLIP_SPEED * 0.667;
+pub(super) const JOG_STRIDE: f32 = JOG_CLIP_SPEED * 0.633;
+pub(super) const RUN_STRIDE: f32 = RUN_CLIP_SPEED * 2.0;
 /// The kid fully leaves its feet below this, fully stands above it.
 const STAND_BELOW: f32 = 5.0;
 
 const GRAVITY: f32 = 62.0;
 const JUMP: f32 = 25.0;
+/// Holding the key keeps the kid rising a little longer, as the game's `kHoldToRise` says: this
+/// share of gravity is held off for up to [`HOLD_SECS`].
+const HOLD_LIFT: f32 = 0.55;
+const HOLD_SECS: f32 = 0.3;
+/// A press of the jump key this long before touching down still jumps (the game's
+/// `kJumpQueueTime`, 0.30 s), and one this long after leaving an edge does too.
+const JUMP_QUEUE: f32 = 0.30;
+const COYOTE: f32 = 0.14;
 const START_ACCEL: f32 = 75.0;
 const EASE_OFF: f32 = 130.0;
+/// Slowing down after a landing from flight, which is gentler than letting go of the keys.
+const SKID_EASE: f32 = 60.0;
+const SKID_SECS: f32 = 0.7;
+/// A fall at least this fast bends the knees.
+const HARD_LANDING: f32 = 32.0;
+const CROUCH_SECS: f32 = 0.30;
 
 const CRUISE: f32 = 55.0;
 const BOOST: f32 = 88.0;
@@ -37,171 +64,25 @@ const SINK: f32 = -9.0;
 const FALL: f32 = -85.0;
 const FLAP_LIFT: f32 = 34.0;
 const FLAP_PUSH: f32 = 22.0;
-const FLAP_SECS: f32 = 0.42;
+/// A flap takes as long as the game's flap clips, 11 or 12 frames at 30 a second.
+const FLAP_SECS: f32 = 0.40;
+/// Light spent on a flap, a second of boosting and a second of diving.
+const FLAP_COST: f32 = 1.0;
+const BOOST_COST: f32 = 0.5;
+const DIVE_COST: f32 = 0.85;
+const RECHARGE: f32 = 0.45;
+/// A change of height between two frames larger than this is a step, not a slope.
+const STEP_SMOOTHED: f32 = 0.8;
+/// Within this height of the ground a kid in flight sets itself to land.
+const FLARE_GAP: f32 = 16.0;
 
 /// Length of the clips that are played once, at their own pace.
 const RISE_SECS: f32 = 0.48;
 const DROP_SECS: f32 = 0.28;
 const STOP_SECS: [f32; 3] = [0.484, 0.62, 0.45];
 
-/// Each part of a movement the kid is shown with.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-#[repr(usize)]
-pub enum Key {
-    Walk,
-    Jog,
-    Run,
-    WalkLeft,
-    WalkRight,
-    JogLeft,
-    JogRight,
-    StopWalkL,
-    StopWalkR,
-    StopJogL,
-    StopJogR,
-    StopRunL,
-    StopRunR,
-    RiseL,
-    RiseR,
-    RiseHoldL,
-    RiseHoldR,
-    DropL,
-    DropR,
-    DropHoldL,
-    DropHoldR,
-    Hover,
-    Forward,
-    BankLeft,
-    BankRight,
-    Climb,
-    Sink,
-    Dive,
-    Boost,
-    Brake,
-    Flap,
-    Idle,
-}
-
-impl Key {
-    pub const ALL: [Key; 32] = [
-        Key::Walk, Key::Jog, Key::Run, Key::WalkLeft, Key::WalkRight, Key::JogLeft, Key::JogRight,
-        Key::StopWalkL, Key::StopWalkR, Key::StopJogL, Key::StopJogR, Key::StopRunL, Key::StopRunR,
-        Key::RiseL, Key::RiseR, Key::RiseHoldL, Key::RiseHoldR, Key::DropL, Key::DropR, Key::DropHoldL, Key::DropHoldR,
-        Key::Hover, Key::Forward, Key::BankLeft, Key::BankRight, Key::Climb, Key::Sink, Key::Dive, Key::Boost, Key::Brake,
-        Key::Flap, Key::Idle,
-    ];
-
-    /// The game's clips for it, best first: pack and name.
-    pub fn names(self) -> &'static [(&'static str, &'static str)] {
-        const NAV: &str = "CharKidAnimGroundNav";
-        const FLY: &str = "CharKidAnimFlyState";
-        match self {
-            Key::Walk => &[(NAV, "dPadWalk"), (NAV, "basicWalk_Action")],
-            Key::Jog => &[(NAV, "dPadJog"), (NAV, "basicJog_Action")],
-            Key::Run => &[(NAV, "dPadRun"), (NAV, "basicRun_Action")],
-            Key::WalkLeft => &[(NAV, "dPadWalkL")],
-            Key::WalkRight => &[(NAV, "dPadWalkR")],
-            Key::JogLeft => &[(NAV, "dPadJogL")],
-            Key::JogRight => &[(NAV, "dPadJogR")],
-            Key::StopWalkL => &[(NAV, "dPadWalkStopL")],
-            Key::StopWalkR => &[(NAV, "dPadWalkStopR")],
-            Key::StopJogL => &[(NAV, "dPadJogStopL")],
-            Key::StopJogR => &[(NAV, "dPadJogStopR")],
-            Key::StopRunL => &[(NAV, "dPadRunStopL")],
-            Key::StopRunR => &[(NAV, "dPadRunStopR")],
-            Key::RiseL => &[(NAV, "jumpAscendFirstL")],
-            Key::RiseR => &[(NAV, "jumpAscendFirstR")],
-            Key::RiseHoldL => &[(NAV, "jumpAscendFirstLoopL")],
-            Key::RiseHoldR => &[(NAV, "jumpAscendFirstLoopR")],
-            Key::DropL => &[(NAV, "jumpDescendFirstL")],
-            Key::DropR => &[(NAV, "jumpDescendFirstR")],
-            Key::DropHoldL => &[(NAV, "jumpDescendFirstLoopL")],
-            Key::DropHoldR => &[(NAV, "jumpDescendFirstLoopR")],
-            Key::Hover => &[(FLY, "airIdle"), (FLY, "hoverA")],
-            Key::Forward => &[(FLY, "forward")],
-            Key::BankLeft => &[(FLY, "left")],
-            Key::BankRight => &[(FLY, "right")],
-            Key::Climb => &[(FLY, "up")],
-            Key::Sink => &[(FLY, "down")],
-            Key::Dive => &[(FLY, "dive"), (FLY, "wingDive")],
-            Key::Boost => &[(FLY, "boost")],
-            Key::Brake => &[(FLY, "brake")],
-            Key::Flap => &[("CharKidAnimFlyAct", "flapU2"), ("CharKidAnimFlyAct", "flapPF1")],
-            Key::Idle => &[("CharKidAnimGroundState", "idleStand")],
-        }
-    }
-
-    /// Whether it is a movement that goes round, its place in it set by how far the kid went.
-    fn cycles(self) -> Option<Cycle> {
-        match self {
-            Key::Walk | Key::Jog | Key::WalkLeft | Key::WalkRight | Key::JogLeft | Key::JogRight => Some(Cycle::Step),
-            Key::Run => Some(Cycle::Bound),
-            _ => None,
-        }
-    }
-}
-
-#[derive(Clone, Copy, PartialEq, Eq)]
-enum Cycle {
-    Step,
-    Bound,
-}
-
-/// The clips on show and how much of the picture each makes. A weight moves toward what is
-/// wanted, so a clip is never swapped for another in one frame.
-#[derive(Clone, Debug, Default)]
-pub struct Mix {
-    items: Vec<Item>,
-}
-
-#[derive(Clone, Copy, Debug)]
-struct Item {
-    key: Key,
-    weight: f32,
-    /// Seconds since a clip played once began.
-    secs: f32,
-}
-
-impl Mix {
-    /// Moves every weight toward `want` (a weight of 0 for what is not in it) by `rate` a second,
-    /// and the clocks of the clips played once on.
-    fn aim(&mut self, want: &[(Key, f32)], rate: f32, dt: f32) {
-        for item in &mut self.items {
-            let to = want.iter().find(|(k, _)| *k == item.key).map_or(0.0, |(_, w)| *w);
-            item.weight += (to - item.weight) * (dt * rate).min(1.0);
-            item.secs += dt;
-        }
-        for (key, w) in want {
-            if *w > 1e-3 && !self.items.iter().any(|i| i.key == *key) {
-                self.items.push(Item { key: *key, weight: *w * (dt * rate).min(1.0), secs: 0.0 });
-            }
-        }
-        // A clip played once begins again from its start when it comes back.
-        self.items.retain(|i| i.weight > 0.004);
-    }
-
-    /// Forgets a clip played once, so that its next showing starts at its first frame.
-    fn restart(&mut self, key: Key) {
-        if let Some(i) = self.items.iter_mut().find(|i| i.key == key) {
-            i.secs = 0.0;
-        }
-    }
-
-    fn parts(&self, gaits: &Gaits, step: f32, bound: f32) -> Vec<Part> {
-        let total: f32 = self.items.iter().map(|i| i.weight).sum();
-        self.items
-            .iter()
-            .filter_map(|i| {
-                let clip = gaits.part(i.key)?.clone();
-                let phase = i.key.cycles().map(|c| if c == Cycle::Step { step } else { bound });
-                Some(Part { clip, weight: i.weight / total.max(1e-3), phase, secs: i.secs })
-            })
-            .collect()
-    }
-}
-
 /// How far the legs have turned, the shares of the walk, the jog and the run for a speed.
-fn gaits_at(speed: f32) -> [f32; 3] {
+pub(super) fn gaits_at(speed: f32) -> [f32; 3] {
     if speed <= WALK_CLIP_SPEED {
         [1.0, 0.0, 0.0]
     } else if speed < JOG_CLIP_SPEED {
@@ -215,17 +96,23 @@ fn gaits_at(speed: f32) -> [f32; 3] {
     }
 }
 
-fn smooth(t: f32) -> f32 {
-    let t = t.clamp(0.0, 1.0);
-    t * t * (3.0 - 2.0 * t)
-}
-
 /// A stop begun with one foot or the other forward, until it is done.
 #[derive(Clone, Copy, Debug)]
 struct Stop {
     key: Key,
     secs: f32,
     length: f32,
+}
+
+/// What the kid is doing in the air, for what is drawn and heard around it.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct Motion {
+    pub vel: Vec3,
+    pub flying: bool,
+    pub diving: bool,
+    pub boosting: bool,
+    /// How much light the cape has left, 0 to 1.
+    pub light: f32,
 }
 
 /// The kid while the user walks it.
@@ -236,6 +123,9 @@ pub struct Walk {
     pub(super) before: OrbitCamera,
     pub(super) start: Vec3,
     pub pos: Vec3,
+    /// How far the kid has just been lifted by a step it climbed (or dropped by one it went
+    /// down), which the picture makes up smoothly: the kid is drawn at `pos.y - lag`.
+    lag: f32,
     vel: Vec3,
     pub(super) yaw: f32,
     pub(super) pitch_deg: f32,
@@ -243,6 +133,10 @@ pub struct Walk {
     grounded: bool,
     /// Jumping still works this long after stepping off an edge.
     coyote_timer: f32,
+    /// A press of the jump key waits this long for the ground.
+    jump_queue: f32,
+    /// How long the key has held a rise.
+    rise_held: f32,
     flying: bool,
     glide_mode: bool,
     /// Flaps left, as the light on a cape.
@@ -260,6 +154,20 @@ pub struct Walk {
     falling: f32,
     stop: Option<Stop>,
     moved: bool,
+    /// Knees bent after a hard landing, and the slide that follows one from flight.
+    crouch: f32,
+    skid: f32,
+    was_diving: bool,
+    was_boosting: bool,
+    /// Height over the ground below.
+    gap: f32,
+    /// The ground last stood on.
+    pub surface: Option<Surface>,
+    /// How far the view has been drawn back and widened for speed, which is given back as the
+    /// speed falls. The user's own zoom is kept: only changes are applied.
+    pull: [f32; 2],
+    /// What happened since the last call of [`Walk::take_beats`].
+    beats: Vec<Beat>,
     mix: Mix,
     /// Which clips to play, and where they are, as of the last step.
     shown: Vec<(Key, f32)>,
@@ -272,12 +180,15 @@ impl Walk {
             before,
             start: pos,
             pos,
+            lag: 0.0,
             vel: Vec3::ZERO,
             yaw: yaw_deg.to_radians(),
             pitch_deg: 0.0,
             roll_deg: 0.0,
             grounded: true,
             coyote_timer: 0.0,
+            jump_queue: 0.0,
+            rise_held: 0.0,
             flying: false,
             glide_mode: false,
             wing_energy: 8.0,
@@ -291,6 +202,14 @@ impl Walk {
             falling: 0.0,
             stop: None,
             moved: false,
+            crouch: 0.0,
+            skid: 0.0,
+            was_diving: false,
+            was_boosting: false,
+            gap: 0.0,
+            surface: None,
+            pull: [0.0; 2],
+            beats: Vec::new(),
             mix: Mix::default(),
             shown: Vec::new(),
         }
@@ -305,18 +224,70 @@ impl Walk {
         self.flying
     }
 
+    pub fn grounded(&self) -> bool {
+        self.grounded
+    }
+
+    pub fn velocity(&self) -> Vec3 {
+        self.vel
+    }
+
+    /// Where the kid is drawn: on the ground it follows, a step at a time, what it climbs.
+    pub fn shown(&self) -> Vec3 {
+        self.pos - Vec3::Y * self.lag
+    }
+
+    /// Height over the ground below.
+    pub fn height(&self) -> f32 {
+        self.gap
+    }
+
+    /// What is happening in the air.
+    pub fn motion(&self) -> Motion {
+        Motion {
+            vel: self.vel,
+            flying: self.flying && !self.grounded,
+            diving: self.was_diving,
+            boosting: self.was_boosting,
+            light: (self.wing_energy / self.max_wing_energy.max(1.0)).clamp(0.0, 1.0),
+        }
+    }
+
+    /// How much more the view should be drawn back and widened this frame (distance, degrees
+    /// of field of view) for how fast the kid goes: none on foot, up to a quarter again and eight
+    /// degrees at a dive.
+    pub fn camera_pull(&mut self, dt: f32) -> (f32, f32) {
+        let speed = self.vel.length();
+        let fast = if self.flying && !self.grounded { smooth((speed - 25.0) / 85.0) } else { 0.25 * smooth((speed - 20.0) / 30.0) };
+        let want = [fast * 10.0, fast * 8.0];
+        let by = (dt * 2.5).min(1.0);
+        let step = [(want[0] - self.pull[0]) * by, (want[1] - self.pull[1]) * by];
+        self.pull = [self.pull[0] + step[0], self.pull[1] + step[1]];
+        (step[0], step[1])
+    }
+
+    /// What happened since the last call.
+    pub fn take_beats(&mut self) -> Vec<Beat> {
+        std::mem::take(&mut self.beats)
+    }
+
     fn horizontal(&self) -> f32 {
         Vec3::new(self.vel.x, 0.0, self.vel.z).length()
     }
 
-    pub fn step(&mut self, dt: f32, cam_yaw: f32, cam_pitch: f32, input: &Input, floor_y: f32) {
+    /// Moves the kid by one frame of `dt` seconds. `cam_yaw` and `cam_pitch` are the view's, which
+    /// the keys are relative to.
+    pub fn step(&mut self, dt: f32, cam_yaw: f32, cam_pitch: f32, input: &Input, world: &dyn Terrain, feet: &Feet) {
         let dt = dt.clamp(0.001, 0.05);
         if input.endless_flaps {
             self.wing_energy = self.max_wing_energy;
         }
         self.flap_timer = (self.flap_timer - dt).max(0.0);
         self.flap_cooldown = (self.flap_cooldown - dt).max(0.0);
-        self.coyote_timer = if self.grounded { 0.14 } else { (self.coyote_timer - dt).max(0.0) };
+        self.crouch = (self.crouch - dt).max(0.0);
+        self.skid = (self.skid - dt).max(0.0);
+        self.jump_queue = (self.jump_queue - dt).max(0.0);
+        self.coyote_timer = if self.grounded { COYOTE } else { (self.coyote_timer - dt).max(0.0) };
 
         // The camera looks along (-sin yaw, 0, cos yaw) on the ground plane; screen right is that
         // turned a quarter to the right.
@@ -328,28 +299,92 @@ impl Walk {
         self.launch(input, moving, want_dir);
         let steered = if self.flying { self.fly(dt, input, moving, want_dir, cam_pitch) } else { self.run(dt, input, moving, want_dir) };
         self.turn_to(dt, steered, moving, want_dir);
+        let (was_air, was_flying, fall) = (!self.grounded, self.flying, -self.vel.y);
 
         self.pos += self.vel * dt;
+        // Walls: the kid slides along them, and what it was going into is lost.
+        if let Some(to) = world.push(self.pos) {
+            let by = to - self.pos;
+            let out = Vec3::new(by.x, 0.0, by.z).normalize_or_zero();
+            self.pos = Vec3::new(to.x, self.pos.y, to.z);
+            let into = self.vel.dot(out).min(0.0);
+            self.vel -= out * into;
+        }
+        let ground = world.ground(self.pos.x, self.pos.z, self.pos.y + STEP);
+        let floor_y = ground.map_or(0.0, |g| g.0);
+        if let Some((_, Some(s))) = ground {
+            self.surface = Some(s);
+        }
+        let before_y = self.pos.y;
         self.land(floor_y);
+        self.gap = (self.pos.y - floor_y).max(0.0);
+        // The picture climbs a step over a few frames instead of jumping up it. Slopes, which
+        // change the height a little every frame, are followed as they are.
+        let rise = self.pos.y - before_y;
+        if self.grounded && !was_air && rise.abs() > STEP_SMOOTHED {
+            self.lag = (self.lag + rise).clamp(-STEP, STEP);
+        }
+        self.lag = if self.grounded { self.lag * (1.0 - (dt * 24.0).min(1.0)) } else { 0.0 };
+        if self.lag.abs() < 0.01 {
+            self.lag = 0.0;
+        }
 
         if self.grounded {
-            self.wing_energy = (self.wing_energy + dt * 0.45).min(self.max_wing_energy);
+            if was_air {
+                self.touch_down(fall, was_flying, input);
+            }
+            self.wing_energy = (self.wing_energy + dt * RECHARGE).min(self.max_wing_energy);
             self.airborne = 0.0;
             self.falling = 0.0;
             self.flying = false;
             self.glide_mode = false;
+            self.was_diving = false;
+            self.was_boosting = false;
+            // A press of the key just before the ground is a jump on arrival.
+            if self.jump_queue > 0.0 && self.crouch <= 0.0 {
+                self.jump();
+            }
         } else {
             self.airborne += dt;
             self.falling = if self.vel.y < 0.0 { self.falling + dt } else { 0.0 };
         }
-        self.advance(dt);
+        self.advance(dt, feet);
         self.show(dt, input, moving);
+    }
+
+    /// Arriving on the ground after `fall` units a second.
+    fn touch_down(&mut self, fall: f32, from_flight: bool, input: &Input) {
+        let fall = fall.max(0.0);
+        self.beats.push(Beat::Land { speed: fall, loud: (fall / 70.0).clamp(0.15, 1.0) });
+        if fall > HARD_LANDING && !input.sprint {
+            self.crouch = CROUCH_SECS;
+            let keep = 0.55;
+            self.vel.x *= keep;
+            self.vel.z *= keep;
+        }
+        if from_flight {
+            self.skid = SKID_SECS;
+        }
+    }
+
+    /// Leaves the ground by a jump.
+    fn jump(&mut self) {
+        self.vel.y = JUMP;
+        self.grounded = false;
+        self.coyote_timer = 0.0;
+        self.jump_queue = 0.0;
+        self.flying = false;
+        self.glide_mode = false;
+        self.stop = None;
+        self.airborne = 0.0;
+        self.rise_held = 0.0;
+        self.beats.push(Beat::Jump);
     }
 
     /// Jumps, opens the cape and flaps, as the keys ask.
     fn launch(&mut self, input: &Input, moving: bool, want_dir: Vec3) {
         if input.glide_toggle_just_pressed {
-            if self.grounded && self.wing_energy >= 1.0 {
+            if self.grounded && self.wing_energy >= FLAP_COST {
                 // F opens the cape into a glide, as a jump with the wings.
                 self.vel.y = 22.0;
                 self.grounded = false;
@@ -357,36 +392,39 @@ impl Walk {
                 self.flying = true;
                 self.glide_mode = true;
                 self.flap_timer = FLAP_SECS;
-                self.wing_energy = (self.wing_energy - 1.0).max(0.0);
+                self.wing_energy = (self.wing_energy - FLAP_COST).max(0.0);
+                self.beats.push(Beat::Lift);
             } else if !self.grounded {
                 self.flying = !self.flying;
                 self.glide_mode = self.flying;
             }
         }
-        if !input.jump_just_pressed {
-            return;
+        if input.jump_just_pressed {
+            self.jump_queue = JUMP_QUEUE;
         }
         if self.grounded || self.coyote_timer > 0.0 {
-            self.vel.y = JUMP;
-            self.grounded = false;
-            self.coyote_timer = 0.0;
-            self.flying = false;
-            self.glide_mode = false;
-            self.stop = None;
-            self.airborne = 0.0;
-        } else if self.wing_energy >= 1.0 && self.flap_cooldown <= 0.0 {
+            if self.jump_queue > 0.0 && self.crouch <= 0.0 {
+                self.jump();
+            }
+            return;
+        }
+        // Held, the key flaps again as soon as the last flap is done; pressed, it flaps at once.
+        let again = input.jump_held && self.flying && self.flap_cooldown <= 0.0 && self.airborne > 0.2;
+        if (input.jump_just_pressed || again) && self.wing_energy >= FLAP_COST && self.flap_cooldown <= 0.0 {
+            let power = (0.6 + 0.4 * self.wing_energy / self.max_wing_energy.max(1.0)).clamp(0.6, 1.0);
+            self.wing_energy = (self.wing_energy - FLAP_COST).max(0.0);
             // The press in the air is the flap, not a second jump.
-            self.wing_energy = (self.wing_energy - 1.0).max(0.0);
-            self.vel.y = self.vel.y.max(0.0) + FLAP_LIFT;
-            self.vel.y = self.vel.y.min(FLAP_LIFT + 6.0);
+            self.jump_queue = 0.0;
+            self.vel.y = (self.vel.y.max(0.0) + FLAP_LIFT * power).min(FLAP_LIFT * power + 6.0);
             let ahead = if moving { want_dir } else { self.facing() };
-            self.vel.x += ahead.x * FLAP_PUSH;
-            self.vel.z += ahead.z * FLAP_PUSH;
+            self.vel.x += ahead.x * FLAP_PUSH * power;
+            self.vel.z += ahead.z * FLAP_PUSH * power;
             self.flying = true;
             self.glide_mode = true;
             self.flap_timer = FLAP_SECS;
             self.flap_cooldown = FLAP_SECS * 0.9;
             self.mix.restart(Key::Flap);
+            self.beats.push(Beat::Flap { power });
         }
     }
 
@@ -403,7 +441,7 @@ impl Walk {
             // A kid that is let go of in full stride takes a few steps to stand.
             if moving {
                 self.stop = None;
-            } else if self.moved && speed > STAND_BELOW * 2.0 && self.stop.is_none() {
+            } else if self.moved && speed > STAND_BELOW * 2.0 && self.stop.is_none() && self.skid <= 0.0 {
                 self.stop = Some(self.stop_clip(speed));
             }
             if let Some(stop) = &mut self.stop {
@@ -415,9 +453,11 @@ impl Walk {
             let top = if input.sprint { RUN_CLIP_SPEED } else { WALK_CLIP_SPEED };
             // Facing away from where the stick points, a kid turns before it sets off.
             let facing = (-self.yaw.sin() * want_dir.x - self.yaw.cos() * want_dir.z).max(0.0);
-            let target = if moving { top * (0.4 + 0.6 * facing) } else { 0.0 };
+            let bent = if self.crouch > 0.0 { 0.3 } else { 1.0 };
+            let target = if moving { top * (0.4 + 0.6 * facing) * bent } else { 0.0 };
             let ease = match (&self.stop, moving) {
                 (Some(stop), _) => speed.max(1.0) / (stop.length * 0.8).max(0.1),
+                (None, _) if self.skid > 0.0 => SKID_EASE,
                 (None, true) if target < speed => EASE_OFF,
                 (None, true) => START_ACCEL,
                 (None, false) => EASE_OFF,
@@ -440,7 +480,10 @@ impl Walk {
             let pull = if moving { 3.2 } else { 0.4 };
             self.vel.x += (goal.x - self.vel.x) * (dt * pull).min(1.0);
             self.vel.z += (goal.z - self.vel.z) * (dt * pull).min(1.0);
-            self.vel.y -= GRAVITY * dt;
+            // The key held up keeps the rise going a little longer; gravity is back for the fall.
+            let lift = if input.jump_held && self.vel.y > 0.0 && self.rise_held < HOLD_SECS { HOLD_LIFT } else { 0.0 };
+            self.rise_held += if input.jump_held && self.vel.y > 0.0 { dt } else { HOLD_SECS };
+            self.vel.y -= GRAVITY * (1.0 - lift) * dt;
             self.vel.y = self.vel.y.max(-110.0);
         }
         if moving { want_dir } else { along }
@@ -463,32 +506,45 @@ impl Walk {
     /// Gliding, flapping and diving. Returns the way the kid is going.
     fn fly(&mut self, dt: f32, input: &Input, moving: bool, want_dir: Vec3, cam_pitch: f32) -> Vec3 {
         let diving = self.glide_mode && input.dive_held;
+        let boosting = !diving && moving && input.sprint && self.wing_energy > 0.05;
         let speed = self.horizontal();
         let along = if speed > 0.5 { Vec3::new(self.vel.x, 0.0, self.vel.z) / speed } else { self.facing() };
         let target = if diving {
             DIVE
         } else if moving {
-            if input.sprint { BOOST } else { CRUISE }
+            if boosting { BOOST } else { CRUISE }
         } else {
             DRIFT
         };
-        // Wings catch the air: speed builds slowly and is lost slowly.
-        let ease = if target > speed { 0.9 } else { 0.6 };
+        // Wings catch the air: speed builds over a second or two and is lost a little slower.
+        let ease = if target > speed { 1.5 } else { 0.8 };
         let new_speed = speed + (target - speed) * (dt * ease).min(1.0);
-        let way = if moving { (along + (want_dir - along) * (dt * 3.4).min(1.0)).normalize_or(want_dir) } else { along };
+        let way = if moving { (along + (want_dir - along) * (dt * 3.8).min(1.0)).normalize_or(want_dir) } else { along };
         self.vel.x = way.x * new_speed;
         self.vel.z = way.z * new_speed;
+        if diving != self.was_diving {
+            self.beats.push(Beat::Dive { down: diving });
+            self.was_diving = diving;
+        }
+        if boosting && !self.was_boosting {
+            self.beats.push(Beat::Boost);
+        }
+        self.was_boosting = boosting;
         if diving {
             self.vel.y += (FALL - self.vel.y) * (dt * 2.2).min(1.0);
             if moving {
-                self.wing_energy = (self.wing_energy - dt * 0.85).max(0.0);
+                self.wing_energy = (self.wing_energy - dt * DIVE_COST).max(0.0);
                 if self.wing_energy <= 0.0 {
                     self.glide_mode = false;
                 }
             }
         } else if self.glide_mode {
-            // Open wings sink slowly; a flap is what climbs. Looking up or down tilts the glide.
-            let tilt = (-cam_pitch.to_degrees() * 0.08).clamp(-3.0, 3.0);
+            if boosting {
+                self.wing_energy = (self.wing_energy - dt * BOOST_COST).max(0.0);
+            }
+            // Open wings sink slowly; a flap is what climbs. Raising the view lifts the nose and
+            // lowering it drops it, from the view the walk started with.
+            let tilt = if speed > 20.0 { (-(cam_pitch - 0.22).to_degrees() * 0.35).clamp(-14.0, 14.0) } else { 0.0 };
             self.vel.y += (SINK + tilt - self.vel.y) * (dt * 1.5).min(1.0);
         } else {
             self.vel.y -= GRAVITY * dt;
@@ -500,10 +556,9 @@ impl Walk {
     fn turn_to(&mut self, dt: f32, going: Vec3, moving: bool, want_dir: Vec3) {
         let speed = self.horizontal();
         let aim = if speed > 2.0 { Vec3::new(self.vel.x, 0.0, self.vel.z) / speed } else if moving { want_dir } else { going };
-        let mut diff = 0.0;
         if aim.length_squared() > 0.01 && (moving || speed > 2.0) {
             let target = (-aim.x).atan2(-aim.z);
-            diff = (target - self.yaw + PI).rem_euclid(TAU) - PI;
+            let diff = (target - self.yaw + PI).rem_euclid(TAU) - PI;
             let rate = if self.flying { 5.5 } else if speed > 2.0 { 10.0 } else { 14.0 };
             self.yaw += diff * (dt * rate).min(1.0);
             self.turning += (diff * rate - self.turning) * (dt * 10.0).min(1.0);
@@ -514,18 +569,18 @@ impl Walk {
             (0.0, (self.turning * 1.6).clamp(-7.0, 7.0))
         } else if self.flying {
             // The body lies forward the faster it goes, more again in a dive, and comes upright to
-            // hover or to climb on a flap.
+            // hover, to climb on a flap and to set down on the ground.
             let level = smooth(speed / CRUISE);
             let lean = if self.glide_mode && self.vel.y < -40.0 { -80.0 } else { -66.0 * level - 10.0 * smooth(speed / 8.0) };
             let rise = 30.0 * smooth(self.vel.y / 30.0) * (1.0 - 0.5 * level);
-            ((lean + rise).clamp(-85.0, 12.0), (self.turning * 7.0).clamp(-32.0, 32.0))
+            let flare = if self.vel.y < 0.0 { smooth(1.0 - self.gap / FLARE_GAP) * 55.0 } else { 0.0 };
+            ((lean + rise + flare).clamp(-85.0, 12.0), (self.turning * 7.0).clamp(-32.0, 32.0))
         } else {
             ((-self.vel.y * 0.3).clamp(-14.0, 10.0), 0.0)
         };
         let ease = (dt * 6.0).min(1.0);
         self.pitch_deg += (pitch - self.pitch_deg) * ease;
         self.roll_deg += (roll - self.roll_deg) * ease;
-        let _ = diff;
     }
 
     /// Touches down on the ground, or walks smoothly over small steps in it.
@@ -542,8 +597,8 @@ impl Walk {
         }
     }
 
-    /// Moves the legs on by the ground covered.
-    fn advance(&mut self, dt: f32) {
+    /// Moves the legs on by the ground covered, and says where a foot came down.
+    fn advance(&mut self, dt: f32, feet: &Feet) {
         if !self.grounded {
             return;
         }
@@ -551,9 +606,20 @@ impl Walk {
         let [walk, jog, run] = gaits_at(speed);
         let step_share = walk + jog;
         let stride = if step_share > 1e-3 { (walk * WALK_STRIDE + jog * JOG_STRIDE) / step_share } else { JOG_STRIDE };
+        let (step, bound) = (self.step, self.bound);
         self.step = (self.step + speed * dt / stride).rem_euclid(1.0);
         self.bound = (self.bound + speed * dt / RUN_STRIDE).rem_euclid(1.0);
-        let _ = run;
+        if speed < STAND_BELOW * 0.5 || self.stop.is_some() {
+            return;
+        }
+        let loud = (speed / RUN_CLIP_SPEED).clamp(0.2, 1.0);
+        // The feet that count are the ones of the clip that is most of the picture.
+        let (cycle, marks, now) = if run >= 0.5 { (bound, &feet.run, self.bound) } else { (step, &feet.walk, self.step) };
+        for (i, mark) in marks.iter().enumerate() {
+            if crossed(cycle, now, *mark) {
+                self.beats.push(Beat::Foot { left: i % 2 == 0, run: run >= 0.5, loud });
+            }
+        }
     }
 
     /// Works out which clips are wanted and moves the mix toward them.
@@ -563,7 +629,11 @@ impl Walk {
         let left = self.step < 0.5;
         let speed = self.horizontal();
         if self.grounded {
-            if let Some(stop) = self.stop {
+            if self.crouch > 0.0 {
+                // Knees bent after a hard landing.
+                want.push((if left { Key::LandL } else { Key::LandR }, 1.0));
+                rate = 20.0;
+            } else if let Some(stop) = self.stop {
                 want.push((stop.key, 1.0));
                 rate = 18.0;
             } else {
@@ -608,11 +678,14 @@ impl Walk {
         let down = if diving { 0.0 } else { smooth(-self.vel.y / 24.0) * 0.8 };
         let bank = (self.roll_deg.abs() / 26.0).clamp(0.0, 0.8);
         let (bank_left, bank_right) = if self.roll_deg > 0.0 { (bank, 0.0) } else { (0.0, bank) };
+        // A flap rises and falls over its length, a little ahead of the lift it gives.
         let flap = if self.flap_timer > 0.0 { (PI * (1.0 - self.flap_timer / FLAP_SECS)).sin().max(0.0) } else { 0.0 };
-        let boost = if input.sprint && moving { 0.6 } else { 0.0 };
+        let boost = if input.sprint && moving && self.wing_energy > 0.05 { 0.6 } else { 0.0 };
         let brake = if !moving && speed > DRIFT * 1.6 { smooth((speed - DRIFT) / CRUISE) * 0.7 } else { 0.0 };
         let dive = if diving { 1.0 } else { 0.0 };
-        let others = [forward, up, down, bank_left, bank_right, boost, brake, dive];
+        // Close to the ground and going down, the kid sets itself for the landing.
+        let flare = if self.vel.y < 0.0 && !diving { smooth(1.0 - self.gap / FLARE_GAP) * 0.9 } else { 0.0 };
+        let others = [forward, up, down, bank_left, bank_right, boost, brake, dive, flare];
         let rest = (1.0 - others.iter().sum::<f32>() * 0.6).clamp(0.15, 1.0);
         want.extend([
             (Key::Hover, rest),
@@ -624,95 +697,11 @@ impl Walk {
             (Key::Boost, boost),
             (Key::Brake, brake),
             (Key::Dive, dive),
+            (Key::Flare, flare),
             (Key::Flap, flap * 1.4),
         ]);
     }
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-
-    fn walker() -> Walk {
-        Walk::new(1, Vec3::ZERO, 0.0, OrbitCamera::default())
-    }
-
-    fn go(w: &mut Walk, input: Input, secs: f32) {
-        for _ in 0..(secs * 60.0) as usize {
-            w.step(1.0 / 60.0, 0.0, 0.0, &input, 0.0);
-        }
-    }
-
-    #[test]
-    fn a_walker_reaches_the_pace_of_the_clips() {
-        let mut w = walker();
-        go(&mut w, Input { forward: 1.0, ..Default::default() }, 2.0);
-        assert!((w.horizontal() - WALK_CLIP_SPEED).abs() < 0.5, "{}", w.horizontal());
-        go(&mut w, Input { forward: 1.0, sprint: true, ..Default::default() }, 2.0);
-        assert!((w.horizontal() - RUN_CLIP_SPEED).abs() < 1.0, "{}", w.horizontal());
-    }
-
-    #[test]
-    fn feet_move_with_the_ground() {
-        // A step of the walk covers the stride of the clip, so the foot does not slide.
-        let mut w = walker();
-        go(&mut w, Input { forward: 1.0, ..Default::default() }, 1.5);
-        let (from, at) = (w.step, w.pos);
-        go(&mut w, Input { forward: 1.0, ..Default::default() }, 1.0);
-        let went = at.distance(w.pos);
-        let turns = (w.step - from).rem_euclid(1.0) + (went / WALK_STRIDE).floor();
-        assert!((turns * WALK_STRIDE - went).abs() < WALK_STRIDE * 0.1, "{went} {turns}");
-    }
-
-    #[test]
-    fn letting_go_ends_in_a_stop_and_then_standing() {
-        let mut w = walker();
-        go(&mut w, Input { forward: 1.0, sprint: true, ..Default::default() }, 2.0);
-        go(&mut w, Input::default(), 0.1);
-        assert!(w.stop.is_some(), "the stop begins");
-        go(&mut w, Input::default(), 1.5);
-        assert!(w.horizontal() < 0.5 && w.stop.is_none());
-    }
-
-    #[test]
-    fn a_jump_leaves_and_returns_to_the_ground() {
-        let mut w = walker();
-        go(&mut w, Input { jump_just_pressed: true, ..Default::default() }, 1.0 / 60.0);
-        assert!(!w.grounded);
-        go(&mut w, Input::default(), 0.3);
-        assert!(w.pos.y > 3.0, "{}", w.pos.y);
-        go(&mut w, Input::default(), 2.0);
-        assert!(w.grounded && w.pos.y == 0.0);
-    }
-
-    #[test]
-    fn a_flap_climbs_and_the_glide_sinks_slowly() {
-        let mut w = walker();
-        go(&mut w, Input { jump_just_pressed: true, ..Default::default() }, 1.0 / 60.0);
-        go(&mut w, Input::default(), 0.25);
-        let low = w.pos.y;
-        go(&mut w, Input { jump_just_pressed: true, forward: 1.0, ..Default::default() }, 1.0 / 60.0);
-        go(&mut w, Input { forward: 1.0, ..Default::default() }, 1.0);
-        assert!(w.flying && w.pos.y > low + 8.0, "{} {}", w.pos.y, low);
-        let sink = w.vel.y;
-        go(&mut w, Input { forward: 1.0, ..Default::default() }, 1.5);
-        assert!(w.vel.y > -15.0 && w.vel.y <= sink + 1.0, "{} then {}", sink, w.vel.y);
-        assert!(w.horizontal() > 25.0, "the kid goes forward: {}", w.horizontal());
-    }
-
-    #[test]
-    fn the_mix_never_jumps_and_its_shares_add_up() {
-        let mut m = Mix::default();
-        m.aim(&[(Key::Walk, 1.0)], 13.0, 1.0 / 60.0);
-        for _ in 0..40 {
-            m.aim(&[(Key::Walk, 1.0)], 13.0, 1.0 / 60.0);
-        }
-        m.aim(&[(Key::Run, 1.0)], 13.0, 1.0 / 60.0);
-        let walk = m.items.iter().find(|i| i.key == Key::Walk).unwrap().weight;
-        assert!(walk > 0.5, "one frame later the walk is still most of it: {walk}");
-        for _ in 0..90 {
-            m.aim(&[(Key::Run, 1.0)], 13.0, 1.0 / 60.0);
-        }
-        assert!(m.items.iter().all(|i| i.key == Key::Run), "the walk has faded out");
-    }
-}
+mod tests;

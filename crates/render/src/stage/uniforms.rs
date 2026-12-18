@@ -159,6 +159,8 @@ pub(super) struct GpuMapPart {
     pub(super) alpha_mode: f32,
     /// Walkable triangles of a big part (level terrain) by XZ cell, for floor queries.
     pub(super) floor_grid: Option<FloorGrid>,
+    /// The steep triangles of a solid part, for walls.
+    pub(super) walls: Option<FloorGrid>,
 }
 
 pub(super) struct MapPartGpu {

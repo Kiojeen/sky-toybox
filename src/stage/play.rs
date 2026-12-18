@@ -1,11 +1,14 @@
 //! Walking and flying through a scene as the kid, and flying the camera by itself.
 
-use super::walk::Key;
+use super::walk::{HEIGHT, Key, RADIUS, STEP, Terrain};
+pub use super::walk::{Beat, Feet};
 use super::{Stage, clips::of_entry};
+use crate::core::cx::Cx;
 use crate::core::project::Project;
 use crate::core::Library;
 use glam::Vec3;
 use data::kid::anim::AnimEntryMeta;
+use data::world::surface::Surface;
 use film::ClipRef;
 use render::camera::OrbitCamera;
 
@@ -110,6 +113,7 @@ pub struct Input {
     pub right: f32,
     pub sprint: bool,
     pub jump_just_pressed: bool,
+    pub jump_held: bool,
     pub glide_toggle_just_pressed: bool,
     pub dive_held: bool,
     /// The cape never runs out of light.
@@ -135,6 +139,7 @@ fn keys(ctx: &egui::Context) -> Input {
             right: axis([D, ArrowRight], [A, ArrowLeft]),
             sprint: i.modifiers.shift,
             jump_just_pressed: i.key_pressed(Space),
+            jump_held: i.key_down(Space),
             glide_toggle_just_pressed: i.key_pressed(F),
             dive_held: i.key_down(C),
             endless_flaps: false,
@@ -142,6 +147,8 @@ fn keys(ctx: &egui::Context) -> Input {
     })
 }
 
+/// Seconds of the kid's speed the view looks ahead by.
+const LOOK_AHEAD: f32 = 0.10;
 /// How far above the ground the view keeps while following a kid, in studio units.
 const CAMERA_CLEAR: f32 = 2.5;
 /// The highest the view may be raised to keep clear of the ground, in radians.
@@ -154,6 +161,16 @@ pub(super) fn pitch_above(pitch: f32, target_y: f32, distance: f32, ground: f32,
     pitch.max(need).min(MOST_PITCH.max(pitch))
 }
 
+impl Terrain for Stage {
+    fn ground(&self, x: f32, z: f32, max_y: f32) -> Option<(f32, Option<Surface>)> {
+        self.render.map_ground_at(x, z, max_y)
+    }
+
+    fn push(&self, at: Vec3) -> Option<Vec3> {
+        self.render.map_wall_push(at, RADIUS, STEP, HEIGHT)
+    }
+}
+
 impl Stage {
     pub fn toggle_walk(&mut self, project: &mut Project) {
         if self.walk.is_some() {
@@ -163,6 +180,7 @@ impl Stage {
         let [x, y, z] = k.at.offset;
         let ground = self.floor(x, z, y + 15.0).unwrap_or(0.0);
         self.fly = false;
+        self.render.movement.clear();
         self.walk = Some(Walk::new(k.id, Vec3::new(x, ground, z), k.at.yaw_deg, self.camera.clone()));
         self.selection = super::Selection::Kid;
         self.camera.auto_rotate = false;
@@ -173,6 +191,8 @@ impl Stage {
     /// Leaves the kid where it walked to and takes the camera back, moved along with it.
     pub fn stop_walk(&mut self, project: &mut Project) {
         let Some(w) = self.walk.take() else { return };
+        self.feel.stop();
+        self.render.movement.set(None, &[]);
         self.camera = OrbitCamera { target: w.before.target + (w.pos - w.start), ..w.before };
         let clock = self.clock_mut(w.kid);
         (clock.instead, clock.mix) = (None, Vec::new());
@@ -182,30 +202,40 @@ impl Stage {
     }
 
     /// One frame of walking, or of flying the camera.
-    pub fn step_moves(&mut self, project: &mut Project, lib: &Library, ctx: &egui::Context, endless_flaps: bool, dt: f32) {
+    pub fn step_moves(&mut self, cx: &mut Cx, ctx: &egui::Context) {
         if self.walk.is_some() {
-            self.step_walk(project, lib, &Input { endless_flaps, ..keys(ctx) }, dt);
+            self.feel.prepare(ctx, cx.jobs, cx.lib, cx.audio, cx.prefs.movement_sounds);
+            let input = Input { endless_flaps: cx.prefs.endless_flaps, ..keys(ctx) };
+            self.step_walk(&mut cx.session.project, cx.lib, &input, cx.prefs.movement_sounds, cx.dt);
         } else if self.fly {
-            self.step_fly(ctx, dt);
+            self.step_fly(ctx, cx.dt);
         }
     }
 
-    pub fn step_walk(&mut self, project: &mut Project, lib: &Library, input: &Input, dt: f32) {
+    pub fn step_walk(&mut self, project: &mut Project, lib: &Library, input: &Input, sounds_on: bool, dt: f32) {
         let Some(mut w) = self.walk.take() else { return };
+        let level_surface = project.scene().level.as_ref().map_or(Surface::Earth, |l| Surface::of_level(&l.id));
         let Some(k) = project.scene_mut().kid_mut(w.kid) else { return };
-        let ground = self.floor(w.pos.x, w.pos.z, w.pos.y + 4.5).unwrap_or(0.0);
-        let before = w.pos;
-        w.step(dt, self.camera.yaw, self.camera.pitch, input, ground);
-        k.at.offset = w.pos.to_array();
+        let before = w.shown();
+        w.step(dt, self.camera.yaw, self.camera.pitch, input, &*self, &lib.feet);
+        let at = w.shown();
+        k.at.offset = at.to_array();
         k.at.yaw_deg = w.yaw.to_degrees();
         (k.at.pitch_deg, k.at.roll_deg) = (w.pitch_deg, w.roll_deg);
+        self.feel.step(&mut self.render, &mut w, level_surface, sounds_on, dt);
         // The view keeps up with a kid in flight, which is several times as fast as one on foot.
         // The view moves with the kid by the very step it took, so that it does not trail at speed
         // (an easing alone is always one stride behind, and the kid then seems to judder on the
-        // screen); only what is left of the distance eases away.
+        // screen); only what is left of the distance eases away. It looks a little ahead of a kid
+        // that goes fast, and draws back and widens as the speed rises, as the game's does.
         let keep_up = if w.flying() { 16.0 } else { 10.0 };
-        self.camera.target += w.pos - before;
-        self.camera.target = self.camera.target.lerp(w.pos + Vec3::Y * 7.2, (dt * keep_up).min(1.0));
+        let vel = w.velocity();
+        let lead = Vec3::new(vel.x, 0.0, vel.z) * LOOK_AHEAD;
+        self.camera.target += at - before;
+        self.camera.target = self.camera.target.lerp(at + Vec3::Y * 7.2 + lead, (dt * keep_up).min(1.0));
+        let (dolly, widen) = w.camera_pull(dt);
+        self.camera.distance = (self.camera.distance + dolly).max(2.5);
+        self.camera.fov_deg = (self.camera.fov_deg + widen).clamp(20.0, 110.0);
         // Behind a kid on a rise, the view would end up in the hill: it climbs over it instead.
         let eye = self.camera.eye();
         if let Some(ground) = self.floor(eye.x, eye.z, eye.y.max(w.pos.y) + 6.0) {

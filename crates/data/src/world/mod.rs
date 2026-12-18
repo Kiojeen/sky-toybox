@@ -22,6 +22,7 @@ pub mod sound_names;
 pub mod source;
 pub mod spirits;
 pub mod strings;
+pub mod surface;
 pub mod tgcl_scan;
 pub mod vertex_motion;
 

@@ -133,6 +133,8 @@ pub struct AvatarRenderState {
     pub posed_joints: HashMap<String, Vec3>,
     /// Skeleton whose joints fill `posed_joints`; a different one clears the map first.
     posed_joints_src: Option<Arc<GameMesh>>,
+    /// Dust, wind and trails of the kid on the move, which the app feeds each frame.
+    pub movement: crate::movement_fx::MoveFx,
     last_map_sig: (String, Vec<MapMeshPlacement>),
     /// Pictures drawn instead of the game's textures, by texture name.
     repaints: HashMap<String, Arc<(u32, u32, Vec<u8>)>>,
@@ -403,6 +405,7 @@ impl AvatarRenderState {
             light_rig: LightRig::default(),
             posed_joints: HashMap::new(),
             posed_joints_src: None,
+            movement: Default::default(),
             last_map_sig: (String::new(), Vec::new()),
             repaints: HashMap::new(),
         }
@@ -414,6 +417,7 @@ impl AvatarRenderState {
         for a in &mut self.avatars {
             a.particle_sim = ParticleSim::new();
         }
+        self.movement.clear();
     }
 
     /// Trades the scene on the stage (kids, props, level) for another. Films that cut between

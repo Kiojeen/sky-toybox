@@ -110,7 +110,7 @@ fn walking_moves_the_kid_and_stopping_returns_the_camera() {
     b.stage.toggle_walk(&mut b.project);
     let go = play::Input { forward: 1.0, sprint: true, ..Default::default() };
     for _ in 0..90 {
-        b.stage.step_walk(&mut b.project, &b.lib, &go, 1.0 / 60.0);
+        b.stage.step_walk(&mut b.project, &b.lib, &go, false, 1.0 / 60.0);
         b.frame(1.0 / 60.0);
     }
     let at = Vec3::from(b.project.kid().unwrap().at.offset);
@@ -294,7 +294,7 @@ fn a_walk_in_pictures() {
         let mut next = 0.0;
         let mut t = 0.0;
         while t < secs {
-            b.stage.step_walk(&mut b.project, &b.lib, &input, 1.0 / 60.0);
+            b.stage.step_walk(&mut b.project, &b.lib, &input, false, 1.0 / 60.0);
             let mut show = b.frame(1.0 / 60.0);
             t += 1.0 / 60.0;
             if t >= next {
@@ -312,6 +312,61 @@ fn a_walk_in_pictures() {
         }
     }
     let _ = dir;
+}
+
+/// Dust, a take-off, a glide, a boost, a dive and a landing, with the particles, from the side. Writes to
+/// `TOYBOX_SHOT_DIR`.
+#[test]
+#[ignore = "for looking at"]
+fn movement_in_pictures() {
+    let Some(mut b) = bench("movement pictures") else { return };
+    b.project.scene_mut().pedestal = false;
+    b.frame(0.016);
+    // A level gives it ground to raise dust from and to land on.
+    let near = if let Some(level) = std::env::var_os("TOYBOX_LEVEL") {
+        b.load_level(&level.to_string_lossy());
+        true
+    } else {
+        false
+    };
+    b.stage.toggle_walk(&mut b.project);
+    let go = |forward: f32| play::Input { forward, ..Default::default() };
+    let plan: Vec<(&str, play::Input, f32, f32)> = vec![
+        ("run", play::Input { sprint: true, ..go(1.0) }, 1.6, 0.08),
+        ("hop", play::Input { jump_just_pressed: true, ..go(1.0) }, 0.02, 0.1),
+        ("fall", go(1.0), 1.2, 0.08),
+        ("walk", go(1.0), 1.0, 0.1),
+        ("jump", play::Input { jump_just_pressed: true, jump_held: true, ..go(1.0) }, 0.02, 0.1),
+        ("rise", play::Input { jump_held: true, ..go(1.0) }, 0.5, 0.1),
+        ("flap", play::Input { jump_just_pressed: true, jump_held: true, ..go(1.0) }, 0.02, 0.1),
+        ("fly", play::Input { jump_held: true, ..go(1.0) }, 1.6, 0.1),
+        ("glide", go(1.0), 1.5, 0.1),
+        ("boost", play::Input { sprint: true, endless_flaps: true, ..go(1.0) }, 1.0, 0.1),
+        ("dive", play::Input { dive_held: true, ..go(1.0) }, 1.2, 0.1),
+        ("level", go(1.0), 1.5, 0.1),
+        ("stop", play::Input::default(), 1.0, 0.1),
+    ];
+    let mut n = 0;
+    for (name, input, secs, every) in plan {
+        let mut next = 0.0;
+        let mut t = 0.0;
+        while t < secs {
+            b.stage.step_walk(&mut b.project, &b.lib, &input, false, 1.0 / 60.0);
+            let mut show = b.frame(1.0 / 60.0);
+            t += 1.0 / 60.0;
+            if t >= next {
+                next += every;
+                let at = Vec3::from(b.project.kid().unwrap().at.offset);
+                show.camera.target = at + Vec3::Y * 8.0;
+                (show.camera.yaw, show.camera.pitch, show.camera.distance) = (1.2, 0.1, if near { 26.0 } else { 70.0 });
+                b.shot(&show, &format!("move-{n:03}-{name}"));
+                n += 1;
+            }
+            if input.jump_just_pressed {
+                break;
+            }
+        }
+    }
 }
 
 /// Each single pose the game keeps for flying, on its own, from the side. Writes to `TOYBOX_SHOT_DIR`.

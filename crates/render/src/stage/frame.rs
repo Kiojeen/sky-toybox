@@ -180,6 +180,14 @@ impl AvatarRenderState {
                 }
             }
         }
+        {
+            let (v, i, xv, xi) = self.movement.build(time_sec, eye, cam_right, cam_up, &self.posed_joints);
+            for ((pv, pi), (v, ix)) in [(&mut alpha_pv, &mut alpha_pi), (&mut add_pv, &mut add_pi)].into_iter().zip([(v, i), (xv, xi)]) {
+                let base = pv.len() as u32;
+                pv.extend(v);
+                pi.extend(ix.into_iter().map(|i| i + base));
+            }
+        }
         frame.point_light_pos = pt_pos;
         frame.point_light_color = pt_col;
         queue.write_buffer(&self.frame_buffer, 0, bytemuck::bytes_of(&frame));

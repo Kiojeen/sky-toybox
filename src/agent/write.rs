@@ -191,13 +191,16 @@ impl Director {
         let fps = if format == VideoFormat::Gif { film.fps.min(50) } else { film.fps }.max(1);
         let total = ((film.secs() * fps as f32).round() as u64).max(1);
         let size = film.aspect.pixels(short);
-        let heard = format.has_sound() && film.sounds.iter().any(|t| !t.mute && !t.clips.is_empty());
+        let steps = self.prefs.movement_sounds && crate::stage::steps::has_walkers(film) && self.lib.sounds.is_some();
+        let heard = format.has_sound() && (steps || film.sounds.iter().any(|t| !t.mute && !t.clips.is_empty()));
         let settings = VideoSettings { width: size[0], height: size[1], fps: Fps::whole(fps), quality, format, audio: heard.then(AudioSettings::default), ..Default::default() };
         let missing: Arc<Mutex<Vec<String>>> = Arc::default();
         let sound = heard.then(|| {
             let (film, pool, index, missing) = (film.clone(), self.pool.clone(), self.lib.sounds.clone(), missing.clone());
+            let (grounds, feet) = (crate::stage::steps::grounds(&project), self.lib.feet.clone());
             let secs = total as f64 / f64::from(fps);
             Box::new(move || {
+                let film = crate::stage::steps::heard(&film, steps, &grounds, &feet, index.as_deref());
                 let (mix, bad) = load_film(&film, &pool, index.as_deref(), &Default::default())?;
                 if let Ok(mut m) = missing.lock() {
                     *m = bad;

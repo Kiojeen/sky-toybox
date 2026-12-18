@@ -38,6 +38,8 @@ pub struct Library {
     own: Vec<Motion>,
     /// Clips for standing, walking and flying.
     pub gaits: Gaits,
+    /// Where in a walk and a run a foot comes down, from the game's clips.
+    pub feet: crate::stage::play::Feet,
     pub stage_meshes: Arc<Vec<StageMeshEntry>>,
     /// Texture of each world mesh, as the levels use it.
     pub world_textures: Arc<HashMap<String, String>>,
@@ -225,7 +227,10 @@ impl Library {
                 Piece::WorldTextures(t) => self.world_textures = Arc::new(t),
                 Piece::Textures(t) => self.textures = Some(Arc::new(t)),
                 Piece::Sounds(s) => self.sounds = Some(Arc::new(s)),
-                Piece::World(w) => self.world = Some(Arc::from(w)),
+                Piece::World(w) => {
+                    self.feet = crate::stage::play::Feet::find(&w.anim_packs);
+                    self.world = Some(Arc::from(w));
+                }
                 Piece::Items(i, p) => {
                     self.items = Some(Arc::from(i));
                     self.prompts = Arc::new(p);

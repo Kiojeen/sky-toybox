@@ -1,5 +1,6 @@
 //! Where a kid can stand, and how placements sit in the scene.
 use super::*;
+use data::world::surface::Surface;
 
 impl AvatarRenderState {
     /// With "Map Matched" lighting and a level loaded: the level's light at the camera target.
@@ -14,6 +15,40 @@ impl AvatarRenderState {
             .collect()
     }
 
+    /// Where a kid at `from`, a round body of `radius` that stands `from.y + low` to `from.y +
+    /// high` tall, ends up against the walls it moves into: `from` pushed out of them along the
+    /// ground, so that it slides along a wall instead of through it. `None` when nothing is in
+    /// the way. Walls lower than `low` are steps, which the ground deals with.
+    pub fn map_wall_push(&self, from: Vec3, radius: f32, low: f32, high: f32) -> Option<Vec3> {
+        let mut at = from;
+        let mut moved = false;
+        // Two walls that meet leave no way out of one push; a few rounds settle in the corner.
+        for _ in 0..3 {
+            let mut worst: Option<(f32, Vec3)> = None;
+            for mp in &self.map_parts {
+                let Some(walls) = &mp.walls else { continue };
+                let (lo, hi) = mp.world_bbox;
+                if at.x < lo.x - radius || at.x > hi.x + radius || at.z < lo.z - radius || at.z > hi.z + radius || hi.y < at.y + low || lo.y > at.y + high {
+                    continue;
+                }
+                for off in [(0.0, 0.0), (radius, 0.0), (-radius, 0.0), (0.0, radius), (0.0, -radius)] {
+                    for t in walls.candidates(at.x + off.0, at.z + off.1) {
+                        if let Some((depth, out)) = wall_depth(t, at, radius, low, high)
+                            && worst.is_none_or(|w| depth > w.0)
+                        {
+                            worst = Some((depth, out));
+                        }
+                    }
+                }
+            }
+            let Some((depth, out)) = worst else { break };
+            at += out * depth;
+            moved = true;
+        }
+        // Never moved far in one go: a kid inside a closed mesh must not be thrown across it.
+        (moved && at.distance(from) < radius * 3.0).then_some(at)
+    }
+
     /// Downward vertical raycast against all visible loaded map/stage meshes at `(x, z)`
     /// starting below `max_y`, returning the highest walkable surface `y`.
     pub fn map_floor_height_at(&self, x: f32, z: f32, max_y: f32) -> Option<f32> {
@@ -22,8 +57,21 @@ impl AvatarRenderState {
 
     /// [`Self::map_floor_height_at`] as if the scene's layers in `skip` were not there.
     pub fn map_floor_height_without(&self, x: f32, z: f32, max_y: f32, skip: &[usize]) -> Option<f32> {
-        let mut best_y: Option<f32> = None;
-        for mp in &self.map_parts {
+        self.map_ground_without(x, z, max_y, skip).map(|g| g.0)
+    }
+
+    /// The ground at `(x, z)` below `max_y`, and the kind of ground the part it is in suggests
+    /// by the name of its mesh and texture.
+    pub fn map_ground_at(&self, x: f32, z: f32, max_y: f32) -> Option<(f32, Option<Surface>)> {
+        let (y, part) = self.map_ground_without(x, z, max_y, &[])?;
+        let mp = &self.map_parts[part];
+        Some((y, Surface::of_name(&mp.diffuse_tex_name).or_else(|| Surface::of_name(&mp.name))))
+    }
+
+    /// The height of the ground, and the index of the part that has it.
+    fn map_ground_without(&self, x: f32, z: f32, max_y: f32, skip: &[usize]) -> Option<(f32, usize)> {
+        let mut best_y: Option<(f32, usize)> = None;
+        for (part, mp) in self.map_parts.iter().enumerate() {
             if mp.blended || mp.custom_layer_idx.is_some_and(|i| skip.contains(&i)) {
                 continue;
             }
@@ -36,7 +84,7 @@ impl AvatarRenderState {
             {
                 continue;
             }
-            if let Some(best) = best_y
+            if let Some((best, _)) = best_y
                 && bmax.y <= best {
                     continue;
                 }
@@ -44,9 +92,9 @@ impl AvatarRenderState {
                 for t in grid.candidates(x, z) {
                     if let Some(hy) = floor_hit(t, x, z)
                         && hy <= max_y
-                        && best_y.is_none_or(|b| hy > b)
+                        && best_y.is_none_or(|b| hy > b.0)
                     {
-                        best_y = Some(hy);
+                        best_y = Some((hy, part));
                     }
                 }
                 continue;
@@ -60,9 +108,9 @@ impl AvatarRenderState {
                 ];
                 if let Some(hy) = floor_hit(&t, x, z)
                     && hy <= max_y
-                    && best_y.is_none_or(|b| hy > b)
+                    && best_y.is_none_or(|b| hy > b.0)
                 {
-                    best_y = Some(hy);
+                    best_y = Some((hy, part));
                 }
             }
         }
@@ -96,6 +144,74 @@ pub(super) fn floor_hit(t: &[Vec3; 3], x: f32, z: f32) -> Option<f32> {
         return None;
     }
     Some(w0 * p0.y + w1 * p1.y + w2 * p2.y)
+}
+
+/// Walls lower than this are steps, which the ground deals with.
+const WALL_MIN_HEIGHT: f32 = 1.5;
+
+/// How far the body at `at` reaches into triangle `t`, and the way out along the ground.
+/// The body is a vertical rod of `radius`, from `low` to `high` over `at`.
+fn wall_depth(t: &[Vec3; 3], at: Vec3, radius: f32, low: f32, high: f32) -> Option<(f32, Vec3)> {
+    let (y0, y1) = (t[0].y.min(t[1].y).min(t[2].y), t[0].y.max(t[1].y).max(t[2].y));
+    let (bottom, top) = (at.y + low, at.y + high);
+    if y1 < bottom || y0 > top {
+        return None;
+    }
+    // The closest point of the triangle to the middle of the part of the rod it reaches.
+    let mid = Vec3::new(at.x, ((y0.max(bottom) + y1.min(top)) * 0.5).clamp(bottom, top), at.z);
+    let c = closest_on_triangle(mid, t);
+    let flat = Vec3::new(mid.x - c.x, 0.0, mid.z - c.z);
+    let dist = flat.length();
+    if dist >= radius {
+        return None;
+    }
+    let out = if dist > 1e-3 {
+        flat / dist
+    } else {
+        // Inside the wall: out the way its face looks, to the side the kid came from.
+        let n = (t[1] - t[0]).cross(t[2] - t[0]);
+        let n = Vec3::new(n.x, 0.0, n.z).normalize_or_zero();
+        if n == Vec3::ZERO {
+            return None;
+        }
+        n
+    };
+    Some((radius - dist, out))
+}
+
+/// The point of triangle `t` nearest to `p`.
+fn closest_on_triangle(p: Vec3, t: &[Vec3; 3]) -> Vec3 {
+    let [a, b, c] = *t;
+    let (ab, ac, ap) = (b - a, c - a, p - a);
+    let (d1, d2) = (ab.dot(ap), ac.dot(ap));
+    if d1 <= 0.0 && d2 <= 0.0 {
+        return a;
+    }
+    let bp = p - b;
+    let (d3, d4) = (ab.dot(bp), ac.dot(bp));
+    if d3 >= 0.0 && d4 <= d3 {
+        return b;
+    }
+    let vc = d1 * d4 - d3 * d2;
+    if vc <= 0.0 && d1 >= 0.0 && d3 <= 0.0 {
+        return a + ab * (d1 / (d1 - d3).max(1e-9));
+    }
+    let cp = p - c;
+    let (d5, d6) = (ab.dot(cp), ac.dot(cp));
+    if d6 >= 0.0 && d5 <= d6 {
+        return c;
+    }
+    let vb = d5 * d2 - d1 * d6;
+    if vb <= 0.0 && d2 >= 0.0 && d6 <= 0.0 {
+        return a + ac * (d2 / (d2 - d6).max(1e-9));
+    }
+    let va = d3 * d6 - d5 * d4;
+    if va <= 0.0 && (d4 - d3) >= 0.0 && (d5 - d6) >= 0.0 {
+        let w = (d4 - d3) / ((d4 - d3) + (d5 - d6)).max(1e-9);
+        return b + (c - b) * w;
+    }
+    let denom = 1.0 / (va + vb + vc).max(1e-9);
+    a + ab * (vb * denom) + ac * (vc * denom)
 }
 
 /// World-space triangles of a large map part bucketed by XZ cell, so floor queries (every
@@ -132,6 +248,31 @@ impl FloorGrid {
                 n.y.abs() >= n.length() * 0.35 && n.y.abs() > 1e-9
             })
             .collect();
+        Self::over(tris)
+    }
+
+    /// The steep triangles of a part, the ones [`floor_hit`] leaves out, which a kid cannot walk
+    /// through: those more than a step tall.
+    pub(super) fn walls(mesh: &GameMesh, model: Mat4) -> Option<Self> {
+        let pos = &mesh.positions;
+        let tris: Vec<[Vec3; 3]> = mesh
+            .indices
+            .as_chunks::<3>()
+            .0
+            .iter()
+            .filter(|tri| tri.iter().all(|&i| (i as usize) < pos.len()))
+            .map(|tri| tri.map(|i| model.transform_point3(pos[i as usize])))
+            .filter(|t| {
+                let n = (t[1] - t[0]).cross(t[2] - t[0]);
+                let tall = t[0].y.max(t[1].y).max(t[2].y) - t[0].y.min(t[1].y).min(t[2].y);
+                n.length_squared() > 1e-9 && n.y.abs() < n.length() * 0.35 && tall > WALL_MIN_HEIGHT
+            })
+            .collect();
+        Self::over(tris)
+    }
+
+    /// Buckets triangles by the cells they touch.
+    fn over(tris: Vec<[Vec3; 3]>) -> Option<Self> {
         if tris.is_empty() {
             return None;
         }
@@ -386,4 +527,39 @@ fn ray_triangle(o: Vec3, d: Vec3, a: Vec3, b: Vec3, c: Vec3) -> Option<f32> {
     let v = d.dot(q);
     let t = e2.dot(q);
     (u >= 0.0 && v >= 0.0 && u + v <= 1.0 && t > 1e-4).then_some(t)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// A wall in the plane x = 10, 20 units long and 12 tall.
+    fn wall() -> [[Vec3; 3]; 2] {
+        let (a, b, c, d) = (Vec3::new(10.0, 0.0, -10.0), Vec3::new(10.0, 0.0, 10.0), Vec3::new(10.0, 12.0, 10.0), Vec3::new(10.0, 12.0, -10.0));
+        [[a, b, c], [a, c, d]]
+    }
+
+    #[test]
+    fn a_body_against_a_wall_is_pushed_back_along_the_ground() {
+        let hit = wall().iter().filter_map(|t| wall_depth(t, Vec3::new(9.0, 0.0, 0.0), 2.6, 4.5, 13.0)).max_by(|a, b| a.0.total_cmp(&b.0));
+        let (depth, out) = hit.expect("reaches the wall");
+        assert!((depth - 1.6).abs() < 0.05, "{depth}");
+        assert!(out.x < -0.99 && out.y == 0.0, "{out}");
+    }
+
+    #[test]
+    fn a_body_that_is_clear_or_above_the_wall_is_not_touched() {
+        for at in [Vec3::new(5.0, 0.0, 0.0), Vec3::new(9.0, 40.0, 0.0), Vec3::new(9.0, 0.0, 30.0)] {
+            assert!(wall().iter().all(|t| wall_depth(t, at, 2.6, 4.5, 13.0).is_none()), "{at}");
+        }
+    }
+
+    #[test]
+    fn only_steep_and_tall_triangles_are_kept_as_walls() {
+        let flat = vec![[Vec3::new(0.0, 0.0, 0.0), Vec3::new(10.0, 0.0, 0.0), Vec3::new(0.0, 0.0, 10.0)]];
+        assert!(FloorGrid::over(Vec::new()).is_none());
+        assert!(FloorGrid::over(flat).is_some(), "any triangles can be put in a grid");
+        let near = closest_on_triangle(Vec3::new(5.0, 3.0, 1.0), &[Vec3::ZERO, Vec3::new(10.0, 0.0, 0.0), Vec3::new(0.0, 0.0, 10.0)]);
+        assert!((near - Vec3::new(5.0, 0.0, 1.0)).length() < 1e-4, "{near}");
+    }
 }

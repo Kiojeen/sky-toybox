@@ -44,7 +44,7 @@ different one and does not fit.
 
 ## Walking and flying as the kid
 
-`src/stage/walk.rs` moves the kid for the Walk mode and chooses the clips that show it.
+`src/stage/walk.rs` moves the kid for the Walk mode and chooses the clips that show it; [movement.md](movement.md) has the numbers, particles and sounds.
 
 - The game's walk and run clips cover 15.8 and 45 units a second at their own pace (the kid is
   about 15 tall), and a jog 28. The kid walks and runs at those speeds, so its feet stay put on the

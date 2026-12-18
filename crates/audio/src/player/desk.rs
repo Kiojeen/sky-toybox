@@ -37,6 +37,8 @@ pub(super) enum Cmd {
     MixPlay(i64, i64, u32),
     MixPause(i64, u32),
     Live(Box<dyn Live>),
+    /// A second live source, which does not take the place of the instrument.
+    Extra(Box<dyn Live>),
 }
 
 impl Cmd {
@@ -44,7 +46,7 @@ impl Cmd {
     fn cuts(&self) -> bool {
         match self {
             Self::Load(..) | Self::Replace(..) | Self::Bypass(_) | Self::Pause(..) | Self::Stop(_) | Self::Seek(..) | Self::MixPlay(..) | Self::MixPause(..) => true,
-            Self::Fx(_) | Self::Region(_) | Self::Loop(_) | Self::Play(_) | Self::Mix(_) | Self::Live(_) => false,
+            Self::Fx(_) | Self::Region(_) | Self::Loop(_) | Self::Play(_) | Self::Mix(_) | Self::Live(_) | Self::Extra(_) => false,
         }
     }
 }
@@ -176,6 +178,7 @@ pub(super) struct Desk {
     mix: MixDeck,
     mix_serial: u32,
     live: Option<Box<dyn Live>>,
+    extra: Option<Box<dyn Live>>,
     rate: f32,
     /// For the decks: 0 silent, 1 open.
     gate: f32,
@@ -196,6 +199,7 @@ impl Desk {
             mix: MixDeck::new(),
             mix_serial: 0,
             live: None,
+            extra: None,
             rate: RATE as f32,
             gate: 0.0,
             volume: shared.volume(),
@@ -208,7 +212,7 @@ impl Desk {
         self.rate = rate as f32;
         self.sound.set_rate(rate as f32);
         self.mix.set_rate(rate);
-        if let Some(l) = &mut self.live {
+        for l in self.live.iter_mut().chain(&mut self.extra) {
             l.set_rate(rate);
         }
         self.volume = self.shared.volume();
@@ -216,7 +220,7 @@ impl Desk {
 
     /// Anything to be heard, or about to be.
     pub fn sounding(&self) -> bool {
-        self.decks() || self.live.as_ref().is_some_and(|l| l.sounding())
+        self.decks() || self.live.iter().chain(&self.extra).any(|l| l.sounding())
     }
 
     /// One of the decks is playing.
@@ -228,7 +232,7 @@ impl Desk {
     pub fn settle(&mut self) {
         self.gate = 0.0;
         self.commands();
-        if let Some(l) = &mut self.live {
+        for l in self.live.iter_mut().chain(&mut self.extra) {
             l.settle();
         }
         self.tell(self.shared.now(), false);
@@ -364,6 +368,11 @@ impl Desk {
                 let old = self.live.replace(live);
                 self.retire(old.map(Old::Live));
             }
+            Cmd::Extra(mut live) => {
+                live.set_rate(self.rate as u32);
+                let old = self.extra.replace(live);
+                self.retire(old.map(Old::Live));
+            }
         }
     }
 
@@ -434,7 +443,7 @@ impl Desk {
             }
             // What is played live is on top, and no seek or pause of a deck cuts into it.
             let mut live = [[0.0f32; 2]; BLOCK];
-            if let Some(l) = &mut self.live {
+            for l in self.live.iter_mut().chain(&mut self.extra) {
                 l.add(&mut live[..part.len()], heard + (done as f64 / f64::from(self.rate) * 1e9) as u64);
             }
             for (f, l) in part.iter_mut().zip(live) {

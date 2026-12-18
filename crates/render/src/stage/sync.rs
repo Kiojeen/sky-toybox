@@ -581,6 +581,7 @@ impl AvatarRenderState {
                 part.world_bbox = world_bbox_of(&part.mesh, model);
                 if !part.blended {
                     part.floor_grid = FloorGrid::build(&part.mesh, model);
+                    part.walls = solid_walls(&part.mesh, model, part.alpha_mode, part.world_bbox);
                 }
                 if let Some(g) = &part.gpu {
                     queue.write_buffer(&g.material_buffer, 0, bytemuck::cast_slice(&model.to_cols_array()));
@@ -952,6 +953,7 @@ pub(super) fn cpu_part(
         custom_layer_idx,
         world_bbox,
         floor_grid: if blended { None } else { FloorGrid::build(&mesh, model) },
+        walls: solid_walls(&mesh, model, alpha_mode, world_bbox),
         mesh,
         world_model: model,
         stage_clearance: None,
@@ -961,6 +963,12 @@ pub(super) fn cpu_part(
         blended,
         alpha_mode,
     }
+}
+
+/// The walls of a part a kid cannot pass: none for leaves and clouds, which are drawn as
+/// cut-out or blended cards, and none for what is lower than a step.
+fn solid_walls(mesh: &GameMesh, model: Mat4, alpha_mode: f32, bbox: (Vec3, Vec3)) -> Option<FloorGrid> {
+    (alpha_mode < 0.5 && bbox.1.y - bbox.0.y > 5.0).then(|| FloorGrid::walls(mesh, model)).flatten()
 }
 
 /// The shader's alpha mode: 0 opaque, 1 cutout, 4 blended. Guessed from the names when the
