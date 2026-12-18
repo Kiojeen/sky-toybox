@@ -19,6 +19,10 @@ use crate::source::Source;
 /// Pieces beyond this many are confetti; the largest are kept.
 const MOST_PIECES: usize = 64;
 
+/// What simplifying can hold in memory (about 150 bytes a triangle, so a little over a gigabyte).
+/// A kid at fine detail has 3.6 million.
+const MOST_RAW_TRIANGLES: usize = 9_000_000;
+
 pub struct Body {
     pub mesh: TriMesh,
     /// Height of the plane the stand's top (or the flat cut under the feet) goes through.
@@ -64,8 +68,17 @@ pub fn build(scene: &ExportSceneData, s: &PrintSettings, height: f32, progress: 
     let surface = extract::surface(&field, &shape, progress)?;
     lap("surface");
     drop(field);
-    let target = s.triangles.unwrap_or(s.detail.triangle_budget());
-    let Surface { mut mesh, .. } = decimate::simplify(surface, target, cell * 0.5, 0.004, progress)?;
+    anyhow::ensure!(
+        surface.mesh.triangles.len() <= MOST_RAW_TRIANGLES,
+        "The figure is too large for this detail ({} million triangles before simplifying); choose a lower one",
+        surface.mesh.triangles.len() / 1_000_000
+    );
+    // A number the user sets is kept as it is; otherwise only what the surface needs.
+    let (goal, error) = match s.triangles {
+        Some(n) => (decimate::Goal::exactly(n), cell * 0.5),
+        None => (decimate::Goal::within(s.detail.triangle_budget()), cell * s.detail.max_error()),
+    };
+    let Surface { mut mesh, .. } = decimate::simplify(surface, goal, error, 0.004, progress)?;
     lap("simplify");
 
     mesh.colors = paint(&mesh, &source, progress)?;

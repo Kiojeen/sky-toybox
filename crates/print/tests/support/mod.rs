@@ -1,6 +1,10 @@
 //! Real kids for tests and for the `print_check` example, posed by the stage renderer.
 #![allow(dead_code)]
 
+pub mod measure;
+pub mod raster;
+pub mod shapes;
+
 use glam::Vec3;
 use data::kid::anim::AnimLibrary;
 use data::kid::catalog::AssetCatalog;
