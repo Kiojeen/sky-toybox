@@ -10,6 +10,7 @@ pub mod example;
 mod export;
 mod lanes;
 mod look;
+mod places;
 #[cfg(test)]
 mod tests;
 mod thumbs;
@@ -106,6 +107,9 @@ const SHOT: f32 = 4.0;
 /// pace, so the feet do not slide and the film does not look slowed down.
 pub(crate) const WALK_PACE: f32 = crate::stage::play::WALK_CLIP_SPEED;
 pub(crate) const RUN_PACE: f32 = crate::stage::play::RUN_CLIP_SPEED;
+/// The paces a walk can be set to at once: a stroll a little slower than the walk clip, and the
+/// gaits' own. Between them the slider sets any pace, and the gait follows.
+pub(crate) const PACES: [(&str, f32); 4] = [("Stroll", 9.0), ("Walk", WALK_PACE), ("Jog", crate::stage::play::JOG_CLIP_SPEED), ("Run", RUN_PACE)];
 
 pub struct Film {
     dock: Dock<P>,
@@ -118,6 +122,12 @@ pub struct Film {
     loose: Option<(u64, Pose)>,
     /// Clicks on the ground give the selected kid places to walk to.
     walking: bool,
+    /// Pace of walks that have none yet, units a second.
+    pace: f32,
+    /// The scene this section opened last, to tell when the top bar opens another.
+    opened: u64,
+    /// Shots whose camera moves with their kids once their level has loaded.
+    waiting: Vec<places::Waiting>,
     thirds: bool,
     /// The film time drawn last, to tell running on from jumping.
     drawn: Option<f32>,
@@ -153,6 +163,9 @@ impl Film {
             sel: Sel::default(),
             loose: None,
             walking: false,
+            pace: WALK_PACE,
+            opened: 0,
+            waiting: Vec::new(),
             thirds: false,
             drawn: None,
             line: Default::default(),
@@ -350,15 +363,33 @@ impl Film {
         }
     }
 
-    /// Opens the scene of the shot under the playhead, for the panels here and in Avatar.
+    /// Opens the scene of the shot under the playhead, for the panels here and in Avatar. When
+    /// the top bar opens another scene, the playhead goes to the first shot filmed in it.
     fn open_scene(&mut self, cx: &mut Cx) {
-        let project = &mut cx.session.project;
-        if let Some((i, _)) = self.now(&project.film) {
-            let id = project.film.shots[i].scene;
-            if project.scene_by_id(id).is_some() {
-                project.open = id;
+        let project = &cx.session.project;
+        let Some((i, _)) = self.now(&project.film) else {
+            self.opened = project.open;
+            return;
+        };
+        let (here, want) = (project.film.shots[i].scene, project.open);
+        if self.opened != 0 && want != self.opened && want != here {
+            let film = &project.film;
+            if let Some(n) = film.shots.iter().position(|s| s.scene == want) {
+                // Past a dissolve into it, where the shot is the one shown.
+                let s = &film.shots[n];
+                let at = film.starts()[n] + (s.join.secs() * 0.5 + 0.05).min(s.secs * 0.5);
+                (self.sel, self.opened) = (Sel::Shot, want);
+                self.seek(at, cx);
+                return;
             }
+            let name = project.scene_by_id(want).map_or(String::new(), |s| s.name.clone());
+            cx.notes.info(format!("No shot is filmed in {name} yet. Choose it for a shot under Filmed in, in Details"));
         }
+        let project = &mut cx.session.project;
+        if project.scene_by_id(here).is_some() {
+            project.open = here;
+        }
+        self.opened = project.open;
     }
 
     fn panel(&mut self, ui: &mut egui::Ui, p: P, cx: &mut Cx, stage: &mut Stage) {
@@ -539,6 +570,7 @@ impl Pane for Film {
     fn leave(&mut self, cx: &mut Cx, _stage: &mut Stage) {
         self.pause(cx);
         self.walking = false;
+        self.opened = 0;
     }
 
     fn store(&mut self, prefs: &mut Prefs) {

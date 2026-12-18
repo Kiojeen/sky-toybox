@@ -1,6 +1,6 @@
 //! What is selected on the timeline, and the film as a whole.
 
-use super::{Film, Sel};
+use super::{Film, Sel, places};
 use crate::core::pick::Pick;
 use crate::core::project::Scene;
 use crate::core::{Action, Cx};
@@ -13,6 +13,8 @@ use ui::widgets::{StatusKind, ValueFormat, empty_state, hint, property, property
 
 const SECS: ValueFormat = ValueFormat::unit(2, " s");
 const MM: ValueFormat = ValueFormat::unit(0, " mm");
+/// Studio units a second; a kid stands about ten tall.
+const PACE: ValueFormat = ValueFormat::unit(1, " u/s");
 /// The lenses the game's own cut scenes are filmed with.
 const LENSES: [(u32, &str); 5] = [(16, "16"), (22, "22"), (35, "35"), (50, "50"), (80, "80")];
 /// Tenths of an f-number; 0 keeps everything sharp.
@@ -77,6 +79,27 @@ fn kid_choice(ui: &mut egui::Ui, key: &str, v: &mut Option<u64>, scene: &Scene, 
     });
 }
 
+/// A camera that goes along with a kid: who, whether it turns as the kid turns, and how soon it
+/// catches up.
+fn follow_rows(ui: &mut egui::Ui, shot: &mut Shot, scene: &Scene) {
+    let was = shot.camera.follow;
+    kid_choice(ui, "Follows", &mut shot.camera.follow, scene, "Nobody");
+    let Some(kid) = shot.camera.follow.and_then(|id| scene.kid(id)) else { return };
+    if was.is_none() && shot.camera.lag <= 0.0 {
+        shot.camera.lag = film::camera::FOLLOW_LAG;
+    }
+    let c = &mut shot.camera;
+    toggle_row(ui, "Turns as it turns", &mut c.turns_with);
+    slider_row(ui, "Catches up in", &mut c.lag, 0.0..=film::camera::MOST_LAG, film::camera::FOLLOW_LAG, SECS);
+    let tip = "One key a little above and behind, looking the way it goes. Replaces the keys of the shot";
+    if icon_text_button(ui, Icon::Camera, &format!("Start behind {}", kid.name)).on_hover_text(tip).clicked() {
+        let focal = c.keys.first().map_or(35.0, |k| k.pose.focal_mm);
+        let pose = crate::stage::film::behind(shot, kid, focal);
+        shot.camera.keys = film::CameraTrack::still(pose).keys;
+        shot.camera.turns_with = true;
+    }
+}
+
 impl Film {
     pub(super) fn details(&mut self, ui: &mut egui::Ui, cx: &mut Cx) {
         if cx.session.project.film.is_empty() && !matches!(self.sel, Sel::Sound(_) | Sel::Title(_)) {
@@ -115,19 +138,54 @@ impl Film {
         });
     }
 
+    /// Where the shot is filmed: the place, and the scene there that gives the kids.
+    fn where_rows(&mut self, ui: &mut egui::Ui, cx: &mut Cx, i: usize) {
+        let project = &cx.session.project;
+        let shot = &project.film.shots[i];
+        let (id, own) = (shot.id, shot.scene);
+        let scene = project.scene_by_id(own);
+        let here = scene.map(places::place_of);
+        let mut place = None;
+        property_with(ui, "Place", |ui| {
+            let now = here.as_ref().map_or("Missing".to_owned(), |p| places::place_name(cx.lib, p));
+            let r = egui::ComboBox::from_id_salt("shot-place")
+                .width(ui.available_width())
+                .height(400.0)
+                .selected_text(now)
+                .close_behavior(egui::PopupCloseBehavior::CloseOnClickOutside)
+                .show_ui(ui, |ui| place = places::place_list(ui, cx.lib, project, "shot-place", here.as_ref()));
+            r.response.widget_info(|| egui::WidgetInfo::labeled(egui::Role::ComboBox, true, "Place"));
+            r.response.on_hover_text("The level this shot is filmed in. Another place moves only this shot, into a scene there with the same kids");
+        });
+        let mut to = own;
+        let named = |s: &Scene| match places::place_name(cx.lib, &places::place_of(s)) {
+            p if p == s.name => p,
+            p => format!("{}, {p}", s.name),
+        };
+        property_with(ui, "Filmed in", |ui| {
+            let now = scene.map_or("Missing".to_owned(), named);
+            let r = egui::ComboBox::from_id_salt("shot-scene").width(ui.available_width()).selected_text(now).show_ui(ui, |ui| {
+                for s in &project.scenes {
+                    ui.selectable_value(&mut to, s.id, named(s));
+                }
+            });
+            r.response.widget_info(|| egui::WidgetInfo::labeled(egui::Role::ComboBox, true, "Filmed in"));
+            r.response.on_hover_text("The scene gives the kids, their clothes and where they stand. The top bar opens the scene of the shot at the playhead");
+        });
+        if let Some(p) = place.filter(|p| Some(p) != here.as_ref()) {
+            self.film_at_place(cx, id, &p);
+        } else if to != own {
+            self.move_to_scene(cx, id, to);
+        }
+    }
+
     fn shot_details(&mut self, ui: &mut egui::Ui, cx: &mut Cx) {
+        let Some((i, _)) = self.now(&cx.session.project.film) else { return };
+        name_field(ui, &mut cx.session.project.film.shots[i].name);
+        self.where_rows(ui, cx, i);
         let Some((i, t)) = self.now(&cx.session.project.film) else { return };
         let project = &mut cx.session.project;
         let shot = &mut project.film.shots[i];
-        name_field(ui, &mut shot.name);
-        property_with(ui, "Scene", |ui| {
-            let now = project.scenes.iter().find(|s| s.id == shot.scene).map_or("Missing", |s| s.name.as_str());
-            egui::ComboBox::from_id_salt("shot-scene").width(ui.available_width()).selected_text(now).show_ui(ui, |ui| {
-                for s in &project.scenes {
-                    ui.selectable_value(&mut shot.scene, s.id, &s.name);
-                }
-            });
-        });
         secs_row(ui, "Length", &mut shot.secs, film::model::MIN_SHOT, 600.0);
 
         section_label(ui, "Starts with");
@@ -157,7 +215,7 @@ impl Film {
                 }
             }
         }
-        kid_choice(ui, "Travels with", &mut shot.camera.follow, scene, "Nobody");
+        follow_rows(ui, shot, scene);
         kid_choice(ui, "Looks at", &mut shot.camera.look_at, scene, "Where it points");
         let shake = &mut shot.camera.shake;
         property_with(ui, "Held", |ui| {
@@ -271,8 +329,19 @@ impl Film {
                 role.path.clear();
             }
         });
-        if role.path.len() > 1 {
+        let mut pace = super::edit::pace_of(Some(role), self.pace);
+        if pace_rows(ui, &mut pace) {
+            self.pace = pace;
+            super::edit::walk_at(&mut project.film.shots[i], kid, pace);
+        }
+        let role = project.film.shots[i].role_mut(kid);
+        if role.path.len() > 1
+            && let (Some(a), Some(b)) = (role.path.first(), role.path.last())
+        {
+            property(ui, "Takes", format!("{:.1} s, {}", b.t - a.t, gait_word(pace)));
             toggle_row(ui, "Walk and run by speed", &mut role.walk);
+        } else {
+            hint(ui, "Its time follows from the pace: a faster walk arrives sooner.");
         }
         section_label(ui, "Emotes");
         for a in &role.acts {
@@ -326,24 +395,22 @@ impl Film {
     fn mark_details(&mut self, ui: &mut egui::Ui, cx: &mut Cx, shot: u64, kid: u64, i: usize) {
         let Some(s) = cx.session.project.film.shot_mut(shot) else { return };
         let secs = s.secs;
-        let path = &mut s.role_mut(kid).path;
-        let before = if i > 0 { path[i - 1].t + 0.1 } else { 0.0 };
-        let after = path.get(i + 1).map_or(secs, |m| m.t - 0.1);
-        let pace = (i > 0).then(|| (glam::Vec3::from(path[i].pos) - glam::Vec3::from(path[i - 1].pos)).length() / (path[i].t - path[i - 1].t).max(0.05));
-        let m = &mut path[i];
+        let role = s.role_mut(kid);
+        let before = if i > 0 { role.path[i - 1].t + 0.1 } else { 0.0 };
+        let after = role.path.get(i + 1).map_or(secs, |m| m.t - 0.1);
         ui.label(Type::Strong.text(format!("Mark {}", i + 1)));
         ui.add_space(space::XS);
-        secs_row(ui, "Is here at", &mut m.t, before, after.max(before));
-        if let Some(p) = pace {
-            // The same gaits the film shows the kid in.
-            let how = match crate::stage::play::Gait::for_speed(p) {
-                _ if p <= 0.35 => "Standing",
-                crate::stage::play::Gait::Jog => "Jogging",
-                crate::stage::play::Gait::Run => "Running",
-                _ => "Walking",
-            };
-            property(ui, "Getting here", how);
+        secs_row(ui, "Is here at", &mut role.path[i].t, before, after.max(before));
+        if let Some(p) = role.pace_to(i) {
+            let mut v = p;
+            if pace_rows(ui, &mut v) {
+                // The marks after this one keep their paces and come sooner or later with it.
+                let end = role.set_pace_to(i, v);
+                s.secs = s.secs.max(end + 0.5);
+            }
+            property(ui, "Getting here", gait_word(v));
         }
+        let m = &mut s.role_mut(kid).path[i];
         let mut turned = m.yaw_deg.is_some();
         property_with(ui, "Faces", |ui| {
             if segmented(ui, &mut turned, &[(false, "The way it goes"), (true, "Own")]) {
@@ -539,4 +606,30 @@ pub(super) fn join_rows(ui: &mut egui::Ui, join: &mut Join) {
             *join = join.with_secs(s);
         }
     }
+}
+
+/// The gait a kid going `pace` units a second is shown in, as the film plays it.
+fn gait_word(pace: f32) -> &'static str {
+    use crate::stage::play::Gait;
+    match Gait::for_speed(pace) {
+        _ if pace <= crate::stage::film::STANDS => "standing",
+        Gait::Jog => "jogging",
+        Gait::Run => "running",
+        _ => "walking",
+    }
+}
+
+/// How fast a kid goes along its path: a gait at once, or any pace in units a second. True when
+/// it changed.
+fn pace_rows(ui: &mut egui::Ui, pace: &mut f32) -> bool {
+    let before = *pace;
+    let mut at = super::PACES.iter().position(|p| (p.1 - *pace).abs() < 0.05).unwrap_or(usize::MAX);
+    let ways: Vec<(usize, &str)> = super::PACES.iter().enumerate().map(|(i, p)| (i, p.0)).collect();
+    property_with(ui, "Pace", |ui| {
+        if segmented(ui, &mut at, &ways) {
+            *pace = super::PACES[at].1;
+        }
+    });
+    slider_row(ui, "Speed", pace, film::edit::PACES, super::WALK_PACE, PACE);
+    *pace != before
 }

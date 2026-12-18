@@ -10,7 +10,7 @@ use super::play::Gait;
 use super::{KidShow, Show, Stage};
 use crate::core::{Jobs, Kid, Library, Project, Scene};
 use egui_wgpu::RenderState;
-use glam::Vec3;
+use glam::{Quat, Vec3};
 use data::kid::wind::rest_springs;
 use data::scene::AvatarSceneTransform;
 use film::camera::Pose;
@@ -21,7 +21,7 @@ use render::stage::{Finish, Lens as Blur};
 /// How long one thing a kid does takes to hand over to the next, in seconds.
 const FADE: f32 = 0.3;
 /// Slower than this along its path, a kid stands.
-pub(super) const STANDS: f32 = 0.35;
+pub(crate) const STANDS: f32 = 0.35;
 /// Where a kid's eyes are, for cameras that look at it.
 const EYES: f32 = 9.6;
 
@@ -98,19 +98,91 @@ pub fn place_of(role: Option<&Role>, kid: &Kid, t: f32) -> AvatarSceneTransform 
     }
 }
 
-/// What a camera that follows a kid adds to its keys.
-pub fn following(shot: &Shot, scene: &Scene, t: f32) -> Vec3 {
-    let Some(kid) = shot.camera.follow.and_then(|id| scene.kid(id)) else { return Vec3::ZERO };
+/// Where a kid is and which way it faces, in radians, `t` seconds into a shot.
+fn standing(role: Option<&Role>, kid: &Kid, t: f32) -> (Vec3, f32) {
+    let at = place_of(role, kid, t.max(0.0));
+    (Vec3::from(at.offset), at.yaw_deg.to_radians())
+}
+
+/// A kid as a camera that takes `lag` seconds to catch up sees it: where it was lately, most of
+/// all just now. Only film time goes in, so the preview, a scrub and an export agree.
+fn caught_up(role: Option<&Role>, kid: &Kid, t: f32, lag: f32) -> (Vec3, f32) {
+    if lag <= 0.0 {
+        return standing(role, kid, t);
+    }
+    // Weights fall off as e^(-s/lag); past four lags they add almost nothing.
+    const SAMPLES: usize = 40;
+    let reach = 4.0 * lag;
+    let (mut pos, mut ahead, mut sum) = (Vec3::ZERO, Vec3::ZERO, 0.0);
+    for k in 0..SAMPLES {
+        let s = (k as f32 + 0.5) * reach / SAMPLES as f32;
+        let w = (-s / lag).exp();
+        let (p, yaw) = standing(role, kid, t - s);
+        pos += p * w;
+        // Headings are mixed as directions, so a turn past 180 degrees does not spin round.
+        ahead += Vec3::new(-yaw.sin(), 0.0, -yaw.cos()) * w;
+        sum += w;
+    }
+    let yaw = if ahead.length_squared() > 1e-8 { (-ahead.x).atan2(-ahead.z) } else { standing(role, kid, t).1 };
+    (pos / sum, yaw)
+}
+
+/// How a camera that follows a kid carries its keys at one moment. Keys are framed on the kid
+/// as it stands at the start of the shot.
+#[derive(Clone, Copy, Debug)]
+pub struct Carry {
+    from: Vec3,
+    to: Vec3,
+    turn: Quat,
+}
+
+impl Carry {
+    fn point(&self, p: [f32; 3]) -> [f32; 3] {
+        (self.to + self.turn * (Vec3::from(p) - self.from)).to_array()
+    }
+
+    fn back(&self, p: [f32; 3]) -> [f32; 3] {
+        (self.from + self.turn.inverse() * (Vec3::from(p) - self.to)).to_array()
+    }
+
+    /// A keyed camera as it is at that moment.
+    pub fn apply(&self, p: Pose) -> Pose {
+        Pose { eye: self.point(p.eye), target: self.point(p.target), ..p }
+    }
+
+    /// The key that puts the camera at `p` at that moment.
+    pub fn undo(&self, p: Pose) -> Pose {
+        Pose { eye: self.back(p.eye), target: self.back(p.target), ..p }
+    }
+}
+
+/// What following a kid does to a shot's camera `t` seconds in; `None` when it follows nobody.
+pub fn carry(shot: &Shot, scene: &Scene, t: f32) -> Option<Carry> {
+    let kid = shot.camera.follow.and_then(|id| scene.kid(id))?;
     let role = shot.role(kid.id);
-    Vec3::from(place_of(role, kid, t).offset) - Vec3::from(place_of(role, kid, 0.0).offset)
+    let (from, yaw0) = standing(role, kid, 0.0);
+    let (to, yaw) = caught_up(role, kid, t, shot.camera.lag.clamp(0.0, film::camera::MOST_LAG));
+    let turn = if shot.camera.turns_with { Quat::from_rotation_y(yaw - yaw0) } else { Quat::IDENTITY };
+    Some(Carry { from, to, turn })
+}
+
+/// A camera a little above and behind a kid at the start of a shot, looking over it the way it
+/// goes: where a camera that follows a walk usually starts.
+pub fn behind(shot: &Shot, kid: &Kid, focal_mm: f32) -> Pose {
+    let (at, yaw) = standing(shot.role(kid.id), kid, 0.0);
+    let ahead = Vec3::new(-yaw.sin(), 0.0, -yaw.cos());
+    let size = kid.at.scale.max(0.2);
+    let eye = at - ahead * 30.0 * size + Vec3::Y * 13.0 * size;
+    let target = at + ahead * 6.0 * size + Vec3::Y * 7.0 * size;
+    Pose { eye: eye.to_array(), target: target.to_array(), focal_mm, ..Pose::default() }
 }
 
 /// A shot's camera before its hands shake, `t` seconds in.
 pub fn aim(shot: &Shot, scene: &Scene, t: f32) -> Pose {
     let mut p = shot.camera.at(t);
-    let by = following(shot, scene, t);
-    p.eye = (Vec3::from(p.eye) + by).to_array();
-    p.target = (Vec3::from(p.target) + by).to_array();
+    if let Some(c) = carry(shot, scene, t) {
+        p = c.apply(p);
+    }
     if let Some(k) = shot.camera.look_at.and_then(|id| scene.kid(id)) {
         let at = place_of(shot.role(k.id), k, t);
         p.target = (Vec3::from(at.offset) + Vec3::Y * EYES * at.scale).to_array();
@@ -379,6 +451,50 @@ mod tests {
         assert!((left - 0.75).abs() < 0.02, "{left}");
         assert_eq!(f(1.5 + FADE * 0.5).unwrap().0, Doing::Act(5));
         assert_eq!(f(1.5 + FADE * 1.1), None);
+    }
+
+    /// A shot of one kid that walks 40 units towards -Z, then turns and walks 40 towards +X.
+    fn walk_and_turn() -> (Shot, Scene) {
+        let kid = Kid { id: 1, ..Kid::default() };
+        let scene = Scene { id: 1, active: 1, kids: vec![kid], ..Scene::default() };
+        let mark = |t, x, z| Mark { t, pos: [x, 0.0, z], yaw_deg: None };
+        let role = Role { path: vec![mark(0.0, 0.0, 0.0), mark(2.0, 0.0, -40.0), mark(4.0, 40.0, -40.0)], ..Role::new(1) };
+        let mut shot = Shot { id: 1, name: String::new(), scene: 1, secs: 6.0, join: Default::default(), camera: Default::default(), roles: vec![role], look: Default::default() };
+        shot.camera = film::CameraTrack { follow: Some(1), ..film::CameraTrack::still(behind(&shot, &scene.kids[0], 35.0)) };
+        (shot, scene)
+    }
+
+    #[test]
+    fn a_following_camera_keeps_the_kid_where_it_was_framed() {
+        let (mut shot, scene) = walk_and_turn();
+        let kid = &scene.kids[0];
+        let start = aim(&shot, &scene, 0.0);
+        let role = shot.role(1).cloned();
+        let gap = |p: &Pose, t: f32| Vec3::from(p.target) - Vec3::from(place_of(role.as_ref(), kid, t).offset);
+        for t in [1.0, 3.0, 5.5] {
+            let p = aim(&shot, &scene, t);
+            assert!(gap(&p, t).distance(gap(&start, 0.0)) < 1e-3, "at {t}");
+        }
+        // Turning with the kid, it is behind it again once the turn is over: looking towards +X.
+        shot.camera.turns_with = true;
+        let p = aim(&shot, &scene, 5.5);
+        let look = (Vec3::from(p.target) - Vec3::from(p.eye)).normalize();
+        assert!(look.x > 0.9, "{look}");
+        // Without, it keeps looking the way it did, towards -Z.
+        shot.camera.turns_with = false;
+        let p = aim(&shot, &scene, 5.5);
+        assert!((Vec3::from(p.target) - Vec3::from(p.eye)).normalize().z < -0.9);
+        // With lag it trails behind while the kid walks and settles once it stands.
+        shot.camera.lag = 0.5;
+        let moving = aim(&shot, &scene, 1.0);
+        let behind_by = (gap(&moving, 1.0) - gap(&start, 0.0)).z;
+        assert!(behind_by > 5.0 && behind_by < 25.0, "{behind_by}");
+        assert!(gap(&aim(&shot, &scene, 6.0), 6.0).distance(gap(&start, 0.0)) < 0.5);
+        // A key made from where the camera is lands it there again.
+        let c = carry(&shot, &scene, 3.0).unwrap();
+        let p = Pose { eye: [5.0, 9.0, 1.0], target: [2.0, 3.0, -7.0], ..Pose::default() };
+        let back = c.apply(c.undo(p));
+        assert!(Vec3::from(back.eye).distance(Vec3::from(p.eye)) < 1e-3 && Vec3::from(back.target).distance(Vec3::from(p.target)) < 1e-3);
     }
 
     #[test]
