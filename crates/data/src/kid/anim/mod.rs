@@ -13,6 +13,7 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use anyhow::{Context, Result};
 use glam::{Mat4, Quat, Vec3};
+use crate::bytes::u32_at;
 use crate::game::mesh::Bone;
 use crate::kid::motion::Rest;
 pub use browse::{AnimBrowserItem, AnimSeqPhase, AnimSequence, level_of_name};
@@ -21,7 +22,7 @@ pub use levels::{EmoteFamily, EmoteLevel, group_emotes};
 pub use list::{PropClipMarks, find_animation_list, parse_animation_list, parse_prop_clip_marks};
 pub use own::{CLIP_RATE, OWN_PACK, own_clip, own_id};
 pub use pack::{parse_animpack_bytes, parse_animpack_file};
-use pack::{read_f32, read_len_string, read_pos, read_quat_u16, read_u32, read_vec3_f32, walk_bins};
+use pack::{read_f32, read_len_string, read_pos, read_quat_u16, read_vec3_f32, walk_bins};
 pub use pose::{build_pose_matrices_from_locals, build_skin_matrices_from_locals, embedded_frame_skin};
 pub use seam::LoopSeam;
 

@@ -6,6 +6,7 @@
 //! need without hard-coding byte offsets. All reads are bounds-checked; a
 //! malformed file yields an error, never a panic.
 
+use crate::bytes::u32_at;
 use anyhow::{Result, bail};
 use glam::{Mat4, Vec4};
 use std::collections::HashMap;
@@ -80,13 +81,6 @@ impl<'a> Reader<'a> {
     }
 }
 
-fn le_u32(data: &[u8], off: usize) -> Result<u32> {
-    match data.get(off..off + 4) {
-        Some(b) => Ok(u32::from_le_bytes(b.try_into()?)),
-        None => bail!("TGCL table entry out of bounds at {off}"),
-    }
-}
-
 fn pool_string(data: &[u8], pool: usize, off: usize) -> String {
     let Some(start) = pool.checked_add(off).filter(|&s| s < data.len()) else {
         return String::new();
@@ -100,13 +94,13 @@ pub fn parse(data: &[u8]) -> Result<Vec<Object>> {
     if data.len() < HEADER_LEN || &data[0..4] != MAGIC {
         bail!("not a TGCL container");
     }
-    let num_classes = le_u32(data, 8)? as usize;
-    let num_members = le_u32(data, 12)? as usize;
-    let num_objects = le_u32(data, 16)? as usize;
-    let classes_off = le_u32(data, 24)? as usize;
-    let members_off = le_u32(data, 28)? as usize;
-    let strings_off = le_u32(data, 32)? as usize;
-    let objects_off = le_u32(data, 36)? as usize;
+    let num_classes = u32_at(data, 8)? as usize;
+    let num_members = u32_at(data, 12)? as usize;
+    let num_objects = u32_at(data, 16)? as usize;
+    let classes_off = u32_at(data, 24)? as usize;
+    let members_off = u32_at(data, 28)? as usize;
+    let strings_off = u32_at(data, 32)? as usize;
+    let objects_off = u32_at(data, 36)? as usize;
 
     // Table sizes come from the file; cap them by what the file can hold.
     if num_members > data.len() / 16 || num_classes > data.len() / 12 {
@@ -117,23 +111,23 @@ pub fn parse(data: &[u8]) -> Result<Vec<Object>> {
     for i in 0..num_members {
         let p = members_off + 16 * i;
         members.push(MemberVar {
-            kind: le_u32(data, p)?,
-            name: pool_string(data, strings_off, le_u32(data, p + 4)? as usize),
-            size: le_u32(data, p + 8)? as usize,
-            aux: le_u32(data, p + 12)?,
+            kind: u32_at(data, p)?,
+            name: pool_string(data, strings_off, u32_at(data, p + 4)? as usize),
+            size: u32_at(data, p + 8)? as usize,
+            aux: u32_at(data, p + 12)?,
         });
     }
 
     let mut classes = Vec::with_capacity(num_classes);
     for i in 0..num_classes {
         let p = classes_off + 12 * i;
-        let first = le_u32(data, p + 4)? as usize;
-        let count = le_u32(data, p + 8)? as usize;
+        let first = u32_at(data, p + 4)? as usize;
+        let count = u32_at(data, p + 8)? as usize;
         if first.saturating_add(count) > members.len() {
             bail!("class {i} references members out of range");
         }
         classes.push(Class {
-            name: pool_string(data, strings_off, le_u32(data, p)? as usize),
+            name: pool_string(data, strings_off, u32_at(data, p)? as usize),
             first,
             count,
         });

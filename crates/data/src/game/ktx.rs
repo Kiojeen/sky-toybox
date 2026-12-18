@@ -16,6 +16,7 @@
 
 use anyhow::{Context, Result, bail};
 use bcn_decode::Format;
+use crate::bytes::u32_at;
 use std::path::Path;
 
 const MAGIC: [u8; 12] = [0xAB, b'K', b'T', b'X', b' ', b'1', b'1', 0xBB, b'\r', b'\n', 0x1A, b'\n'];
@@ -123,11 +124,6 @@ pub struct Upload {
     pub height: u32,
     pub format: wgpu::TextureFormat,
     pub levels: Vec<Vec<u8>>,
-}
-
-fn u32_at(b: &[u8], off: usize) -> Result<u32> {
-    let s = off.checked_add(4).and_then(|end| b.get(off..end)).context("KTX truncated")?;
-    Ok(u32::from_le_bytes(s.try_into()?))
 }
 
 pub fn load(path: &Path) -> Result<KtxImage> {
