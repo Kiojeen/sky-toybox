@@ -13,6 +13,7 @@ use glam::{Vec3, vec3};
 use data::game::Progress;
 use data::kid::catalog::{OutfitItem, OutfitSlot};
 use data::look::RenderStyle;
+use exchange::BlendStyles;
 use exchange::export::{ExportFormat, export_scene_to, find_blender_executable, prepare_export_scene};
 use film::model::ClipRef;
 use render::stage::realm::light_level;
@@ -98,7 +99,7 @@ fn apart(a: &[Vec3], b: &[Vec3]) -> f32 {
 }
 
 /// Saves every format into `out`, as the dialog's worker does. Returns what the .blend holds.
-fn export_all(b: &Bench, show: &Show, scenery: bool, out: &Path) -> ExportSceneData {
+fn export_all(b: &Bench, show: &Show, scenery: bool, styles: BlendStyles, out: &Path) -> ExportSceneData {
     let what = ExportParts { scenery, ..Default::default() };
     let gather = |blend: bool| {
         let mut scene = b.stage.export_scene(&b.lib, b.project.scene(), show, what).unwrap();
@@ -107,7 +108,8 @@ fn export_all(b: &Bench, show: &Show, scenery: bool, out: &Path) -> ExportSceneD
         }
         scene
     };
-    let (plain, full) = (gather(false), gather(true));
+    let (plain, mut full) = (gather(false), gather(true));
+    full.blend_styles = styles;
     for format in ExportFormat::ALL {
         let scene = if format == ExportFormat::BlenderBundle { &full } else { &plain };
         let to = out.join(format!("Scene.{}", format.extension()));
@@ -187,7 +189,7 @@ fn a_dressed_kid_exports_and_blender_draws_it_in_every_style() {
     }
 
     show.style = RenderStyle::Noir;
-    let scene = export_all(&b, &show, false, &out);
+    let scene = export_all(&b, &show, false, BlendStyles::All, &out);
     assert!(scene.look.pedestal.is_some(), "the studio's stand comes along");
     let ready = prepare_export_scene(&scene);
     let found = check_blend(&blender, &out, &styles);
@@ -282,6 +284,43 @@ fn a_dressed_kid_exports_and_blender_draws_it_in_every_style() {
     }
 }
 
+/// Asked for the scene's own style only, the .blend holds that style and nothing to switch, and
+/// Blender still draws the app's picture from it.
+#[test]
+fn a_blend_made_for_one_style_holds_only_that_style() {
+    let Some(mut b) = bench("one style export") else { return };
+    let Some(blender) = find_blender_executable() else {
+        eprintln!("SKIPPED one style export: Blender not found");
+        return;
+    };
+    let (out, kept) = folder("one style export");
+    dress_and_pose(&mut b);
+    let mut show = front(&mut b);
+    show.style = RenderStyle::Noir;
+    let in_app = app_picture(&mut b, &show, &out.join("style 15 app.png"));
+    export_all(&b, &show, false, BlendStyles::Chosen, &out);
+    let found = check_blend(&blender, &out, &[RenderStyle::Noir]);
+
+    assert_eq!(found["autorun"], false);
+    assert!(found["style"].is_null() && found["choices"] == serde_json::json!([]), "nothing to switch: {found}");
+    assert_eq!(found["texts"], serde_json::json!([]), "no panel to switch with");
+    let groups: Vec<&str> = found["groups"].as_array().unwrap().iter().map(|g| g.as_str().unwrap()).collect();
+    let pictures: Vec<&&str> = groups.iter().filter(|g| g.ends_with(" Picture")).collect();
+    assert_eq!(pictures, [&format!("{} Picture", RenderStyle::Noir.label()).as_str()], "{groups:?}");
+    assert!(groups.contains(&RenderStyle::Noir.label()) && !groups.contains(&RenderStyle::CelToon.label()), "{groups:?}");
+    assert_eq!(found["bad_drivers"], serde_json::json!([]));
+    assert!(found["compositor"].is_string());
+    for (name, m) in found["meshes"].as_object().unwrap() {
+        assert!(m["finite"] == true && m["styled"] == true, "{name}: {m}");
+    }
+    let own = apart(&in_app, &blender_picture(&out, RenderStyle::Noir));
+    eprintln!("one style: {own:.2}/255 from the app");
+    assert!(own < 9.0, "{own}");
+    if !kept {
+        let _ = std::fs::remove_dir_all(&out);
+    }
+}
+
 /// A kid standing in a small level, in every format. The level brings its baked light and own
 /// textures, and Blender's picture of the .blend is close to the app's.
 #[test]
@@ -297,7 +336,7 @@ fn a_level_exports_with_its_own_light() {
     let mut show = front(&mut b);
     show.style = RenderStyle::Original;
     let in_app = app_picture(&mut b, &show, &out.join("style 00 app.png"));
-    let scene = export_all(&b, &show, true, &out);
+    let scene = export_all(&b, &show, true, BlendStyles::All, &out);
 
     let realm = scene.look.realm.as_ref().expect("the level's sky and air");
     assert!(realm.exposure.is_finite() && realm.exposure > 0.0);

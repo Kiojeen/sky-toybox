@@ -383,27 +383,31 @@ def build_surfaces(lights):
                 put(end.inputs[n], x)
             g['Color'] = outs(end).color
         groups.append(g)
-    extra = [('Alpha', 'f', 1.0), ('Blender Material', 's')]
-    with Group(SH, 'Toybox Style', SURFACE_INPUTS + extra, [('Surface', 's')], 'Every render style; scene["toybox_style"] picks one') as g:
+    extra = [('Alpha', 'f', 1.0)] + ([] if SINGLE else [('Blender Material', 's')])
+    about = 'The %s style' % STYLES[0][2] if SINGLE else 'Every render style; scene["toybox_style"] picks one'
+    with Group(SH, 'Toybox Style', SURFACE_INPUTS + extra, [('Surface', 's')], about) as g:
         own = {n: g[n] for n, *_ in SURFACE_INPUTS}
-        chosen = style_index()
+        chosen = None if SINGLE else style_index()
         looks = []
         for sub in groups:
             nd = use(sub)
             for n, x in own.items():
                 put(nd.inputs[n], x)
             looks.append(V(nd.outputs[0], 3))
-        emit = node('ShaderNodeEmission', {'Color': pick(chosen, looks + [looks[0]]), 'Strength': 1.0})
+        emit = node('ShaderNodeEmission', {'Color': looks[0] if SINGLE else pick(chosen, looks + [looks[0]]), 'Strength': 1.0})
         clear = node('ShaderNodeBsdfTransparent')
         shown = CUR.tree.nodes.new('ShaderNodeMixShader')
         put(shown.inputs[0], g['Alpha'])
         CUR.tree.links.new(clear.outputs[0], shown.inputs[1])
         CUR.tree.links.new(emit.outputs[0], shown.inputs[2])
-        either = CUR.tree.nodes.new('ShaderNodeMixShader')
-        put(either.inputs[0], op('greater', chosen, PLAIN - 0.5))
-        CUR.tree.links.new(shown.outputs[0], either.inputs[1])
-        CUR.tree.links.new(CUR.source.outputs['Blender Material'], either.inputs[2])
-        CUR.tree.links.new(either.outputs[0], CUR.sink.inputs['Surface'])
+        if SINGLE:
+            CUR.tree.links.new(shown.outputs[0], CUR.sink.inputs['Surface'])
+        else:
+            either = CUR.tree.nodes.new('ShaderNodeMixShader')
+            put(either.inputs[0], op('greater', chosen, PLAIN - 0.5))
+            CUR.tree.links.new(shown.outputs[0], either.inputs[1])
+            CUR.tree.links.new(CUR.source.outputs['Blender Material'], either.inputs[2])
+            CUR.tree.links.new(either.outputs[0], CUR.sink.inputs['Surface'])
     return g
 
 
@@ -472,7 +476,8 @@ def style_material(mat, mesh, style):
             geo = column(node('ShaderNodeNewGeometry'), -260.0, -700.0)
             put(nd.inputs['Normal'], V(geo.outputs['Normal'], 3))
         put(nd.inputs['Alpha'], alpha)
-        tree.links.new(plain.outputs[0], nd.inputs['Blender Material'])
+        if not SINGLE:
+            tree.links.new(plain.outputs[0], nd.inputs['Blender Material'])
         tree.links.new(nd.outputs[0], end.inputs['Surface'])
     mat.use_backface_culling = False
     # Each pixel is either drawn or not, so see-through layers never sort wrongly.

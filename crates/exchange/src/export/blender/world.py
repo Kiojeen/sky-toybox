@@ -78,10 +78,13 @@ def build_stand(lights, look, strokes):
             c = mix(mix(sky, stand_color(light, r2), cover2), stand_color(light, r), cover)
             cover = val(1.0)
         grey = val(0.0)
-        chosen = style_index()
-        for i, name, *_ in STYLES:
-            if name in GREY:
-                grey = grey + op('less', vabs(chosen - i), 0.5)
+        if SINGLE:
+            grey = val(1.0 if CHOSEN in GREY else 0.0)
+        else:
+            chosen = style_index()
+            for i, name, *_ in STYLES:
+                if name in GREY:
+                    grey = grey + op('less', vabs(chosen - i), 0.5)
         c = mix(c, vec3(luma(c)), grey)
         emit = node('ShaderNodeEmission', {'Color': to_linear(c), 'Strength': 1.0})
         shown = CUR.tree.nodes.new('ShaderNodeMixShader')
@@ -101,6 +104,6 @@ def build_stand(lights, look, strokes):
     obj.rotation_euler = (0.0, 0.0, math.radians(turn))
     obj.scale = (size,) * 3
     bpy.context.scene.collection.objects.link(obj)
-    if ENV:
+    if ENV and STROKES:
         paint = painted_material('Painted Stand', look, lights, lambda light: stand_color(light, length(attribute('stroke_root') * (UNITS, UNITS, 0.0))))
         paint_on(obj, strokes, paint=paint)

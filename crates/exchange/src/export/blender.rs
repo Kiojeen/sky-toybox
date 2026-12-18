@@ -5,7 +5,7 @@ use super::gltf::write_glb_opts;
 use super::material::scene_lights;
 use super::textures::{encode_rgb_png, encode_rgba_png};
 use crate::realm::realm_json;
-use crate::scene::ExportSceneData;
+use crate::scene::{BlendStyles, ExportSceneData};
 use crate::space::{export_point, y_up_to_blender};
 use anyhow::{Context, Result};
 use data::game::Progress;
@@ -235,7 +235,7 @@ pub(super) fn py_str(s: &str) -> String {
 }
 
 /// The script that turns the bundle's .glb into a .blend: camera, lights, sky and every render
-/// style as node groups. It finds the .glb next to itself, so the pair can be moved; the .blend
+/// style (or only the scene's, see [`BlendStyles`]) as node groups. It finds the .glb next to itself, so the pair can be moved; the .blend
 /// goes to the path after `--`, or next to the script.
 pub(super) fn write_blender_script(glb_path: &Path, py_path: &Path, scene: &ExportSceneData) -> Result<()> {
     let glb_abs = fs::canonicalize(glb_path).unwrap_or_else(|_| glb_path.to_path_buf());
@@ -252,8 +252,12 @@ pub(super) fn write_blender_script(glb_path: &Path, py_path: &Path, scene: &Expo
         .into_iter()
         .map(|(name, dir, color, strength)| serde_json::json!([name, y_up_to_blender(dir.to_array()), color, strength]))
         .collect();
+    let single = single_style(scene);
     let mut styles: Vec<RenderStyle> = RenderStyle::ALL.to_vec();
     styles.sort_by_key(|s| s.id());
+    if single {
+        styles.retain(|s| s.id() == scene.render_style_id);
+    }
     let styles: Vec<serde_json::Value> =
         styles.iter().map(|s| serde_json::json!([s.id(), s.name(), s.label(), s.description()])).collect();
     let (brush, marks) = match look.brush.as_deref() {
@@ -271,6 +275,7 @@ pub(super) fn write_blender_script(glb_path: &Path, py_path: &Path, scene: &Expo
         "blend_name": format!("{}.blend", stem.trim_end_matches("_for_blender")),
         "style": scene.render_style_id,
         "styles": styles,
+        "single_style": single,
         "eye": y_up_to_blender(scene.camera_eye),
         "target": y_up_to_blender(scene.camera_target),
         "fov": scene.fov_deg.clamp(15.0, 120.0).to_radians(),
@@ -290,6 +295,12 @@ pub(super) fn write_blender_script(glb_path: &Path, py_path: &Path, scene: &Expo
     let header = format!("import json\nSKY = json.loads({})\n", py_str(&sky.to_string()));
     fs::write(py_path, header + &SCRIPT.join("\n\n"))?;
     Ok(())
+}
+
+/// Whether the file is to hold only the scene's style. An id the app does not know has no style
+/// to keep, so the file gets them all.
+fn single_style(scene: &ExportSceneData) -> bool {
+    scene.blend_styles == BlendStyles::Chosen && RenderStyle::from_id(scene.render_style_id).is_some()
 }
 
 pub(super) fn base64(bytes: &[u8]) -> String {

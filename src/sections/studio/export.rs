@@ -6,12 +6,13 @@ use crate::core::Cx;
 use crate::stage::exchange::ExportParts;
 use crate::stage::{Show, Stage};
 use egui::{Align, Layout, Modal, vec2};
+use exchange::BlendStyles;
 use exchange::export::{ExportFormat, Exported, export_scene_watched};
 use render::stage::realm::light_level;
 use ui::icon::{Icon, icon_button, primary_button};
 use ui::palette;
 use ui::theme::{Type, space};
-use ui::widgets::{dialog_frame, hint, row, section_label, toggle_row};
+use ui::widgets::{dialog_frame, hint, row, section_label, segmented, toggle_row};
 use std::path::PathBuf;
 
 pub struct Export {
@@ -33,16 +34,19 @@ fn says(f: ExportFormat) -> (&'static str, &'static str) {
     match f {
         ExportFormat::Glb => ("glTF (.glb)", "One file that opens almost everywhere: Blender, Unity, web viewers"),
         ExportFormat::FbxBinary => ("FBX (.fbx)", "For Unity, Unreal, Maya and 3ds Max"),
-        ExportFormat::BlenderBundle => ("Blender (.blend)", "The whole scene, with every render style to switch between. Needs Blender 5"),
+        ExportFormat::BlenderBundle => ("Blender (.blend)", "The whole scene, in every render style or just one. Needs Blender 5"),
         ExportFormat::ObjMtl => ("OBJ (.obj)", "Plain meshes and textures, without a skeleton"),
         ExportFormat::ColladaDae => ("COLLADA (.dae)", "For older programs"),
     }
 }
 
 /// What becomes of the scene's render style in this format, and where to find it.
-fn style_says(f: ExportFormat, style: &str) -> String {
+fn style_says(f: ExportFormat, style: &str, styles: BlendStyles) -> String {
     if f == ExportFormat::BlenderBundle {
-        format!("Opens in “{style}”. To switch in Blender: Scene tab › Custom Properties › style.")
+        match styles {
+            BlendStyles::All => format!("Opens in “{style}”. To switch in Blender: Scene tab › Custom Properties › style."),
+            BlendStyles::Chosen => format!("Only “{style}” goes in the file, which makes it smaller and quicker to open. Nothing to switch."),
+        }
     } else {
         format!(
             "{} files can't hold render styles, so “{style}” stays behind: you get the models with their own colours and textures. Pick Blender to keep the look.",
@@ -99,7 +103,10 @@ impl Export {
             toggle_row(ui, "Textures", &mut self.parts.textures);
             hint(ui, "The kid is exported in the pose it has now.");
             section_label(ui, "Render style");
-            hint(ui, style_says(self.format, cx.session.project.scene().style.label()));
+            if self.format == ExportFormat::BlenderBundle {
+                segmented(ui, &mut cx.prefs.blend_styles, &[(BlendStyles::All, "All styles"), (BlendStyles::Chosen, "Only the one in use")]);
+            }
+            hint(ui, style_says(self.format, cx.session.project.scene().style.label(), cx.prefs.blend_styles));
             ui.add_space(space::M);
             let busy = self.pick.is_some() || self.job.is_some();
             ui.add_enabled_ui(!busy, |ui| go = primary_button(ui, Icon::Export, "Choose where to save").clicked());
@@ -136,6 +143,7 @@ impl Export {
             Ok(s) => s,
             Err(e) => return cx.notes.error(format!("The export failed: {e:#}")),
         };
+        scene.blend_styles = cx.prefs.blend_styles;
         let level = stage.level_source(cx.gpu, cx.lib, open, show, self.parts);
         let (format, textures) = (self.format, self.parts.textures);
         let label = if format == ExportFormat::BlenderBundle { "Building the Blender file" } else { "Exporting the model" };
@@ -182,9 +190,20 @@ mod tests {
             for f in ExportFormat::ALL {
                 w.hit(says(f).0);
                 assert_eq!(export(&mut w).format, f);
-                assert!(w.find(&style_says(f, style)).is_some(), "{f:?}");
+                assert!(w.find(&style_says(f, style, BlendStyles::All)).is_some(), "{f:?}");
                 w.shot(&format!("export-{}-{tag}", f.extension()));
             }
+            // Blender alone can keep all styles or one, and the choice is remembered.
+            w.hit(says(ExportFormat::BlenderBundle).0);
+            w.hit("Only the one in use");
+            assert_eq!(w.app.prefs.blend_styles, BlendStyles::Chosen);
+            assert!(w.find(&style_says(ExportFormat::BlenderBundle, style, BlendStyles::Chosen)).is_some());
+            w.shot(&format!("export-blend-one-style-{tag}"));
+            w.hit(says(ExportFormat::Glb).0);
+            assert!(w.find("Only the one in use").is_none(), "other formats have no styles to choose");
+            w.hit(says(ExportFormat::BlenderBundle).0);
+            w.hit("All styles");
+            assert_eq!(w.app.prefs.blend_styles, BlendStyles::All);
             let bottom = w.find("Choose where to save").expect("the button").y;
             assert!(bottom < size[1], "the dialog fits the window: {bottom}");
         }

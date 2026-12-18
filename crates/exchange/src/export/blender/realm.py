@@ -6,6 +6,8 @@
 REALM_GROUPS = {}
 GROUND = ('Rock', 'Sand', 'Snow', 'Grass')
 PAINTED = GROUND + ('Cloud', 'Lit', 'Unlit', 'Cutout', 'Translucent', 'UnlitCutout', 'UnlitAlpha', 'CloudCard', 'Water', 'Ooze')  # what Van Gogh covers in strokes
+if not STROKES:
+    PAINTED = ()
 E = 2.718281828
 PUFF = 8.0  # metres across a cloud's puffs
 
@@ -221,7 +223,7 @@ def shade_sand(k, names):
     cover = mix(power(smoothstep(0.0, 0.65, k.weight), mask * 4.0 + 0.75), 1.0, step(0.999, k.weight))
     nt = ground(names[0], p.x * 2.0, p.z * 2.0)[0] * 2.0 - 1.0
     # Single glinting grains have no place in a painting: a stroke on one would be all white.
-    ripple = vec3(nt.x, 0.0, nt.y) * mix(0.12, 1.0, op('greater', vabs(style_index() - VAN_GOGH), 0.5))
+    ripple = vec3(nt.x, 0.0, nt.y) * mix(0.12, 1.0, smooth_ground())
     n = normalize(mix(normalize(n0 * 6.0 + ripple), n0, clamp(k.dist * 0.005)))
     h1 = normalize(v + l * 1.025)
     sparkle = sun_glint(vmax(dot(normalize(n0 * 0.4 + ripple * 2.0), h1), 0.0), vmax(dot(l, h1), 0.0))
@@ -244,7 +246,7 @@ def shade_snow(k, names):
     cover = mix(power(smoothstep(0.0, 0.65, k.weight), mask * 4.0 + 0.75), 1.0, step(0.999, k.weight))
     wave = ground(names[1], p.x, p.z * 0.5)[0] * 2.0 - 1.0
     grain = ground(names[0], p.x, p.z * 0.5)[0] * 2.0 - 1.0
-    ripple = vec3(wave.x, 0.0, wave.y) * mix(0.12, 1.0, op('greater', vabs(style_index() - VAN_GOGH), 0.5))
+    ripple = vec3(wave.x, 0.0, wave.y) * mix(0.12, 1.0, smooth_ground())
     n = normalize(n0 * 6.0 + ripple)
     sunward = vmax(dot(n0, l), 0.0)
     h = normalize(v + l * 1.025)
@@ -370,7 +372,7 @@ def realm_shade(kind, names, scale):
     if key in REALM_GROUPS:
         return REALM_GROUPS[key]
     label = 'Realm ' + (kind if kind not in GROUND or kind == 'Grass' else '%s %s' % (kind, names[0]))
-    ins = [('Base Color', 'c', (1.0, 1.0, 1.0)), ('Alpha', 'f', 1.0), ('Blender Material', 's')]
+    ins = [('Base Color', 'c', (1.0, 1.0, 1.0)), ('Alpha', 'f', 1.0)] + ([] if SINGLE else [('Blender Material', 's')])
     with Group(SH, label, ins, [('Surface', 's')], "The app's level shader for this kind of surface") as g:
         k = SimpleNamespace(scale=scale, alpha=g['Alpha'])
         geo = node('ShaderNodeNewGeometry')
@@ -427,11 +429,14 @@ def realm_shade(kind, names, scale):
             put(shown.inputs[0], clamp(alpha))
             CUR.tree.links.new(node('ShaderNodeBsdfTransparent').outputs[0], shown.inputs[1])
             CUR.tree.links.new(emit.outputs[0], shown.inputs[2])
-        either = CUR.tree.nodes.new('ShaderNodeMixShader')
-        put(either.inputs[0], op('greater', style_index(), PLAIN - 0.5))
-        CUR.tree.links.new(shown.outputs[0], either.inputs[1])
-        CUR.tree.links.new(CUR.source.outputs['Blender Material'], either.inputs[2])
-        CUR.tree.links.new(either.outputs[0], CUR.sink.inputs['Surface'])
+        if SINGLE:
+            CUR.tree.links.new(shown.outputs[0], CUR.sink.inputs['Surface'])
+        else:
+            either = CUR.tree.nodes.new('ShaderNodeMixShader')
+            put(either.inputs[0], op('greater', style_index(), PLAIN - 0.5))
+            CUR.tree.links.new(shown.outputs[0], either.inputs[1])
+            CUR.tree.links.new(CUR.source.outputs['Blender Material'], either.inputs[2])
+            CUR.tree.links.new(either.outputs[0], CUR.sink.inputs['Surface'])
     REALM_GROUPS[key] = g
     return g
 
@@ -456,7 +461,8 @@ def realm_material(mat):
                 put(nd.inputs['Alpha'], V(picture.outputs['Alpha']))
             else:
                 put(nd.inputs['Alpha'], V(alpha.links[0].from_socket) if alpha.is_linked else alpha.default_value)
-            tree.links.new(plain.outputs[0], nd.inputs['Blender Material'])
+            if not SINGLE:
+                tree.links.new(plain.outputs[0], nd.inputs['Blender Material'])
         tree.links.new(nd.outputs[0], end.inputs['Surface'])
     mat.use_backface_culling = False
     # Cloud cards and glows are big and soft: blended back to front, as the app draws them.

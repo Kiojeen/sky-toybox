@@ -7,6 +7,8 @@
 #   "Toybox Style"             the surfaces (one group per style inside)
 #   "Toybox Style Compositor"  the picture (outlines, paper, dots, glow; one group per style)
 #   "Brush Strokes"     the ribbons of paint of Van Gogh (geometry nodes)
+# When the export was asked for one style only, the file holds just that style: no property, no
+# switch, one group each for the surfaces and the picture.
 # The app's shaders write the colours the screen shows, so the groups work in those values and
 # only turn them into Blender's linear light at the very end.
 import base64
@@ -29,8 +31,12 @@ ARGS = sys.argv[sys.argv.index('--') + 1:] if '--' in sys.argv else []
 OUT = ARGS[0] if ARGS else os.path.join(HERE or os.path.dirname(GLB), SKY['blend_name'])
 
 STYLE_ID = SKY['style']
-STYLES = SKY['styles']                  # [id, name, label, description]
+STYLES = SKY['styles']                  # [id, name, label, description]; just the chosen one when SINGLE
+SINGLE = bool(SKY.get('single_style')) and len(STYLES) == 1
 PLAIN = len(STYLES)                     # one more entry: Blender's own materials and lights
+CHOSEN = STYLES[0][1] if SINGLE else None
+# Van Gogh's ribbons of paint are only built when that style can be shown.
+STROKES = not SINGLE or CHOSEN == 'VanGogh'
 ENV = SKY['background'] == 'environment'
 LEVEL = SKY['level']
 REALM = SKY.get('realm')                # the light and air of a loaded realm

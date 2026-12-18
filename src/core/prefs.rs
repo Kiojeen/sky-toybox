@@ -10,6 +10,7 @@ use crate::sections::print::Printing;
 use crate::sections::spaces::prefs::SpacesPrefs;
 use crate::sections::studio::capture::CaptureSettings;
 use crate::sections::textures::prefs::TexturePrefs;
+use exchange::BlendStyles;
 use serde::{Deserialize, Serialize};
 use ui::UiThemeId;
 use std::collections::{BTreeSet, HashMap};
@@ -40,6 +41,8 @@ pub struct Prefs {
     pub movement_sounds: bool,
     /// Where pictures, films and models go unless the user picks a place.
     pub export_dir: Option<PathBuf>,
+    /// The render styles a Blender export puts in the file.
+    pub blend_styles: BlendStyles,
     pub volume: f32,
     /// An emote plays its sounds with it.
     pub emote_sounds: bool,
@@ -76,6 +79,7 @@ impl Default for Prefs {
             endless_flaps: false,
             movement_sounds: true,
             export_dir: None,
+            blend_styles: BlendStyles::All,
             volume: 0.8,
             emote_sounds: true,
             favourite_emotes: BTreeSet::new(),

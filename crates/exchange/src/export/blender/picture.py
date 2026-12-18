@@ -541,7 +541,8 @@ def build_compositor():
     if SKY['pedestal']:
         aov = scene.view_layers[0].aovs.add()
         aov.name, aov.type = STAND_PASS, 'VALUE'
-    with Group(CP, 'Toybox Style Compositor', [], [('Image', 'c')], 'The picture side of every style; scene["toybox_style"] picks one') as g:
+    about = 'The picture side of the %s style' % STYLES[0][2] if SINGLE else 'The picture side of every style; scene["toybox_style"] picks one'
+    with Group(CP, 'Toybox Style Compositor', [], [('Image', 'c')], about) as g:
         layers = CUR.tree.nodes.new('CompositorNodeRLayers')
         shown = convert(layers.outputs['Image'], 'Linear Rec.709', 'sRGB')
         depth = next(s for s in layers.outputs if s.name in ('Depth', 'Z'))
@@ -553,7 +554,7 @@ def build_compositor():
             nd = use(sub, Nearness=near, Alpha=V(layers.outputs['Alpha']))
             CUR.tree.links.new(shown, nd.inputs['Image'])
             looks.append(V(nd.outputs[0], 3))
-        c = pick(style_index(), looks + [V(shown, 3)])
+        c = looks[0] if SINGLE else pick(style_index(), looks + [V(shown, 3)])
         if not ENV:
             # A plain backdrop stays as it is, so a green screen can still be keyed.
             c = mix(V(shown, 3), c, V(layers.outputs['Alpha']) * (1.0 - op('less', near, 1e-5)))
