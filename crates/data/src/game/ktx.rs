@@ -583,6 +583,62 @@ mod tests {
         }
     }
 
+    /// A block of the format `gl` that is one flat value `v`, so a decoded picture shows which block
+    /// went where.
+    fn flat_block(gl: u32, v: u8) -> Vec<u8> {
+        let rgb565 = (((v as u16 >> 3) << 11) | ((v as u16 >> 2) << 5) | (v as u16 >> 3)).to_le_bytes();
+        // Two equal end points and every index 0.
+        let colour = [rgb565[0], rgb565[1], rgb565[0], rgb565[1], 0, 0, 0, 0].to_vec();
+        let single = |v: u8| vec![v, v, 0, 0, 0, 0, 0, 0];
+        match gl {
+            0x83F0 | 0x83F1 => colour,
+            0x83F2 => [vec![0xff; 8], colour].concat(),
+            0x83F3 => [single(255), colour].concat(),
+            0x8DBB => single(v),
+            0x8DBD => [single(v), single(255 - v)].concat(),
+            _ => unreachable!(),
+        }
+    }
+
+    /// Blocks land where the file puts them, also when the picture is no whole number of blocks wide
+    /// or high and the last blocks hang over the edge.
+    #[test]
+    fn blocks_land_in_their_place_for_every_format_and_odd_sizes() {
+        for (w, h) in [(8u32, 8u32), (12, 8), (6, 5), (5, 9), (4, 4), (2, 2)] {
+            let (bx, by) = (w.div_ceil(4), h.div_ceil(4));
+            for gl in [0x83F0u32, 0x83F2, 0x83F3, 0x8DBB, 0x8DBD] {
+                let level: Vec<u8> = (0..bx * by).flat_map(|b| flat_block(gl, 32 + b as u8 * 24)).collect();
+                let img = parse(&ktx(gl, w, h, &[level])).expect("parse");
+                let px = decode_rgba_raw(&img).unwrap_or_else(|e| panic!("{gl:#x} {w}x{h}: {e:#}"));
+                assert_eq!(px.len(), (w * h * 4) as usize, "{gl:#x} {w}x{h}");
+                for y in 0..h {
+                    for x in 0..w {
+                        let b = (y / 4) * bx + x / 4;
+                        let want = 32 + b as u8 * 24;
+                        let got = px[((y * w + x) * 4) as usize];
+                        // Colour blocks keep 5 or 6 bits of the value.
+                        assert!(got.abs_diff(want) <= 8, "{gl:#x} {w}x{h} at {x},{y}: block {b} should be near {want}, is {got}");
+                    }
+                }
+            }
+        }
+    }
+
+    /// Mips of a picture whose rows are not a multiple of four bytes sit on four-byte boundaries,
+    /// and each is read from its own place.
+    #[test]
+    fn padded_mips_are_read_from_their_own_offsets() {
+        let mips = [vec![1u8; 5 * 3], vec![2u8; 2], vec![3u8; 1]];
+        let img = parse(&ktx(0x8229, 5, 3, &mips)).expect("parse");
+        assert_eq!(img.levels.len(), 3);
+        assert_eq!(img.levels[0], vec![1u8; 15]);
+        assert_eq!(img.levels[1], vec![2u8; 2]);
+        assert_eq!(img.levels[2], vec![3u8; 1]);
+        let rgba = [vec![5u8; 5 * 3 * 4], vec![6u8; 2 * 1 * 4], vec![7u8; 4]];
+        let img = parse(&ktx(0x8058, 5, 3, &rgba)).expect("parse");
+        assert_eq!(img.levels.iter().map(|l| l[0]).collect::<Vec<_>>(), [5, 6, 7]);
+    }
+
     #[test]
     fn sampling_wraps_and_handles_empty() {
         let img = DecodedImage { width: 2, height: 1, srgb: false, is_single_channel: false, rgba: vec![0, 0, 0, 255, 255, 255, 255, 255] };

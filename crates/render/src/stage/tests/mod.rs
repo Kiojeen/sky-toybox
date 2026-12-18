@@ -1,5 +1,6 @@
 mod bench;
 mod clothes;
+mod props;
 
 use super::*;
 use data::look::RenderStyleGroup;

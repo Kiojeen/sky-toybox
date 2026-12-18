@@ -99,7 +99,7 @@ impl Worn {
         }
         go.context_menu(|ui| {
             if ui.button("Show its texture").clicked() {
-                cx.act(Action::ShowTexture(item.raw.diffuse_tex.clone()));
+                cx.act(Action::ShowTexture(item.raw.colour_tex().to_string()));
                 ui.close();
             }
         });

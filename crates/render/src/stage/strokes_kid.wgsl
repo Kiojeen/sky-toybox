@@ -36,7 +36,14 @@ fn part_color(uv: vec4<f32>) -> vec4<f32> {
     let uv0 = uv.xy + vec2<f32>(0.0, frame.style_params.y * mat.fx_params.w);
     let diff = textureSampleLevel(tex_diffuse, tex_sampler, uv0, 0.0);
     var base = diff.rgb * mat.tint_color.rgb;
-    if (mat.flags.x > 0.5) {
+    if (mat.flags.x > 1.5) {
+        // A placeable prop's second texture, as in avatar.wgsl.
+        base *= textureSampleLevel(tex_mask, tex_sampler, uv.zw, 0.0).rgb;
+        if (mat.flags.x > 2.5) {
+            let lift = 4.0 / (1.0 + 3.0 * dot(base, vec3<f32>(0.2126, 0.7152, 0.0722)));
+            base = min(base * lift, vec3<f32>(1.0));
+        }
+    } else if (mat.flags.x > 0.5) {
         let m = textureSampleLevel(tex_mask, tex_sampler, uv.zw, 0.0);
         base = mix(base, mat.primary_dye.rgb, clamp(m.r * mat.primary_dye.w, 0.0, 1.0));
         base = mix(base, mat.secondary_dye.rgb, clamp(m.g * mat.secondary_dye.w, 0.0, 1.0));

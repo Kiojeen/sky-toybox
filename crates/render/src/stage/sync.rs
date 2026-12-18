@@ -144,9 +144,19 @@ impl AvatarRenderState {
             let attrib = self
                 .get_or_load_tex(device, queue, catalog, &item.raw.attrib_tex, true)
                 .unwrap_or_else(|| self.black_tex.clone());
-            let mask = self
-                .get_or_load_tex(device, queue, catalog, &item.raw.mask_tex, true)
-                .unwrap_or_else(|| self.black_tex.clone());
+            // A placeable prop has a second colour texture, read at the mesh's fourth UV set. It
+            // rides in the mask's slot and the mask's UV set: props have no dye mask.
+            let paint = item
+                .raw
+                .paint()
+                .and_then(|name| self.get_or_load_tex(device, queue, catalog, name, false));
+            let mask = match &paint {
+                Some(p) => p.clone(),
+                None => self
+                    .get_or_load_tex(device, queue, catalog, &item.raw.mask_tex, true)
+                    .unwrap_or_else(|| self.black_tex.clone()),
+            };
+            let mesh = if paint.is_some() { Arc::new(paint_on_second_uvs(&mesh)) } else { mesh };
 
             let has_mask = item.raw.mask_tex != "None" && !item.raw.mask_tex.is_empty();
             let has_attrib = item.raw.attrib_tex != "None" && !item.raw.attrib_tex.is_empty();
@@ -154,9 +164,7 @@ impl AvatarRenderState {
 
             // Only multiply base_hsv onto untinted white/mono ramps or explicit color overrides;
             // pre-colored CharRamp textures store neutral V=50..80 that shouldn't darken the diffuse.
-            let should_apply_base = item.raw.color_override
-                || item.raw.diffuse_tex == "White"
-                || item.raw.diffuse_tex == "CharRampMono";
+            let should_apply_base = item.raw.takes_base_tint();
             let tint_rgb = if should_apply_base {
                 if let Some(hsv) = item.raw.base_hsv {
                     srgb_to_linear3(hsv_deg_pct_to_rgb(hsv[0], hsv[1], hsv[2]))
@@ -294,8 +302,15 @@ impl AvatarRenderState {
                 emblems = Emblems::attach(&fx, to_bind, &cloth);
             }
             out_fx.extend(fx);
+            // 1: the mask dyes it; 2: the second texture colours it; 3: the same, over a grain
+            // that leaves it dark.
+            let layer = match (&paint, item.raw.diffuse_tex.as_str()) {
+                (None, _) => 0.0,
+                (Some(_), "White") => 2.0,
+                (Some(_), _) => 3.0,
+            };
             let flags = [
-                if has_mask { 1.0 } else { 0.0 },
+                if paint.is_some() { layer } else if has_mask { 1.0 } else { 0.0 },
                 if has_attrib { 1.0 } else { 0.0 },
                 0.0,
                 glow,

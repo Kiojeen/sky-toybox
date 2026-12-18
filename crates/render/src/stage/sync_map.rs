@@ -181,8 +181,12 @@ impl AvatarRenderState {
 
             let mut part = cpu_part(placement, mesh.clone(), outfit_item_opt.as_ref(), custom_layer_idx);
             let (model, lin_tint, map_alpha_mode) = (part.world_model, part.tint_linear, part.alpha_mode);
+            // What a closet prop is drawn with when it is only dyed and lit; one with a second colour
+            // texture is a placeable and is drawn like the studio's own placements.
+            let worn_look = outfit_item_opt.as_ref().filter(|it| it.raw.paint().is_none());
             let gpu = gpu.then(|| {
-                let (diffuse, mask_tex, attrib_tex, flags) = if let Some(ref it) = outfit_item_opt {
+                // The slots are the shader's: its `tex_attrib` is bound second and `tex_mask` third.
+                let (diffuse, attrib_slot, mask_slot, flags) = if let Some(it) = worn_look {
                     let diff = if !it.raw.diffuse_tex.is_empty() {
                         self.get_or_load_tex(device, queue, catalog, &it.raw.diffuse_tex, false)
                     } else {
@@ -207,21 +211,24 @@ impl AvatarRenderState {
                     ];
                     (
                         diff,
-                        mask.unwrap_or_else(|| self.black_tex.clone()),
                         attr.unwrap_or_else(|| self.black_tex.clone()),
+                        mask.unwrap_or_else(|| self.black_tex.clone()),
                         f,
                     )
                 } else {
+                    let (diffuse_name, paint_name) = match &outfit_item_opt {
+                        Some(it) => (it.raw.diffuse_tex.as_str(), it.raw.paint()),
+                        None => (placement.diffuse_tex.as_str(), placement.paint_tex.as_deref()),
+                    };
                     let diff = self
-                        .get_or_load_tex(device, queue, catalog, &placement.diffuse_tex, false)
+                        .get_or_load_tex(device, queue, catalog, diffuse_name, false)
                         .or_else(|| self.get_or_load_tex(device, queue, catalog, "StoneBase", false))
                         .unwrap_or_else(|| self.white_tex.clone());
-                    let paint = placement.paint_tex.as_ref().filter(|_| mesh.uv3.len() == mesh.positions.len());
-                    let paint = paint.and_then(|t| self.get_or_load_tex(device, queue, catalog, t, false));
+                    let paint = paint_name.and_then(|t| self.get_or_load_tex(device, queue, catalog, t, false));
                     // Stone and wood under a second texture reflect about a tenth of the light. Levels
                     // are lit for that; the studio's light is several times weaker.
                     let painted = match paint {
-                        Some(_) if placement.diffuse_tex == "White" => 1.0,
+                        Some(_) if diffuse_name == "White" => 1.0,
                         Some(_) => 4.0,
                         None => 0.0,
                     };
@@ -234,8 +241,9 @@ impl AvatarRenderState {
                 };
 
                 let mut verts = build_gpu_vertices(&mesh, &mesh.positions, &mesh.normals);
-                if outfit_item_opt.is_none() && flags[1] > 0.5 {
-                    for (v, uv) in verts.iter_mut().zip(&mesh.uv3) {
+                if worn_look.is_none() && flags[1] > 0.5 {
+                    // The game reads zeros where a mesh has no fourth set.
+                    for (v, uv) in verts.iter_mut().zip(mesh.uv3.iter().copied().chain(std::iter::repeat(Vec2::ZERO))) {
                         v.uv2 = uv.to_array();
                     }
                 }
@@ -292,11 +300,11 @@ impl AvatarRenderState {
                         },
                         wgpu::BindGroupEntry {
                             binding: 2,
-                            resource: wgpu::BindingResource::TextureView(&mask_tex.view),
+                            resource: wgpu::BindingResource::TextureView(&attrib_slot.view),
                         },
                         wgpu::BindGroupEntry {
                             binding: 3,
-                            resource: wgpu::BindingResource::TextureView(&attrib_tex.view),
+                            resource: wgpu::BindingResource::TextureView(&mask_slot.view),
                         },
                         wgpu::BindGroupEntry {
                             binding: 4,

@@ -375,7 +375,7 @@ mod tests {
         let outfits = data::kid::catalog::AssetCatalog::load(&root).unwrap();
         let mut missed = Vec::new();
         for item in &outfits.items {
-            for name in [&item.raw.diffuse_tex, &item.raw.attrib_tex, &item.raw.mask_tex, &item.raw.norm_tex] {
+            for name in [&item.raw.diffuse_tex, &item.raw.paint_tex, &item.raw.attrib_tex, &item.raw.mask_tex, &item.raw.norm_tex] {
                 if outfits.resolve_image_path(name).is_none() {
                     continue;
                 }

@@ -168,7 +168,15 @@ fn fs_main(in: VertexOut, @builtin(front_facing) front_facing: bool) -> @locatio
         let lift = mat.flags.y / (1.0 + (mat.flags.y - 1.0) * dot(base_rgb, vec3<f32>(0.2126, 0.7152, 0.0722)));
         base_rgb = min(base_rgb * lift, vec3<f32>(1.0));
     }
-    if (mat.flags.x > 0.5 && kind < 0.5) {
+    if (mat.flags.x > 1.5 && kind < 0.5) {
+        // A placeable prop: its second texture colours the first, read at the mesh's fourth UV
+        // set (which rides in the second). Stone and wood under it come out dark, so lift them.
+        base_rgb *= textureSample(tex_mask, tex_sampler, in.uv1).rgb;
+        if (mat.flags.x > 2.5) {
+            let lift = 4.0 / (1.0 + 3.0 * dot(base_rgb, vec3<f32>(0.2126, 0.7152, 0.0722)));
+            base_rgb = min(base_rgb * lift, vec3<f32>(1.0));
+        }
+    } else if (mat.flags.x > 0.5 && kind < 0.5) {
         let mask_sample = textureSample(tex_mask, tex_sampler, in.uv1);
         base_rgb = mix(base_rgb, mat.primary_dye.rgb, clamp(mask_sample.r * mat.primary_dye.w, 0.0, 1.0));
         base_rgb = mix(base_rgb, mat.secondary_dye.rgb, clamp(mask_sample.g * mat.secondary_dye.w, 0.0, 1.0));
