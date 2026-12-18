@@ -557,11 +557,19 @@ pub(super) fn compute_bind_adjusted_geometry(
 
 /// A worn umbrella hangs folded. Its mesh stores the canopy half open, so pose it with the held
 /// frame of `UmbrellaStayClosed` (`umbrellaCloseHold`) from the clip in its own skeleton.
+///
+/// An instrument whose skin the clip tears keeps the first frame of the clip instead: the whole
+/// piano as drawn, in the pose the clip starts from. The yellow piano is one: its lid, lever and
+/// stand are welded to the body bone, so folding it leaves most of it standing and shreds the rest.
 pub(super) fn folded_prop_skin(slot: OutfitSlot, item: &OutfitItem, mesh: &GameMesh) -> Option<Vec<Mat4>> {
     if slot != OutfitSlot::Prop || !item.folds_on_back() {
         return None;
     }
-    embedded_frame_skin(mesh, item.folded_frame())
+    let folded = embedded_frame_skin(mesh, item.folded_frame())?;
+    if item.raw.stays_closed_on_back() || fold_stretch(mesh, &folded) <= MAX_FOLD_STRETCH {
+        return Some(folded);
+    }
+    embedded_frame_skin(mesh, 0)
 }
 
 /// The open canopy (`umbrellatakeoutPropHold`) for a prop the kid can hold open in hand.

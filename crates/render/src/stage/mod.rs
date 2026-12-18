@@ -34,7 +34,7 @@ use egui_wgpu::wgpu;
 use glam::{EulerRot, Mat3, Mat4, Quat, Vec2, Vec3};
 use data::game::ktx::{DecodedImage, load_ktx_file};
 use data::game::mesh::{Bone, GameMesh, load_mesh_file};
-use data::kid::anim::{AnimCategory, AnimLibrary, ClipSample, embedded_frame_skin};
+use data::kid::anim::{AnimCategory, AnimLibrary, ClipSample, MAX_FOLD_STRETCH, embedded_frame_skin, fold_stretch};
 use data::kid::catalog::{
     AssetCatalog, ClipDriverParams, ClipPlaneDef, ClipReceiverParams, OutfitItem, OutfitSlot, ShaderAlphaMode,
     classify_shader_alpha, hsv_deg_pct_to_rgb,
