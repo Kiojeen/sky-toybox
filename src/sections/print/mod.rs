@@ -24,7 +24,7 @@ use egui::UiBuilder;
 use gpu::Paint;
 use serde::{Deserialize, Serialize};
 use print::{Font, PrintSettings};
-use ui::dock::{Dock, DockLayout, Edge, Panel, Side, Stack, panels_menu};
+use ui::dock::{Dock, DockLayout, Edge, Panel, Side, Stack};
 use ui::icon::{Icon, primary_button};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
@@ -176,11 +176,7 @@ impl Pane for Print {
     }
 
     fn view_menu(&mut self, ui: &mut egui::Ui, _cx: &mut Cx, _stage: &mut Stage) {
-        ui.menu_button("Panels", |ui| panels_menu(ui, &mut self.dock, home));
-        if ui.button("Put panels back").on_hover_text("The arrangement this section came with").clicked() {
-            self.dock = Dock::new(layout());
-            self.dock.mark_changed();
-        }
+        crate::sections::dock_menu(ui, &mut self.dock, home, || Dock::new(layout()));
         ui.checkbox(&mut self.view.ruler, "Height beside the figure");
     }
 

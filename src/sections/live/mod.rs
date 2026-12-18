@@ -33,7 +33,7 @@ use egui::UiBuilder;
 use live::session::Level;
 use live::world::who::{Found, found};
 use serde::{Deserialize, Serialize};
-use ui::dock::{Dock, DockLayout, Edge, Panel, Side, Stack, panels_menu};
+use ui::dock::{Dock, DockLayout, Edge, Panel, Side, Stack};
 use ui::icon::{Icon, primary_button};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
@@ -265,11 +265,7 @@ impl Pane for Live {
     }
 
     fn view_menu(&mut self, ui: &mut egui::Ui, cx: &mut Cx, _stage: &mut Stage) {
-        ui.menu_button("Panels", |ui| panels_menu(ui, &mut self.dock, home));
-        if ui.button("Put panels back").on_hover_text("The arrangement this section came with").clicked() {
-            self.dock = Dock::new(layout());
-            self.dock.mark_changed();
-        }
+        crate::sections::dock_menu(ui, &mut self.dock, home, || Dock::new(layout()));
         ui.checkbox(&mut cx.prefs.live.marks, "Marks for you, others and the game's camera");
         ui.checkbox(&mut cx.prefs.live.fog, "Fog and haze");
     }

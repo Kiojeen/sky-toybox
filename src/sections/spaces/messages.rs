@@ -8,7 +8,7 @@ use egui::{Align, Layout, Rect, UiBuilder, pos2, vec2};
 use serde::{Deserialize, Serialize};
 use spaces::message::{About, length};
 use spaces::{Message, Paper};
-use ui::dock::{Dock, DockLayout, Edge, Panel, Side, Stack, panels_menu};
+use ui::dock::{Dock, DockLayout, Edge, Panel, Side, Stack};
 use ui::icon::{Icon, icon_button, icon_text_button, primary_button};
 use ui::palette;
 use ui::theme::{self, Type, height, space};
@@ -69,11 +69,7 @@ impl Messages {
     }
 
     pub fn view_menu(&mut self, ui: &mut egui::Ui) {
-        ui.menu_button("Panels", |ui| panels_menu(ui, &mut self.dock, |w| if w == W::Messages { Edge::Left } else { Edge::Right }));
-        if ui.button("Put panels back").on_hover_text("The arrangement this section came with").clicked() {
-            self.dock = Dock::new(layout());
-            self.dock.mark_changed();
-        }
+        crate::sections::dock_menu(ui, &mut self.dock, |w| if w == W::Messages { Edge::Left } else { Edge::Right }, || Dock::new(layout()));
     }
 
     /// Adds a message and opens it.

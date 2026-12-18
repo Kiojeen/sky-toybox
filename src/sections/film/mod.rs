@@ -736,10 +736,7 @@ impl Pane for Film {
                 _ => Edge::Right,
             });
         });
-        if ui.button("Put panels back").on_hover_text("The arrangement this section came with").clicked() {
-            self.dock = Dock::new(layout());
-            self.dock.mark_changed();
-        }
+        crate::sections::put_back(ui, &mut self.dock, || Dock::new(layout()));
         ui.checkbox(&mut self.thirds, "Guide lines at thirds");
     }
 

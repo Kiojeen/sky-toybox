@@ -23,7 +23,7 @@ use data::game::texture::atlas::lua::{RegionDef, region_line, unique_name};
 use data::game::texture::atlas::pack::FreeSpace;
 use data::game::texture::atlas::project::{FileIssues, GameAtlases, defs_for_export};
 use data::game::texture::catalog::TextureCatalog;
-use ui::dock::{Dock, DockLayout, Edge, Panel, Side, Stack, panels_menu};
+use ui::dock::{Dock, DockLayout, Edge, Panel, Side, Stack};
 use ui::widgets::scroll_body;
 use std::collections::HashMap;
 use std::path::PathBuf;
@@ -382,11 +382,7 @@ impl Editor {
     }
 
     pub fn view_menu(&mut self, ui: &mut egui::Ui, cx: &mut Cx) {
-        ui.menu_button("Panels", |ui| panels_menu(ui, &mut self.dock, home));
-        if ui.button("Put panels back").on_hover_text("The arrangement the editor came with").clicked() {
-            self.dock = Dock::new(layout());
-            self.dock.mark_changed();
-        }
+        crate::sections::dock_menu(ui, &mut self.dock, home, || Dock::new(layout()));
         self.display_toggles(ui, cx);
     }
 

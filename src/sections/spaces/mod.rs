@@ -35,7 +35,7 @@ use glam::Vec3;
 use prefs::Mode;
 use serde::{Deserialize, Serialize};
 use spaces::{Origin, Place};
-use ui::dock::{Dock, DockLayout, Edge, Panel, Side, Stack, panels_menu};
+use ui::dock::{Dock, DockLayout, Edge, Panel, Side, Stack};
 use ui::icon::{Icon, icon_button, icon_text_button, icon_toggle, primary_button};
 use ui::theme::{Type, height, space};
 use ui::widgets::{StatusKind, floating_frame, segmented};
@@ -611,18 +611,10 @@ impl Pane for Spaces {
     fn view_menu(&mut self, ui: &mut egui::Ui, cx: &mut Cx, stage: &mut Stage) {
         match cx.prefs.spaces.mode {
             Mode::Spaces => {
-                ui.menu_button("Panels", |ui| panels_menu(ui, &mut self.dock, home));
-                if ui.button("Put panels back").on_hover_text("The arrangement this section came with").clicked() {
-                    self.dock = Dock::new(spaces_layout());
-                    self.dock.mark_changed();
-                }
+                crate::sections::dock_menu(ui, &mut self.dock, home, || Dock::new(spaces_layout()));
             }
             Mode::Memories => {
-                ui.menu_button("Panels", |ui| panels_menu(ui, &mut self.memory_dock, memory_home));
-                if ui.button("Put panels back").on_hover_text("The arrangement this section came with").clicked() {
-                    self.memory_dock = Dock::new(memories_layout());
-                    self.memory_dock.mark_changed();
-                }
+                crate::sections::dock_menu(ui, &mut self.memory_dock, memory_home, || Dock::new(memories_layout()));
             }
             Mode::Messages => {
                 self.messages.view_menu(ui);

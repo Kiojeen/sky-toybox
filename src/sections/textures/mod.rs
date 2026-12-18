@@ -32,7 +32,7 @@ use data::game::texture::catalog::{Category, TextureCatalog};
 use data::game::texture::edits::{Edits, Rgba};
 use data::game::texture::items::{Filter, Group, Items};
 use data::game::texture::uses::LevelUses;
-use ui::dock::{Dock, DockLayout, Edge, Panel, Side, Stack, panels_menu};
+use ui::dock::{Dock, DockLayout, Edge, Panel, Side, Stack};
 use ui::icon::{Icon, icon_text_button};
 use ui::widgets::{scroll_body, segmented};
 use std::collections::BTreeMap;
@@ -740,11 +740,7 @@ impl Pane for Textures {
         match self.mode {
             Mode::Atlas => self.atlas.view_menu(ui, cx),
             Mode::Viewer => {
-                ui.menu_button("Panels", |ui| panels_menu(ui, &mut self.dock, home));
-                if ui.button("Put panels back").on_hover_text("The arrangement this section came with").clicked() {
-                    self.dock = Dock::new(layout());
-                    self.dock.mark_changed();
-                }
+                crate::sections::dock_menu(ui, &mut self.dock, home, || Dock::new(layout()));
                 if ui.checkbox(&mut self.view.grid, "Pixel grid").changed() {
                     cx.prefs.textures.pixel_grid = self.view.grid;
                 }
