@@ -198,9 +198,35 @@ pub struct SpawnPoint {
     pub position: Vec3,
 }
 
+/// What the loader left out of a level, by why. Most is on purpose (colliders and transforms are
+/// no pictures); a `without_material` mesh is one the file places but this reader cannot dress.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct Skipped {
+    /// `LevelMesh` with no mesh name.
+    pub unnamed: usize,
+    /// `LevelMesh` that only stands in for a collision shape.
+    pub collider: usize,
+    /// `LevelMesh` the game does not draw (`render` is off).
+    pub not_drawn: usize,
+    /// `LevelMesh` that only carries a transform for other things.
+    pub transform_only: usize,
+    /// Any mesh object with no usable transform, or a `Beamo` / `CloudCard` with no mesh name.
+    pub unplaceable: usize,
+    /// `Beamo` whose material is not in the file.
+    pub without_material: usize,
+}
+
+impl Skipped {
+    pub fn total(&self) -> usize {
+        self.unnamed + self.collider + self.not_drawn + self.transform_only + self.unplaceable + self.without_material
+    }
+}
+
 pub struct Level {
     pub info: LevelInfo,
     pub objects: Vec<PlacedObject>,
+    /// What [`Self::from_objects`] did not place.
+    pub skipped: Skipped,
     pub terrain_materials: HashMap<u8, TerrainMaterial>,
     pub waters: Vec<Water>,
     /// Where grass blades and flowers grow.
@@ -339,16 +365,14 @@ fn portal_fit(t: Mat4) -> Mat4 {
     t * Mat4::from_translation(Vec3::new(0.0, -LOWER, 0.0)) * Mat4::from_scale(Vec3::new(WIDER, TALLER, 1.0))
 }
 
-/// Home's gates in the file are as an account starts: each doorway is a few rocks floating loose
-/// (`_02b`), and the arch (`_02a`) comes once the realm is unlocked. The app shows Home as a
-/// full account sees it, so the arches stand and the loose rocks are gone.
+/// Home's arches (`_02a`) are in the file switched off and come once the realm is unlocked; the
+/// app shows Home as a full account sees it, so they stand. Under each arch sits a base of rocks
+/// (`_02b`, a baked mesh from the first metre above the ground to the arch's feet). Nothing in the
+/// level ever switches those, so they are there for every account: an arch is held by them and
+/// hangs in the air without.
 fn open_gates(placed: &mut [PlacedObject]) {
-    for o in placed.iter_mut().filter(|o| o.mesh.starts_with("LevelGates")) {
-        if o.mesh.ends_with("_02a") {
-            o.enabled = true;
-        } else if o.mesh.ends_with("_02b") {
-            o.enabled = false;
-        }
+    for o in placed.iter_mut().filter(|o| o.mesh.starts_with("LevelGates") && o.mesh.ends_with("_02a")) {
+        o.enabled = true;
     }
 }
 
@@ -374,6 +398,7 @@ impl Level {
         // they are resolved once every material is known.
         let mut beamos: Vec<(usize, &tgcl::Fields)> = Vec::new();
         let mut made = Made::default();
+        let mut skipped = Skipped::default();
         let mut materials_by_guid: HashMap<u32, &tgcl::Fields> = HashMap::new();
 
         for (node, obj) in objects.iter().enumerate() {
@@ -381,15 +406,23 @@ impl Level {
             match obj.class.as_str() {
                 "LevelMesh" => {
                     let Some(mesh) = non_empty(f.str("resourceName")) else {
+                        skipped.unnamed += 1;
                         continue;
                     };
-                    if f.bool("isInvisibleColliderOnly") == Some(true)
-                        || f.bool("render") == Some(false)
-                        || f.bool("isTransformOnly") == Some(true)
-                    {
+                    if f.bool("isInvisibleColliderOnly") == Some(true) {
+                        skipped.collider += 1;
+                        continue;
+                    }
+                    if f.bool("render") == Some(false) {
+                        skipped.not_drawn += 1;
+                        continue;
+                    }
+                    if f.bool("isTransformOnly") == Some(true) {
+                        skipped.transform_only += 1;
                         continue;
                     }
                     let Some(transform) = f.mat4("transform") else {
+                        skipped.unplaceable += 1;
                         continue;
                     };
                     let shader = f.str("shaderName").unwrap_or("Mesh").to_string();
@@ -450,6 +483,7 @@ impl Level {
                 // with `CloudFinTex` as their alpha texture.
                 "CloudCard" => {
                     let (Some(mesh), Some(transform)) = (non_empty(f.str("meshName")), f.mat4("transform")) else {
+                        skipped.unplaceable += 1;
                         continue;
                     };
                     made.objects.insert(node, vec![placed.len()]);
@@ -536,9 +570,11 @@ impl Level {
         // shaded like terrain of the material's id.
         for (node, f) in beamos {
             let (Some(mesh), Some(transform)) = (non_empty(f.str("meshName")), f.mat4("transform")) else {
+                skipped.unplaceable += 1;
                 continue;
             };
             let Some(mat) = f.u32("materialBstGuid").and_then(|g| materials_by_guid.get(&g)) else {
+                skipped.without_material += 1;
                 continue;
             };
             let custom = mat.bool("useCustomShader").unwrap_or(false);
@@ -633,6 +669,7 @@ impl Level {
         Self {
             info,
             objects: placed,
+            skipped,
             terrain_materials,
             waters,
             plants,
@@ -688,15 +725,46 @@ mod tests {
         assert_eq!(ShaderFamily::from_shader("MeshAlphaOpaqueShadows"), ShaderFamily::Hidden);
     }
 
-    #[test]
-    fn homes_gates_stand_open() {
-        let Some(root) = crate::testing::game_root("homes_gates_stand_open") else { return };
+    fn home() -> Option<Level> {
+        let root = crate::testing::game_root("home")?;
         let install = crate::game::install::GameInstall::open(&root).expect("install opens");
         let info = install.levels.iter().find(|i| i.id == "CandleSpace").expect("Home");
-        let level = Level::load(info).expect("loads");
-        let arches: Vec<_> = level.objects.iter().filter(|o| o.mesh.starts_with("LevelGates") && o.mesh.ends_with("_02a")).collect();
-        assert!(arches.len() >= 5 && arches.iter().all(|o| o.enabled));
-        assert!(level.objects.iter().filter(|o| o.mesh.starts_with("LevelGates") && o.mesh.ends_with("_02b")).all(|o| !o.enabled));
+        Some(Level::load(info).expect("loads"))
+    }
+
+    /// Each arch of Home's gates stands on a base of rocks that the level never switches off.
+    #[test]
+    fn homes_gates_stand_on_their_rocks() {
+        let Some(level) = home() else { return };
+        let of = |tail: &str| -> Vec<&PlacedObject> { level.objects.iter().filter(|o| o.mesh.starts_with("LevelGates") && o.mesh.ends_with(tail)).collect() };
+        let (arches, bases) = (of("_02a"), of("_02b"));
+        assert!(arches.len() >= 5 && arches.iter().all(|o| o.enabled), "the arches of the unlocked realms stand");
+        assert_eq!(arches.len(), bases.len(), "a base for each arch");
+        assert!(bases.iter().all(|o| o.enabled && o.beamo), "the bases are always there");
+        for arch in arches {
+            let at = arch.transform.w_axis.truncate();
+            let base = bases.iter().find(|b| b.mesh.replace("_02b", "_02a") == arch.mesh).expect("the arch's own base");
+            assert!(base.transform.w_axis.truncate().distance(at) < 0.1, "{} sits where its arch does", base.mesh);
+        }
+    }
+
+    /// Every mesh object in a level's file is either placed or counted as left out, for a spread of
+    /// levels, and none is left out for want of a name, a place or a material.
+    #[test]
+    fn every_mesh_object_is_placed_or_counted() {
+        let Some(root) = crate::testing::game_root("every_mesh_object_is_placed_or_counted") else { return };
+        let install = crate::game::install::GameInstall::open(&root).expect("install opens");
+        for info in install.levels.iter().step_by(3).chain(install.level("CandleSpace")) {
+            let data = std::fs::read(info.dir.join("Objects.level.bin")).expect("reads");
+            let objects = tgcl::parse(&data).expect("parses");
+            let in_file = objects.iter().filter(|o| matches!(o.class.as_str(), "LevelMesh" | "Beamo" | "BeamoDecal" | "CloudCard")).count();
+            let level = Level::from_objects(info.clone(), &objects);
+            // Flames, candles and portal cards are made from other classes.
+            let placed = level.objects.iter().filter(|o| o.mesh != PORTAL_CARD && o.shader != crate::game::flames::FLAME && o.shader != crate::game::flames::CANDLE).count();
+            let s = level.skipped;
+            assert_eq!(placed + s.total(), in_file, "{}: {in_file} in the file, {placed} placed, {s:?} left out", info.id);
+            assert_eq!((s.unnamed, s.unplaceable, s.without_material), (0, 0, 0), "{}: left out for want of a name, a place or a material", info.id);
+        }
     }
 
     #[test]

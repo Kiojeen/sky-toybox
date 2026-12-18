@@ -151,6 +151,32 @@ Useful classes beyond geometry:
 | `FlowerPatch` | Grass blades and flowers, see below |
 | `BirdV2`, `Crab`, `Jellyfish`, `BirdFlock` | Spawners of creatures, by mesh name |
 
+### What a level's loader places, and what it leaves out
+
+`Level::from_objects` makes a placed object of every `LevelMesh`, `Beamo`, `BeamoDecal` and `CloudCard`,
+and counts the rest in `Level::skipped`. Across all 117 levels (December 2026) it leaves out
+nothing for want of a mesh name, a transform or a material, and no mesh file is missing. What it
+skips is by design and each has a count:
+
+| Left out | Why | Largest levels |
+| :-- | :-- | :-- |
+| `isInvisibleColliderOnly` | A shape for walking on, no picture | Night_GO_Tree 87, Night_GO_City 81, MainStreet_FunArmada 76 |
+| `render` off | The game does not draw it. Mostly helper cubes (`Cube`, `DCube`), some named meshes such as stairs or a bell that are probably stand-ins for a collision shape | Dawn_TrialsEarth 281, RainShelter 95, Season24Void1 62 |
+| `isTransformOnly` | A place that other things hang on | Night_Jumble 31, Dawn 26 |
+
+Objects that are placed but switched off at the start (`enabled` off) are a different thing: a seasonal
+or scripted scene, brought by the events of `docs/lighting.md`. Home has 689 of 945 off.
+
+The `Beamo` class is baked scenery and is never switched by an event: nothing in Home refers to one.
+That matters for Home's gates. Each of the five arches (`LevelGates<World>_02a`, a `LevelMesh` that
+the file leaves off until the realm is unlocked) stands on a base of rocks (`_02b`, a `Beamo` in the
+same place; its mesh reaches from 0.3 m under their shared origin to 1.3 m over it, and the
+arch's feet start 0.7 m over it, so the two overlap). The
+bases are there for everyone, so an arch without them hangs in the air with its picture floating
+between two legs. The app once turned the bases off as "loose rocks of a locked gate"; they are the
+gate's feet. The Dawn gate (`LevelGatesDawn_01`) and the Storm gate (`LevelGatesStorm_02` with its doors)
+are one piece each and stand on the ground.
+
 ### Grass and flowers
 
 3,158 `FlowerPatch` objects in 70 levels. Each is a volume (`shape`: 0 whole level, 1 sphere, 2 box;
