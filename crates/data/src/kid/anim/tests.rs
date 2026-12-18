@@ -330,6 +330,37 @@ mod own_tests {
         let hip = place(&w, "M_hip").y - rest.hip_height();
         assert!((hip - 0.1 * rest.hip_height()).abs() < 0.02, "{hip}");
     }
+
+    /// `cargo test --profile quick -p data sampling_costs -- --ignored --nocapture`: what posing
+    /// one kid costs per frame, alone and with a clip faded in. Prints a checksum of the matrices
+    /// so a change that is meant to be exact can be shown to be.
+    #[test]
+    #[ignore = "a measurement"]
+    fn sampling_costs() {
+        let Some((mut lib, bones)) = library("sampling_costs") else { return };
+        let entries: Vec<_> = lib.all_entries.iter().filter(|e| e.frame_count() > 8).take(6).cloned().collect();
+        let calls = 3000;
+        // The packs are read on first use; that is not what a frame pays.
+        for e in &entries {
+            let clip = ClipSample { entry: e, secs: 0.0, looping: true, held: None, effects: true };
+            lib.sample_layers(&bones, &clip, &[]).unwrap();
+        }
+        for with_fade in [false, true] {
+            let mut sum = 0u64;
+            let start = std::time::Instant::now();
+            for i in 0..calls {
+                let clip = ClipSample { entry: &entries[i % 6], secs: i as f32 * 0.0137, looping: true, held: None, effects: true };
+                let fade = ClipSample { entry: &entries[(i + 1) % 6], secs: i as f32 * 0.011, looping: true, held: None, effects: true };
+                let layers = [(&fade, 0.3)];
+                let (skin, world, _) = lib.sample_layers(&bones, &clip, if with_fade { &layers } else { &[] }).unwrap();
+                for m in skin.iter().chain(&world) {
+                    sum = m.to_cols_array().iter().fold(sum, |s, v| s.wrapping_mul(31).wrapping_add(v.to_bits() as u64));
+                }
+            }
+            let each = start.elapsed().as_secs_f64() * 1e6 / calls as f64;
+            eprintln!("{} clip: {each:.1} us a pose, checksum {sum}", if with_fade { "crossfaded" } else { "plain" });
+        }
+    }
 }
 
 mod size_tests {

@@ -88,11 +88,6 @@ pub(super) fn pose_matrices(
         return (Vec::new(), Vec::new());
     }
 
-    let mut bind_world = vec![Mat4::IDENTITY; n];
-    for (i, b) in bones.iter().enumerate() {
-        bind_world[i] = b.inv_bind.inverse();
-    }
-
     // Map animation bones by name when valid names are available so subset rigs align cleanly.
     let valid_names = anim_bone_names.iter().filter(|s| !s.is_empty()).count() * 2 >= anim_bone_names.len().max(1);
     let mut name_map: HashMap<&str, usize> = HashMap::new();
@@ -134,9 +129,10 @@ pub(super) fn pose_matrices(
                     parent_mat * Mat4::from_scale_rotation_translation(t.scale, t.rot, t.pos)
                 }
             }
+            // A bone the clip does not move stays as it is bound; only these need the inverse.
             (None, _) => match bones[i].parent {
-                Some(p) if p < n => parent_mat * bones[p].inv_bind * bind_world[i],
-                _ => bind_world[i],
+                Some(p) if p < n => parent_mat * bones[p].inv_bind * bones[i].inv_bind.inverse(),
+                _ => bones[i].inv_bind.inverse(),
             },
         };
     }

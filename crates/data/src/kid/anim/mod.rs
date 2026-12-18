@@ -150,6 +150,9 @@ pub struct AnimLibrary {
     rest: Option<Arc<Rest>>,
     /// How each clip played so far meets its own start, by (pack, first key, last key).
     seams: HashMap<(String, u32, u32), LoopSeam>,
+    /// Where each bone of a pack is in another pack's list, by the two pack names. Worked out
+    /// once: a crossfade needs it every frame.
+    bone_maps: HashMap<String, HashMap<String, Arc<[Option<u16>]>>>,
     pub curated_entries: Vec<AnimEntryMeta>,
     pub all_entries: Vec<AnimEntryMeta>,
     /// Deduped browser tiles (sequences collapsed; internal parts hidden).
@@ -195,6 +198,7 @@ impl AnimLibrary {
             loaded_packs: HashMap::new(),
             rest: None,
             seams: HashMap::new(),
+            bone_maps: HashMap::new(),
             curated_entries,
             all_entries,
             browser_items,
@@ -323,10 +327,13 @@ impl AnimLibrary {
         for (other, w, theirs) in mixed {
             let Some(other_pack) = self.loaded_packs.get(&other.entry.pack_name) else { continue };
             // Packs order their bones differently, so match them by name.
-            let names = other_pack.bone_names.iter().map(String::as_str);
-            let by_name: HashMap<&str, &LocalTransform> = names.zip(&theirs).filter(|(n, _)| !n.is_empty()).collect();
-            for (l, name) in locals.iter_mut().zip(&pack.bone_names) {
-                if let Some(o) = by_name.get(name.as_str()) {
+            let map = self.bone_maps.entry(clip.entry.pack_name.clone()).or_default();
+            let map = match map.get(&other.entry.pack_name) {
+                Some(m) => m.clone(),
+                None => map.entry(other.entry.pack_name.clone()).or_insert_with(|| bone_map(pack, other_pack)).clone(),
+            };
+            for (l, from) in locals.iter_mut().zip(map.iter()) {
+                if let Some(o) = from.and_then(|i| theirs.get(i as usize)) {
                     l.scale = l.scale.lerp(o.scale, w);
                     l.rot = l.rot.slerp(o.rot, w);
                     l.pos = l.pos.lerp(o.pos, w);
@@ -409,6 +416,15 @@ impl AnimLibrary {
                 .collect(),
         )
     }
+}
+
+/// For each bone of `pack`, the place of the bone of that name in `other`, when it has one. A
+/// name that appears twice in `other` counts for its last place, as a map built from the names
+/// would have it.
+fn bone_map(pack: &LoadedAnimPack, other: &LoadedAnimPack) -> Arc<[Option<u16>]> {
+    let by_name: HashMap<&str, u16> =
+        other.bone_names.iter().enumerate().filter(|(_, n)| !n.is_empty()).map(|(i, n)| (n.as_str(), i as u16)).collect();
+    pack.bone_names.iter().map(|n| by_name.get(n.as_str()).copied()).collect()
 }
 
 /// The bones of the body's core: hips, spine, neck and head. The clips of the game carry scale
