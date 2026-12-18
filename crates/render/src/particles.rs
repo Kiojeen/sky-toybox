@@ -96,7 +96,7 @@ pub fn extract_outfit_fx(
     let mut out = Vec::new();
     let nl = item.raw.name.to_ascii_lowercase();
 
-    if slot == OutfitSlot::Wing && !stars.is_empty() && item.raw.wing_star.as_deref().is_some_and(|n| !n.is_empty() && n != "None") {
+    if slot == OutfitSlot::Wing && !stars.is_empty() {
         let scale = item.raw.wing_star_scale.unwrap_or(1.0).clamp(0.4, 2.0) * STAR_SIZE;
         let chest = find_bone_bind_pos(&mesh.bones, "M_chest").unwrap_or(Vec3::new(0.0, 9.58, -0.68));
         // Where the cloth is at the back, found from the cape itself: the cape is thicker than the

@@ -323,6 +323,12 @@ impl RawOutfitDef {
         0.0
     }
 
+    /// The emblem on the back of a cape. Every cape has levels, and one that names no emblem of its
+    /// own has the plain diamond.
+    pub fn cape_star(&self) -> &str {
+        self.wing_star.as_deref().filter(|n| !n.is_empty() && *n != "None").unwrap_or("Diamond")
+    }
+
     pub fn wing_star_tint_rgb(&self) -> [f32; 3] {
         if let Some(arr) = &self.wing_star_colors
             && let Some(hsv) = arr
@@ -337,5 +343,23 @@ impl RawOutfitDef {
                 return hsv_deg_pct_to_rgb(h, s, v);
             }
         [1.0, 0.90, 0.56]
+    }
+}
+
+#[cfg(test)]
+mod cape_star_tests {
+    use super::*;
+
+    fn cape(star: &str) -> RawOutfitDef {
+        serde_json::from_str(&format!(r#"{{"name":"X"{star}}}"#)).unwrap()
+    }
+
+    /// Every cape has levels: one that names no emblem has the plain diamond.
+    #[test]
+    fn a_cape_without_an_emblem_has_the_plain_diamond() {
+        assert_eq!(cape("").cape_star(), "Diamond");
+        assert_eq!(cape(r#","wingStar":"None""#).cape_star(), "Diamond");
+        assert_eq!(cape(r#","wingStar":"""#).cape_star(), "Diamond");
+        assert_eq!(cape(r#","wingStar":"Bat""#).cape_star(), "Bat");
     }
 }
