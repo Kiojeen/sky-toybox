@@ -88,18 +88,6 @@ impl Director {
         parts.join("; ")
     }
 
-    /// Puts a suggested look on a kid, but for the locked slots.
-    fn put_on(kid: &mut Kid, c: &AssetCatalog, look: &OutfitSuggestion, locked: &HashSet<OutfitSlot>) {
-        for (slot, &i) in &look.slots {
-            if !locked.contains(slot) {
-                closet::wear(kid, &c.items[i]);
-            }
-        }
-        for d in look.dyes.iter().filter(|d| !locked.contains(&d.slot)) {
-            kid.outfit.primary.insert(d.slot, d.rgb);
-        }
-    }
-
     pub fn suggest(&mut self, s: Suggest) -> Result<Reply> {
         let scene = self.scene_or_only(s.scene.as_ref())?;
         let id = self.kid_id(scene, &s.kid)?;
@@ -184,7 +172,7 @@ impl Director {
         }
         if let Some(l) = worn_look {
             let kid = self.scene_mut(scene)?.kid_mut(id).context("the kid is gone")?;
-            Self::put_on(kid, &c, &l, &locked);
+            closet::put_on(kid, &c, &l, &locked);
             let _ = write!(out, "Wearing {} now:{}", l.title, Self::outfit_text(&c, kid));
         }
         if let Some(i) = worn_piece {

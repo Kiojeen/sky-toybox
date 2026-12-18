@@ -1,6 +1,6 @@
 //! Outfits that go together: whole looks, single pieces, and looks around a colour.
 
-use super::closet::{self, starter};
+use super::closet::{self, put_on, starter};
 use super::tiles::{colour, item_face};
 use crate::core::project::{Kid, Outfit};
 use crate::core::{Cx, Library};
@@ -49,17 +49,6 @@ type Dyes = HashMap<OutfitSlot, [f32; 3]>;
 
 fn worn(kid: &Kid, c: &AssetCatalog) -> (Slots, Dyes) {
     (kid.outfit.indices(c), kid.outfit.primary.iter().map(|(s, d)| (*s, *d)).collect())
-}
-
-fn put_on(kid: &mut Kid, c: &AssetCatalog, look: &OutfitSuggestion, locked: &HashSet<OutfitSlot>) {
-    for (slot, &i) in &look.slots {
-        if !locked.contains(slot) {
-            closet::wear(kid, &c.items[i]);
-        }
-    }
-    for d in look.dyes.iter().filter(|d| !locked.contains(&d.slot)) {
-        kid.outfit.primary.insert(d.slot, d.rgb);
-    }
 }
 
 impl Suggest {

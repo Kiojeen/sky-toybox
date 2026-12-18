@@ -69,6 +69,18 @@ pub fn wear(kid: &mut Kid, item: &OutfitItem) {
     kid.outfit.secondary.remove(&item.slot);
 }
 
+/// Puts a suggested look on a kid, but for the locked slots.
+pub fn put_on(kid: &mut Kid, c: &AssetCatalog, look: &suggest::OutfitSuggestion, locked: &std::collections::HashSet<OutfitSlot>) {
+    for (slot, &i) in &look.slots {
+        if !locked.contains(slot) {
+            wear(kid, &c.items[i]);
+        }
+    }
+    for d in look.dyes.iter().filter(|d| !locked.contains(&d.slot)) {
+        kid.outfit.primary.insert(d.slot, d.rgb);
+    }
+}
+
 /// The slot's "nothing" piece, where the game has one.
 pub fn nothing(c: &AssetCatalog, slot: OutfitSlot) -> Option<&OutfitItem> {
     c.by_slot.get(&slot)?.iter().map(|&i| &c.items[i]).find(|i| slot.is_none_item(i))
