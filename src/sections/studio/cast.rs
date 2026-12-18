@@ -252,6 +252,9 @@ impl Cast {
         let title = cx.lib.level(&level.id).map_or_else(|| level.id.clone(), |l| l.title.clone());
         let n = stage.set().pieces().len();
         ui.add_space(space::S);
+        if let Some(level) = &mut cx.session.project.scene_mut().level {
+            ui.checkbox(&mut level.icy, "Icy ground").on_hover_text("When walking as the kid, all the ground is ice, to try the slide anywhere. The game's own ice slides without this.");
+        }
         fold(ui, &format!("{title} ({n} pieces)"), false, |ui| {
             if n == 0 {
                 hint(ui, if stage.set().failed().is_some() { "The level did not load." } else { "Loading." });

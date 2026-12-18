@@ -118,6 +118,8 @@ pub struct Input {
     pub dive_held: bool,
     /// The cape never runs out of light.
     pub endless_flaps: bool,
+    /// All the ground is ice, as the scene's "Icy ground" says.
+    pub icy_ground: bool,
 }
 
 /// The kid while the user walks it.
@@ -143,6 +145,7 @@ fn keys(ctx: &egui::Context) -> Input {
             glide_toggle_just_pressed: i.key_pressed(F),
             dive_held: i.key_down(C),
             endless_flaps: false,
+            icy_ground: false,
         }
     })
 }
@@ -215,6 +218,7 @@ impl Stage {
     pub fn step_walk(&mut self, project: &mut Project, lib: &Library, input: &Input, sounds_on: bool, dt: f32) {
         let Some(mut w) = self.walk.take() else { return };
         let level_surface = project.scene().level.as_ref().map_or(Surface::Earth, |l| Surface::of_level(&l.id));
+        let input = &Input { icy_ground: input.icy_ground || project.scene().level.as_ref().is_some_and(|l| l.icy), ..*input };
         let Some(k) = project.scene_mut().kid_mut(w.kid) else { return };
         let before = w.shown();
         w.step(dt, self.camera.yaw, self.camera.pitch, input, &*self, &lib.feet);

@@ -60,12 +60,15 @@ impl AvatarRenderState {
         self.map_ground_without(x, z, max_y, skip).map(|g| g.0)
     }
 
-    /// The ground at `(x, z)` below `max_y`, and the kind of ground the part it is in suggests
-    /// by the name of its mesh and texture.
+    /// The ground at `(x, z)` below `max_y`, and the kind of ground the part it is in suggests:
+    /// the terrain material of the level's ground, or the names of its mesh and texture.
     pub fn map_ground_at(&self, x: f32, z: f32, max_y: f32) -> Option<(f32, Option<Surface>)> {
         let (y, part) = self.map_ground_without(x, z, max_y, &[])?;
         let mp = &self.map_parts[part];
-        Some((y, Surface::of_name(&mp.diffuse_tex_name).or_else(|| Surface::of_name(&mp.name))))
+        // The level's own ground is told by its terrain material, which is how the game has ice
+        // and snow apart; anything else by the names of its texture and mesh.
+        let surface = Surface::of_terrain_part(&mp.name).or_else(|| Surface::of_name(&mp.diffuse_tex_name)).or_else(|| Surface::of_name(&mp.name));
+        Some((y, surface))
     }
 
     /// The height of the ground, and the index of the part that has it.

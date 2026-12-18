@@ -27,6 +27,8 @@ pub(super) struct Shot {
 pub(super) enum Ask {
     Play(Shot),
     Wind { level: f32, bright: f32 },
+    /// The loop of a slide, which plays while `level` is above nothing.
+    Slide { pcm: Option<Arc<Pcm>>, level: f32, pitch: f32 },
     Hush,
 }
 
@@ -67,6 +69,12 @@ pub(super) struct Engine {
     /// Low-pass memory of the wind, left and right.
     lp: [f32; 2],
     rng: u32,
+    /// The slide's loop, where it is in it, and how loud it is and should be.
+    slide: Option<Arc<Pcm>>,
+    slide_at: f64,
+    slide_pitch: f32,
+    slide_level: f32,
+    slide_want: f32,
 }
 
 impl Engine {
@@ -88,6 +96,11 @@ impl Engine {
             want_bright: 0.0,
             lp: [0.0; 2],
             rng: 0x9e37_79b9,
+            slide: None,
+            slide_at: 0.0,
+            slide_pitch: 1.0,
+            slide_level: 0.0,
+            slide_want: 0.0,
         };
         (engine, tx, spent)
     }
@@ -106,11 +119,31 @@ impl Engine {
             match ask {
                 Ask::Play(shot) => self.start(shot),
                 Ask::Wind { level, bright } => (self.want_level, self.want_bright) = (level, bright),
+                Ask::Slide { pcm, level, pitch } => {
+                    let same = match (&pcm, &self.slide) {
+                        (Some(a), Some(b)) => Arc::ptr_eq(a, b),
+                        (None, None) => true,
+                        _ => false,
+                    };
+                    if !same
+                        && let Some(old) = self.slide.take()
+                        && let Err(TrySendError::Full(p) | TrySendError::Disconnected(p)) = self.spent.try_send(old)
+                    {
+                        std::mem::forget(p);
+                    }
+                    if !same {
+                        self.slide = pcm;
+                        self.slide_at = 0.0;
+                    }
+                    self.slide_want = if level.is_finite() { level.clamp(0.0, 1.3) } else { 0.0 };
+                    self.slide_pitch = if pitch.is_finite() { pitch.clamp(0.5, 2.0) } else { 1.0 };
+                }
                 Ask::Hush => {
                     for v in &mut self.voices {
                         Self::finish(&self.spent, v);
                     }
                     self.want_level = 0.0;
+                    self.slide_want = 0.0;
                 }
             }
         }
@@ -240,6 +273,24 @@ impl Live for Engine {
             } else {
                 self.lp = [0.0; 2];
             }
+            // The slide eases in and out over a fifth of a second, and its loop goes round.
+            let k = 1.0 / (0.2 * rate);
+            self.slide_level += (self.slide_want - self.slide_level) * k;
+            if let (Some(pcm), true) = (&self.slide, self.slide_level > 0.002) {
+                let frames = pcm.frames() as f64;
+                if frames > 2.0 {
+                    if self.slide_at + 1.0 >= frames {
+                        self.slide_at -= frames - 1.0;
+                    }
+                    let a = tap(pcm, self.slide_at, 0);
+                    let b = if pcm.channels > 1 { tap(pcm, self.slide_at, 1) } else { a };
+                    let step = f64::from(pcm.sample_rate.max(1)) / f64::from(rate) * f64::from(self.slide_pitch);
+                    let g = self.slide_level.min(1.0) * 0.45;
+                    l += a * g;
+                    r += b * g;
+                    self.slide_at += step;
+                }
+            }
             // Soft ceiling, so that many steps at once do not clip.
             frame[0] += soft(l);
             frame[1] += soft(r);
@@ -247,7 +298,7 @@ impl Live for Engine {
     }
 
     fn sounding(&self) -> bool {
-        self.level > 0.001 || self.want_level > 0.0 || self.voices.iter().any(|v| v.pcm.is_some()) || self.grains.iter().any(|g| g.pcm.is_some())
+        self.level > 0.001 || self.want_level > 0.0 || self.slide_want > 0.0 || self.slide_level > 0.002 || self.voices.iter().any(|v| v.pcm.is_some()) || self.grains.iter().any(|g| g.pcm.is_some())
     }
 }
 

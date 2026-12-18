@@ -369,6 +369,53 @@ fn movement_in_pictures() {
     }
 }
 
+/// A kid running onto ice, sliding, steering, hopping and sliding off it, from the side, with the
+/// glow, the ripples and the spray. Writes to `TOYBOX_SHOT_DIR`.
+#[test]
+#[ignore = "for looking at"]
+fn a_slide_in_pictures() {
+    if std::env::var_os("TOYBOX_SHOT_DIR").is_none() {
+        return;
+    }
+    let Some(mut b) = bench("slide pictures") else { return };
+    b.project.scene_mut().pedestal = false;
+    b.frame(0.016);
+    b.stage.toggle_walk(&mut b.project);
+    let go = |forward: f32, right: f32, icy: bool| play::Input { forward, right, icy_ground: icy, ..Default::default() };
+    let plan: Vec<(&str, play::Input, f32, f32)> = vec![
+        ("run", play::Input { sprint: true, ..go(1.0, 0.0, false) }, 1.4, 0.2),
+        ("onto-ice", play::Input { sprint: true, ..go(1.0, 0.0, true) }, 1.2, 0.1),
+        ("slide", go(1.0, 0.0, true), 1.0, 0.2),
+        ("steer", go(1.0, 1.0, true), 1.6, 0.2),
+        ("coast", go(0.0, 0.0, true), 0.8, 0.2),
+        ("hop", play::Input { jump_just_pressed: true, ..go(0.0, 0.0, true) }, 0.02, 0.1),
+        ("air", go(0.0, 0.0, true), 0.9, 0.15),
+        ("again", go(0.0, 0.0, true), 0.6, 0.2),
+        ("off-ice", go(0.0, 0.0, false), 1.6, 0.15),
+    ];
+    let mut n = 0;
+    for (name, input, secs, every) in plan {
+        let mut next = 0.0;
+        let mut t = 0.0;
+        while t < secs {
+            b.stage.step_walk(&mut b.project, &b.lib, &input, true, 1.0 / 60.0);
+            let mut show = b.frame(1.0 / 60.0);
+            t += 1.0 / 60.0;
+            if t >= next {
+                next += every;
+                let at = Vec3::from(b.project.kid().unwrap().at.offset);
+                show.camera.target = at + Vec3::Y * 5.0;
+                (show.camera.yaw, show.camera.pitch, show.camera.distance) = (0.9, 0.35, 34.0);
+                b.shot(&show, &format!("slide-{n:03}-{name}"));
+                n += 1;
+            }
+            if input.jump_just_pressed {
+                break;
+            }
+        }
+    }
+}
+
 /// Each single pose the game keeps for flying, on its own, from the side. Writes to `TOYBOX_SHOT_DIR`.
 #[test]
 #[ignore = "for looking at"]
