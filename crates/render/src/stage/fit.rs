@@ -558,7 +558,7 @@ pub(super) fn compute_bind_adjusted_geometry(
 /// A worn umbrella hangs folded. Its mesh stores the canopy half open, so pose it with the held
 /// frame of `UmbrellaStayClosed` (`umbrellaCloseHold`) from the clip in its own skeleton.
 pub(super) fn folded_prop_skin(slot: OutfitSlot, item: &OutfitItem, mesh: &GameMesh) -> Option<Vec<Mat4>> {
-    if slot != OutfitSlot::Prop || !item.raw.shows_on_back() || !item.raw.stays_closed_on_back() {
+    if slot != OutfitSlot::Prop || !item.folds_on_back() {
         return None;
     }
     embedded_frame_skin(mesh, item.folded_frame())

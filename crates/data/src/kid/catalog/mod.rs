@@ -108,9 +108,19 @@ pub struct OutfitItem {
 
 impl OutfitItem {
     /// Frame of the prop's own clip it keeps while stowed. Umbrellas fold to `umbrellaCloseHold`,
-    /// which matches the first frame of their clip.
+    /// which matches the first frame of their clip; a piano or xylophone is folded at the start
+    /// of its take-out clip.
     pub fn folded_frame(&self) -> u32 {
-        self.prop_clip.and_then(|m| m.closed_hold).unwrap_or(0)
+        let marks = self.prop_clip.unwrap_or_default();
+        if self.raw.stays_closed_on_back() { marks.closed_hold.or(marks.stowed) } else { marks.stowed.or(marks.closed_hold) }.unwrap_or(0)
+    }
+
+    /// The prop's own skeleton has a clip that folds it for the back, so the mesh as stored (often
+    /// half open, or standing on its end) is not how it is carried.
+    pub fn folds_on_back(&self) -> bool {
+        self.slot == OutfitSlot::Prop
+            && self.raw.shows_on_back()
+            && self.prop_clip.is_some_and(|m| m.stowed.is_some() || (self.raw.stays_closed_on_back() && m.closed_hold.is_some()))
     }
 
     /// Umbrellas (and any prop whose clip opens on take-out and stays closed on the back) can be
@@ -221,7 +231,7 @@ impl AssetCatalog {
 
             by_name.insert(raw.name.clone(), id);
             by_slot.entry(slot).or_default().push(id);
-            let raw_mesh = raw.mesh.clone();
+            let prop_clip = prop_clip_marks.find(&raw.mesh, raw.take_out_anim_seq.as_deref());
             items.push(OutfitItem {
                 id,
                 slot,
@@ -232,7 +242,7 @@ impl AssetCatalog {
                 swatch_rgb: initial_rgb,
                 accent_rgb,
                 swatch_resolved: false,
-                prop_clip: prop_clip_marks.get(&raw_mesh).copied(),
+                prop_clip,
             });
         }
 

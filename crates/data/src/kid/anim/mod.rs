@@ -19,7 +19,7 @@ use crate::kid::motion::Rest;
 pub use browse::{AnimBrowserItem, AnimSeqPhase, AnimSequence, level_of_name};
 use browse::{build_browser_items, build_curated_browser_items, build_curated_entries, classify_anim, humanize_anim_name, is_internal_variant};
 pub use levels::{EmoteFamily, EmoteLevel, group_emotes};
-pub use list::{PropClipMarks, find_animation_list, parse_animation_list, parse_prop_clip_marks};
+pub use list::{PropClipMarks, PropClipTable, find_animation_list, parse_animation_list, parse_prop_clip_marks};
 pub use own::{CLIP_RATE, OWN_PACK, own_clip, own_id};
 pub use pack::{parse_animpack_bytes, parse_animpack_file};
 use pack::{read_f32, read_len_string, read_pos, read_quat_u16, read_vec3_f32, walk_bins};
