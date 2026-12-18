@@ -30,6 +30,38 @@ Not done: the renderer keeps instruments on the back, whatever the kid does. A k
 therefore holds nothing. The prop would have to follow a hand bone, as the umbrella does when it is
 held open.
 
+## Props stowed on the back
+
+How the game seats a prop that rides on the back (read from the game's attach routine, which takes the
+item's three numbers and a bone):
+
+* The bone is the cape root (`M_WingBRoot`). The origin is `propOffset` taken in that bone's frame, whose
+  X runs down the cape, Y sideways and Z toward the front, so the usual negative Z puts the prop behind
+  the cape root. The turn is `propRot` in degrees as Z, then Y, then X, applied in that frame. A mesh of
+  a prop without a skeleton is then given a fixed swap of axes (its X sideways, its Y up the back, its
+  Z away from the back), so a harp or guitar authored upright and facing out lies flat with its face
+  showing and `propRot.z` is how far it is slung across the back: 45 degrees for the guitars and lutes.
+  The three values add up over every equipped item, as the other outfit offsets do.
+* A prop with a skeleton of its own (umbrellas, pianos, the xylophone, the clapboard) keeps a clip in
+  its mesh. The mesh stores the pose the artists modelled, not the carried one: the second piano
+  stands with its lid open 4 to 6 units off the back. It is carried folded, in the pose its take-out
+  clip starts from (frame 1 of the piano, 0 for umbrellas, where the close hold is the same pose). The
+  hold frame named for the put-back falls one frame short of closed in the pianos, so the start of the
+  take-out is the frame to use. Reskinned pianos carry no clip list of their own and share the take-out
+  of the first by name (`PianoTakeOut` / `pianoTakeOutProp`).
+* Folded in its clip, the piano is 4.6 wide, 3.2 tall and 2.2 deep, and with its offset of 1.5 behind the
+  root its back face lies on the cape root: the numbers were made for that pose. In the stored open pose
+  it reaches 6.3 units behind the back.
+* Umbrellas are the exception: seated with the axis swap they stand up through the head, and without
+  it they lie slung across the back with the hook on the shoulder and the Lily pad flat on the back, as
+  in the game. Their meshes are modelled lying along the cape's Y. Everything else seen so far follows
+  the swap.
+* Not settled: the xylophone folds to a slab thin along its own Y, which the swap stands on edge, so it
+  juts out 2.8 units like a shelf; a few props that are not instruments or umbrellas (the flag, the pony and the
+  message bottle) show their meshes far from the back. Whether the game does the same is
+  not known. Held in the hands the game uses the hand tip bones (`R_handTip`, `L_handTip` for a
+  left-handed prop) with a fixed turn of their own; the app does that for umbrellas only.
+
 ## Placeables worn on the back
 
 197 props in `OutfitDefs.json` carry `usePlaceableMesh`: the outfit row only names a placeholder sack

@@ -210,7 +210,7 @@ impl AvatarRenderState {
             // ships a skeleton, it is not a worn character rig — hang it, don't skin it.
             let is_back_prop = slot == OutfitSlot::Prop && item.raw.shows_on_back();
             let is_rigged = !is_back_prop && is_character_rig(&mesh) && has_vertex_weights;
-            let seat_in_bone_frame = is_back_prop && folded_prop_skin(slot, item, &mesh).is_some();
+            let seat_in_bone_frame = is_back_prop && item.raw.stays_closed_on_back() && folded_prop_skin(slot, item, &mesh).is_some();
             let model_matrix = if seat_in_bone_frame {
                 folded_prop_world_matrix(cape_mount.bone_bind, &combine)
             } else if is_back_prop {

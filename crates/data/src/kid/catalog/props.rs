@@ -155,4 +155,31 @@ mod tests {
         assert_eq!((harp.name.as_str(), harp.pack_name.as_str()), ("harpTakeOut", "CharKidAnimProps"));
         eprintln!("{} missing: {:?}", missing.len(), missing);
     }
+
+    /// Every prop the closet shows on the back says where: an offset in the cape's frame, and for
+    /// the ones with a skeleton of their own, the frame of their clip that stows them.
+    #[test]
+    fn every_back_prop_resolves_where_it_is_stowed() {
+        let Some(root) = crate::testing::game_root("every_back_prop_resolves_where_it_is_stowed") else { return };
+        let catalog = AssetCatalog::load(&root).unwrap();
+        let (mut on_back, mut folding) = (0, 0);
+        for it in catalog.items.iter().filter(|i| i.slot == OutfitSlot::Prop && i.raw.in_closet && i.raw.shows_on_back()) {
+            on_back += 1;
+            let off = it.raw.prop_offset.unwrap_or_else(|| panic!("{} has no propOffset", it.name));
+            // Offsets are in the cape root bone's frame, in metres of the rig: a few units at most.
+            assert!(off.iter().all(|v| v.abs() < 12.0), "{}: propOffset {off:?}", it.name);
+            if it.folds_on_back() {
+                folding += 1;
+                let marks = it.prop_clip.expect("marks");
+                assert!(marks.stowed.is_some() || marks.closed_hold.is_some(), "{} has no stowed frame", it.name);
+            }
+        }
+        // The pianos fold at the start of their take-out clip, umbrellas at their close hold.
+        let frame = |name: &str| catalog.items[catalog.by_name[name]].folded_frame();
+        assert_eq!(frame("CharSkyKid_Prop_APPiano_01"), 1);
+        assert_eq!(frame("CharSkyKid_Prop_APPiano_02"), 1);
+        assert_eq!(frame("CharSkyKid_Prop_Umbrella"), 48);
+        eprintln!("{on_back} props on the back, {folding} with a folding clip");
+        assert!(on_back > 150 && folding >= 10);
+    }
 }

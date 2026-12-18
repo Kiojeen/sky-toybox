@@ -111,30 +111,66 @@ pub struct PropClipMarks {
     pub open_hold: Option<u32>,
     /// The pose the prop keeps while stowed (`umbrellaCloseHold`, `...PutBackPropHold`).
     pub closed_hold: Option<u32>,
+    /// First frame of the take-out clip: the prop as it lay on the back before the kid reached for
+    /// it. A piano or xylophone folded flat starts there; the put-back hold frame of some packs
+    /// falls a frame before the clip has finished folding.
+    pub stowed: Option<u32>,
 }
 
-/// `PropClipMarks` for every prop pack in `AnimationList.dat`, keyed by pack (= mesh) name.
-pub fn parse_prop_clip_marks(path: &Path) -> Result<HashMap<String, PropClipMarks>> {
+/// What `AnimationList.dat` says about the clips rigged props carry.
+#[derive(Clone, Debug, Default)]
+pub struct PropClipTable {
+    by_pack: HashMap<String, PropClipMarks>,
+    /// The same marks by the lower-case name of the prop's take-out clip (`pianotakeoutprop`), for
+    /// reskins whose own mesh has no pack: a second piano folds like the first.
+    by_take_out: HashMap<String, PropClipMarks>,
+}
+
+impl PropClipTable {
+    /// The marks for a prop's mesh, or failing that those of the prop that shares its take-out
+    /// movement (`take_out` is the item's `takeOutAnimSeq`, as `PianoTakeOut`).
+    pub fn find(&self, mesh: &str, take_out: Option<&str>) -> Option<PropClipMarks> {
+        self.by_pack.get(mesh).copied().filter(|m| m.stowed.is_some() || m.closed_hold.is_some()).or_else(|| {
+            let key = format!("{}prop", take_out?.to_ascii_lowercase());
+            self.by_take_out.get(&key).copied()
+        }).or_else(|| self.by_pack.get(mesh).copied())
+    }
+}
+
+/// The marks of every prop pack in `AnimationList.dat`, by pack (= mesh) name and by take-out clip.
+pub fn parse_prop_clip_marks(path: &Path) -> Result<PropClipTable> {
     let bytes = std::fs::read(path)
         .with_context(|| format!("failed to read {}", path.display()))?;
-    let mut out: HashMap<String, PropClipMarks> = HashMap::new();
+    let mut table = PropClipTable::default();
+    // Per pack, the lower-case name of its take-out clip, to key the marks by once they are whole.
+    let mut take_outs: Vec<(String, String)> = Vec::new();
     walk_animation_list(&bytes, |line| {
         if line.pack.starts_with("CharKidAnim") {
             return;
         }
         let nl = line.name.to_ascii_lowercase();
-        if !nl.ends_with("hold") {
-            return;
-        }
-        let frame = line.f1_1.saturating_sub(1);
-        let marks = out.entry(line.pack).or_default();
-        if nl.contains("takeout") {
-            marks.open_hold.get_or_insert(frame);
-        } else if nl.contains("close") || nl.contains("putback") {
-            marks.closed_hold.get_or_insert(frame);
+        let marks = table.by_pack.entry(line.pack.clone()).or_default();
+        if nl.contains("takeout") && !nl.ends_with("hold") {
+            let first = line.f0_1.saturating_sub(1);
+            marks.stowed = Some(marks.stowed.map_or(first, |f| f.min(first)));
+            if nl.ends_with("prop") {
+                take_outs.push((line.pack, nl));
+            }
+        } else if nl.ends_with("hold") {
+            let frame = line.f1_1.saturating_sub(1);
+            if nl.contains("takeout") {
+                marks.open_hold.get_or_insert(frame);
+            } else if nl.contains("close") || nl.contains("putback") {
+                marks.closed_hold.get_or_insert(frame);
+            }
         }
     })?;
-    Ok(out)
+    for (pack, clip) in take_outs {
+        if let Some(marks) = table.by_pack.get(&pack) {
+            table.by_take_out.entry(clip).or_insert(*marks);
+        }
+    }
+    Ok(table)
 }
 
 /// `AnimationList.dat` under Sky's `data/assets` directory.
