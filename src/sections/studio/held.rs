@@ -51,7 +51,7 @@ pub fn show(ui: &mut egui::Ui, cx: &mut Cx, item: &OutfitItem) {
             }
         });
         if let Some((label, clips)) = play {
-            cx.act(Action::Emote { label, clips });
+            cx.act(Action::Emote { label, clips, effects: true });
         }
     });
 }

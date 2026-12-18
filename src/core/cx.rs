@@ -161,7 +161,7 @@ pub enum Action {
     /// Wear an item (by name) on the selected kid.
     Wear(String),
     /// Play clips on the selected kid.
-    Emote { label: String, clips: Vec<ClipRef> },
+    Emote { label: String, clips: Vec<ClipRef>, effects: bool },
     /// Put a world mesh (by name) in front of the camera.
     PlaceProp(String),
     OpenScene(u64),

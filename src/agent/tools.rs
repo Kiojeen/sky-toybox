@@ -188,6 +188,7 @@ fn all() -> Vec<Tool> {
                 "at": place("Where it stands"),
                 "facing": num("Degrees; 0 looks towards -Z, 90 towards -X"),
                 "emote": text("What it does when a shot gives it nothing"),
+                "level": num("The emote's level, 1 to 4: odd levels are its own animations, even ones the same with particle effects; find emotes lists what it has"),
             }), &[])),
         t("set_prop", "Prop", false, "Places a piece of scenery or a closet prop in a scene, or changes one.",
             object(json!({
@@ -227,6 +228,7 @@ fn all() -> Vec<Tool> {
                     "walk": yes("Walk and run along the path; false to glide along it, for flying"),
                     "acts": list_of(object(json!({
                         "emote": text("From find emotes; or pack/name from find clips; or stand, walk, run, jump, flap, glide, dive"),
+                        "level": num("The emote's level, 1 to 4: odd levels are its own animations, even ones the same with particle effects. Left out, an emote with levels plays level 1 or 3, as the name stands for"),
                         "start": num("Seconds into the shot"),
                         "secs": num("How long; to the shot's end if left out"),
                         "speed": num("1 is the game's pace"),
@@ -393,6 +395,7 @@ fn all() -> Vec<Tool> {
                 "lens": num("Focal length in mm; 50 if left out"),
                 "height": num("Units the camera is over what it looks at"),
                 "emote": text("An emote from find emotes, for the picture only"),
+                "level": num("The emote's level, 1 to 4; even levels show its particle effects"),
                 "at": num("Seconds into the emote"),
                 "lighting": one_of(&["Map Matched", "Daylight Prairie", "Golden Sunset", "Starlight Vault", "Studio Neutral"], "Light on the kid"),
                 "style": text("Drawing style, such as Original or Watercolor"),

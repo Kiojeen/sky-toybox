@@ -6,6 +6,9 @@ use data::kid::pose::CapeLevel;
 use data::kid::catalog::{OutfitItem, OutfitSlot};
 use data::game::mesh::{Bone, GameMesh};
 
+/// Most sprites alive at once, so a long clip with many effects cannot swamp a frame.
+const MAX_PARTICLES: usize = 480;
+
 pub const PARTICLE_WGSL: &str = include_str!("particles.wgsl");
 
 #[repr(C)]
@@ -18,7 +21,7 @@ pub struct ParticleVertexGpu {
 
 /// UV regions `[u0, v0, u1, v1]` inside `ParticleAtlas.ktx` from Sky's `Persistent.lua`.
 #[allow(dead_code)]
-mod atlas {
+pub(crate) mod atlas {
     pub const GLOW: [f32; 4] = [0.625, 0.125, 0.75, 0.25];
     pub const GLITTER: [f32; 4] = [0.75, 0.0, 1.0, 0.25];
     pub const STAR: [f32; 4] = [0.25, 0.375, 0.375, 0.5];
@@ -28,6 +31,7 @@ mod atlas {
     pub const WISPY: [f32; 4] = [0.375, 0.25, 0.5, 0.375];
     pub const BOON: [f32; 4] = [0.25, 0.5, 0.5, 0.75];
     pub const EXCLAMATION: [f32; 4] = [0.0, 0.75, 0.0625, 0.8125];
+    pub const QUESTION: [f32; 4] = [0.0625, 0.75, 0.125, 0.8125];
     pub const HEART: [f32; 4] = [0.0, 0.8125, 0.0625, 0.875];
     pub const SLEEP: [f32; 4] = [0.0625, 0.8125, 0.125, 0.875];
     pub const LIGHTBULB: [f32; 4] = [0.125, 0.75, 0.25, 0.875];
@@ -194,270 +198,6 @@ pub fn extract_outfit_fx(
 }
 
 #[derive(Clone, Copy)]
-struct EffectSpec {
-    uv: [f32; 4],
-    additive: bool,
-    color: [f32; 3],
-    size: f32,
-    life: f32,
-    rate: f32,
-    spread: f32,
-    vel_y: f32,
-    gravity: f32,
-    light_intensity: f32,
-}
-
-fn classify_effect(name: &str) -> EffectSpec {
-    let mut spec = classify_shape(name);
-    if let Some(c) = colour_word(&name.to_ascii_lowercase()) {
-        spec.color = c;
-    }
-    spec
-}
-
-/// The colour an effect's name asks for (`EmoteBlueTrailSmallFollow`, `EmoteOrbRed`).
-fn colour_word(n: &str) -> Option<[f32; 3]> {
-    const WORDS: [(&str, [f32; 3]); 7] = [
-        ("blue", [0.50, 0.72, 1.0]),
-        ("cyan", [0.45, 0.95, 1.0]),
-        ("red", [1.0, 0.38, 0.34]),
-        ("green", [0.50, 1.0, 0.58]),
-        ("yellow", [1.0, 0.90, 0.40]),
-        ("orange", [1.0, 0.62, 0.28]),
-        ("pink", [1.0, 0.55, 0.78]),
-    ];
-    WORDS.iter().find(|(w, _)| n.contains(w)).map(|&(_, c)| c)
-}
-
-fn classify_shape(name: &str) -> EffectSpec {
-    let n = name.to_ascii_lowercase();
-    if n.contains("blowkiss") || n.contains("heart") {
-        EffectSpec {
-            uv: atlas::HEART,
-            additive: false,
-            color: [1.0, 0.45, 0.68],
-            size: 0.44,
-            life: 1.35,
-            rate: 5.5,
-            spread: 0.45,
-            vel_y: 1.35,
-            gravity: 0.1,
-            light_intensity: 0.55,
-        }
-    } else if n.contains("zzz") || n.contains("sleep") {
-        EffectSpec {
-            uv: atlas::SLEEP,
-            additive: false,
-            color: [0.85, 0.88, 1.0],
-            size: 0.48,
-            life: 1.6,
-            rate: 2.8,
-            spread: 0.25,
-            vel_y: 1.1,
-            gravity: 0.0,
-            light_intensity: 0.0,
-        }
-    } else if n.contains("lightbulb") || n.contains("think") {
-        EffectSpec {
-            uv: atlas::LIGHTBULB,
-            additive: true,
-            color: [1.0, 0.92, 0.42],
-            size: 0.72,
-            life: 0.95,
-            rate: 3.5,
-            spread: 0.12,
-            vel_y: 0.55,
-            gravity: 0.0,
-            light_intensity: 1.35,
-        }
-    } else if n.contains("haha") || n.contains("laugh") {
-        EffectSpec {
-            uv: atlas::HAHAHA,
-            additive: false,
-            color: [1.0, 0.92, 0.50],
-            size: 0.52,
-            life: 1.1,
-            rate: 4.5,
-            spread: 0.55,
-            vel_y: 1.4,
-            gravity: -0.2,
-            light_intensity: 0.3,
-        }
-    } else if n.contains("angry") || n.contains("vein") {
-        EffectSpec {
-            uv: atlas::ANGRYVEIN,
-            additive: false,
-            color: [1.0, 0.28, 0.24],
-            size: 0.55,
-            life: 0.85,
-            rate: 4.0,
-            spread: 0.28,
-            vel_y: 0.4,
-            gravity: 0.0,
-            light_intensity: 0.0,
-        }
-    } else if n.contains("alert") || n.contains("shocked") {
-        EffectSpec {
-            uv: atlas::EXCLAMATION,
-            additive: false,
-            color: [1.0, 0.48, 0.26],
-            size: 0.62,
-            life: 0.9,
-            rate: 3.5,
-            spread: 0.20,
-            vel_y: 0.9,
-            gravity: 0.0,
-            light_intensity: 0.4,
-        }
-    } else if n.contains("bubble") {
-        EffectSpec {
-            uv: atlas::BUBBLE,
-            additive: false,
-            color: [0.76, 0.94, 1.0],
-            size: 0.42,
-            life: 1.7,
-            rate: 9.0,
-            spread: 0.85,
-            vel_y: 1.4,
-            gravity: -0.25,
-            light_intensity: 0.35,
-        }
-    } else if n.contains("tear") {
-        EffectSpec {
-            uv: atlas::DOT,
-            additive: false,
-            color: [0.55, 0.85, 1.0],
-            size: 0.22,
-            life: 0.9,
-            rate: 12.0,
-            spread: 0.42,
-            vel_y: -0.4,
-            gravity: 3.8,
-            light_intensity: 0.0,
-        }
-    } else if n.contains("butterfly") {
-        EffectSpec {
-            uv: atlas::BOON,
-            additive: true,
-            color: [1.0, 0.86, 0.44],
-            size: 0.58,
-            life: 1.35,
-            rate: 5.0,
-            spread: 0.45,
-            vel_y: 0.9,
-            gravity: -0.1,
-            light_intensity: 1.25,
-        }
-    } else if n.contains("sparkler") || n.contains("firework") || n.contains("celebrate") || n.contains("juggle") || n.contains("dazzle") {
-        EffectSpec {
-            uv: atlas::GLITTER,
-            additive: true,
-            color: [1.0, 0.82, 0.42],
-            size: 0.50,
-            life: 0.85,
-            rate: 26.0,
-            spread: 1.6,
-            vel_y: 1.5,
-            gravity: 1.8,
-            light_intensity: 1.55,
-        }
-    } else if n.contains("orb") || n.contains("ball") || n.contains("halo") || n.contains("lamp") || n.contains("glowsphere") {
-        // Soft balls of light that follow a hand or float about the head.
-        EffectSpec {
-            uv: atlas::GLOW,
-            additive: true,
-            color: [1.0, 0.92, 0.62],
-            size: 0.70,
-            life: 0.9,
-            rate: 7.0,
-            spread: 0.30,
-            vel_y: 0.35,
-            gravity: 0.0,
-            light_intensity: 1.45,
-        }
-    } else if n.contains("ring") || n.contains("showoff") || n.contains("explode") || n.contains("burst") {
-        EffectSpec {
-            uv: atlas::RING,
-            additive: true,
-            color: [1.0, 0.92, 0.65],
-            size: 0.85,
-            life: 0.7,
-            rate: 9.0,
-            spread: 0.9,
-            vel_y: 0.5,
-            gravity: 0.0,
-            light_intensity: 1.2,
-        }
-    } else if n.contains("trail") || n.contains("magnetize") || n.contains("spark") || n.contains("megamote") || n.contains("motespawn") {
-        EffectSpec {
-            uv: atlas::GLITTER,
-            additive: true,
-            color: [1.0, 0.90, 0.58],
-            size: 0.36,
-            life: 0.8,
-            rate: 16.0,
-            spread: 0.55,
-            vel_y: 0.5,
-            gravity: 0.2,
-            light_intensity: 1.0,
-        }
-    } else if n.contains("chest") {
-        EffectSpec {
-            uv: atlas::GLOW,
-            additive: true,
-            color: [1.0, 0.88, 0.60],
-            size: 0.75,
-            life: 1.1,
-            rate: 5.0,
-            spread: 0.22,
-            vel_y: 0.35,
-            gravity: 0.0,
-            light_intensity: 1.35,
-        }
-    } else if n.contains("cold") || n.contains("breath") || n.contains("cloud") || n.contains("dust") || n.contains("smoke") || n.contains("foot") {
-        EffectSpec {
-            uv: atlas::WISPY,
-            additive: false,
-            color: [0.88, 0.94, 1.0],
-            size: 0.60,
-            life: 1.0,
-            rate: 8.0,
-            spread: 0.55,
-            vel_y: 0.55,
-            gravity: -0.15,
-            light_intensity: 0.0,
-        }
-    } else if n.contains("pray") || n.contains("apologize") || n.contains("glow") || n.contains("clap") {
-        EffectSpec {
-            uv: atlas::GLOW,
-            additive: true,
-            color: [1.0, 0.90, 0.58],
-            size: 0.64,
-            life: 0.95,
-            rate: 12.0,
-            spread: 0.48,
-            vel_y: 0.85,
-            gravity: 0.0,
-            light_intensity: 1.30,
-        }
-    } else {
-        // Trails / chest sparkles / general emote shimmer
-        EffectSpec {
-            uv: atlas::STAR,
-            additive: true,
-            color: [0.95, 0.90, 0.65],
-            size: 0.40,
-            life: 0.78,
-            rate: 14.0,
-            spread: 0.85,
-            vel_y: 0.95,
-            gravity: 0.4,
-            light_intensity: 0.85,
-        }
-    }
-}
-
-#[derive(Clone, Copy)]
 struct SimParticle {
     pos: Vec3,
     vel: Vec3,
@@ -473,7 +213,11 @@ struct SimParticle {
 pub struct ParticleSim {
     particles: Vec<SimParticle>,
     last_time_sec: f32,
-    spawn_accum: f32,
+    /// Sprites owed to each running effect of the clip, by its place in the clip's list.
+    owed: Vec<f32>,
+    /// The clip the effects belong to, and the frame it was at last time.
+    clip: u64,
+    last_frame: f32,
     rng: u64,
 }
 
@@ -482,7 +226,9 @@ impl ParticleSim {
         Self {
             particles: Vec::with_capacity(256),
             last_time_sec: 0.0,
-            spawn_accum: 0.0,
+            owed: Vec::new(),
+            clip: 0,
+            last_frame: 0.0,
             rng: 0x9e37_79b9_7f4a_7c15,
         }
     }
@@ -502,6 +248,78 @@ impl ParticleSim {
             self.rand01() * 2.0 - 1.0,
             self.rand01() * 2.0 - 1.0,
         )
+    }
+
+    /// Starts and feeds the effects `entry` lists. A stream makes sprites a second while its frames
+    /// run; an effect that goes off (a clap) throws its sprites when the clip comes to its first frame.
+    #[allow(clippy::too_many_arguments)]
+    fn clip_effects(
+        &mut self,
+        entry: &AnimEntryMeta,
+        frame: f32,
+        dt: f32,
+        bones: Option<&[Bone]>,
+        posed_world: &[Mat4],
+        light_pos: &mut [f32; 4],
+        light_col: &mut [f32; 4],
+    ) {
+        let id = entry.pack_name.bytes().chain(entry.name.bytes()).fold(0xcbf2_9ce4_8422_2325u64, |h, b| (h ^ u64::from(b)).wrapping_mul(0x100_0000_01b3));
+        if id != self.clip {
+            self.clip = id;
+            self.owed.clear();
+            // Only this frame counts as arrived at, so a clip picked halfway does not fire all it has passed.
+            self.last_frame = frame - 1.0;
+        }
+        self.owed.resize(entry.particle_events.len(), 0.0);
+        let came_round = frame < self.last_frame - 0.5 * entry.frame_count() as f32;
+        let last = self.last_frame;
+        self.last_frame = frame;
+        // Everything is sized by the kid: the root carries the avatar's scale.
+        let unit = resolve_bone_world_mat(bones, posed_world, "M_root").map_or(1.0, |m| m.x_axis.truncate().length()).clamp(0.1, 5.0);
+        for (k, ev) in entry.particle_events.iter().enumerate() {
+            let Some(look) = crate::emote_fx::look(&ev.effect_name) else { continue };
+            let Some((origin, axes)) = bone_frame(bones, posed_world, &ev.bone_name) else { continue };
+            let (start, end) = (ev.start_frame as f32, ev.end_frame as f32);
+            let running = frame >= start && frame <= end;
+            // Reaching the first frame: the clip moved on past it, or came round to the start again.
+            let arrived = if came_round { start <= frame } else { last < start && start <= frame };
+            let short = ev.end_frame <= ev.start_frame + 3;
+            let at = origin + (axes[0] * ev.offset.x + axes[1] * ev.offset.y + axes[2] * ev.offset.z) * unit;
+            let mut count = 0usize;
+            if arrived && (short || look.burst > 0) {
+                count += usize::from(look.burst.max(1));
+            }
+            if running && !short && look.rate > 0.0 {
+                self.owed[k] += look.rate * dt;
+                let whole = self.owed[k].floor();
+                self.owed[k] -= whole;
+                count += (whole as usize).min(4);
+            }
+            if (running || arrived) && look.light > light_col[3] {
+                *light_pos = [at.x, at.y, at.z, 9.5];
+                *light_col = [look.colour[0], look.colour[1], look.colour[2], look.light];
+            }
+            for _ in 0..count {
+                if self.particles.len() >= MAX_PARTICLES {
+                    break;
+                }
+                let (jitter, shake) = (self.rand_vec3(), self.rand_vec3());
+                let (life_jitter, size_jitter) = (0.8 + 0.4 * self.rand01(), 0.8 + 0.4 * self.rand01());
+                // Tears start at one eye or the other.
+                let side = if look.uv == atlas::DOT && look.gravity > 5.0 { Vec3::new(jitter.x.signum() * look.scatter, 0.0, 0.0) } else { jitter * look.scatter };
+                self.particles.push(SimParticle {
+                    pos: at + side * unit,
+                    vel: (look.velocity + shake * look.spread) * unit,
+                    gravity: look.gravity * unit,
+                    age: 0.0,
+                    life: look.life * life_jitter,
+                    size: look.size * size_jitter * unit,
+                    color: look.colour,
+                    uv: look.uv,
+                    additive: look.additive,
+                });
+            }
+        }
     }
 
     #[allow(clippy::too_many_arguments)]
@@ -547,52 +365,11 @@ impl ParticleSim {
         let mut add_v = Vec::new();
         let mut add_i = Vec::new();
 
-        // 1. Spawn particles and collect dynamic point lights from animation events
+        // 1. The clip's own effects: each runs over its frames on the bone it names.
         if let Some(entry) = anim_entry {
-            let cur_frame = clip_local_frame.round() as u32;
-            for ev in &entry.particle_events {
-                let single_trigger = ev.end_frame <= ev.start_frame + 1;
-                let active = single_trigger
-                    || (cur_frame >= ev.start_frame && cur_frame <= ev.end_frame);
-                if !active {
-                    continue;
-                }
-                let origin = resolve_bone_world_pos(ref_bones, ref_posed_world, &ev.bone_name, ev.offset);
-                let spec = classify_effect(&ev.effect_name);
-
-                if spec.light_intensity > best_light_col[3] {
-                    best_light_pos = [origin.x, origin.y, origin.z, 9.5];
-                    best_light_col = [spec.color[0], spec.color[1], spec.color[2], spec.light_intensity];
-                }
-
-                // Emit particles cleanly within pool budget
-                self.spawn_accum += spec.rate * dt;
-                let max_spawn = ((spec.rate * dt).ceil() as usize).clamp(1, 3);
-                let mut spawned = 0usize;
-                while self.spawn_accum >= 1.0 && spawned < max_spawn && self.particles.len() < 360 {
-                    self.spawn_accum -= 1.0;
-                    spawned += 1;
-                    let jitter = self.rand_vec3();
-                    let vel = Vec3::new(
-                        jitter.x * spec.spread,
-                        spec.vel_y + jitter.y.abs() * (spec.spread * 0.6),
-                        jitter.z * spec.spread,
-                    );
-                    let life_jitter = 0.8 + 0.4 * self.rand01();
-                    let size_jitter = 0.8 + 0.4 * self.rand01();
-                    self.particles.push(SimParticle {
-                        pos: origin + jitter * 0.14,
-                        vel,
-                        gravity: spec.gravity,
-                        age: 0.0,
-                        life: spec.life * life_jitter,
-                        size: spec.size * size_jitter,
-                        color: spec.color,
-                        uv: spec.uv,
-                        additive: spec.additive,
-                    });
-                }
-            }
+            self.clip_effects(entry, clip_local_frame, dt, ref_bones, ref_posed_world, &mut best_light_pos, &mut best_light_col);
+        } else {
+            self.clip = 0;
         }
 
         // 2. Render outfit FX (cape wing stars, glowing antler orbs, petals/fire sparks)
@@ -808,6 +585,14 @@ fn resolve_bone_skin_mat(bones: Option<&[Bone]>, posed_world: &[Mat4], bone_name
     Some(*posed_world.get(idx)? * bones[idx].inv_bind)
 }
 
+/// Where a bone is and which way its axes point, each as a unit vector. The bones effects are put on
+/// carry scales of almost nothing, which would squash any offset, so only the turn is used.
+fn bone_frame(bones: Option<&[Bone]>, posed_world: &[Mat4], name: &str) -> Option<(Vec3, [Vec3; 3])> {
+    let m = resolve_bone_world_mat(bones, posed_world, name)?;
+    let unit = |a: glam::Vec4| a.truncate().try_normalize().unwrap_or(Vec3::ZERO);
+    Some((m.w_axis.truncate(), [unit(m.x_axis), unit(m.y_axis), unit(m.z_axis)]))
+}
+
 fn resolve_bone_world_pos(
     bones: Option<&[Bone]>,
     posed_world: &[Mat4],
@@ -823,15 +608,70 @@ fn resolve_bone_world_pos(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use data::kid::anim::{AnimCategory, AnimParticleEvent};
+
+    fn clip(effects: Vec<(&str, u32, u32)>) -> AnimEntryMeta {
+        AnimEntryMeta {
+            pack_name: "pack".into(),
+            name: "clip".into(),
+            display_name: String::new(),
+            category: AnimCategory::Emote,
+            start_frame: 0,
+            end_frame: 99,
+            is_loop: false,
+            speed: 1.0,
+            particle_events: effects
+                .into_iter()
+                .map(|(n, s, e)| AnimParticleEvent { start_frame: s, end_frame: e, effect_name: n.into(), bone_name: "M_head".into(), offset: Vec3::ZERO })
+                .collect(),
+        }
+    }
+
+    fn bones() -> (Vec<Bone>, Vec<Mat4>) {
+        let bone = |n: &str| Bone { name: n.into(), parent: None, inv_bind: Mat4::IDENTITY };
+        (vec![bone("M_root"), bone("M_head")], vec![Mat4::IDENTITY, Mat4::from_translation(Vec3::Y)])
+    }
+
+    /// Plays the clip from `from` to `to` in thirtieths of a second and counts the sprites made.
+    fn made(entry: &AnimEntryMeta, from: u32, to: u32) -> usize {
+        let (b, w) = bones();
+        let mut sim = ParticleSim::new();
+        let mut most = 0;
+        for f in from..=to {
+            sim.step_and_build(f as f32 / 30.0 + 1.0, Vec3::X, Vec3::Y, Some(&b), &w, Some(entry), f as f32, &[], CapeLevel::default());
+            most = most.max(sim.particles.len());
+        }
+        most
+    }
 
     #[test]
-    fn effect_names_pick_their_colour_and_light() {
-        let blue = classify_effect("EmoteBlueTrailSmallFollow");
-        let red = classify_effect("EmoteRedBallSmallFollow");
-        assert!(blue.color[2] > blue.color[0], "blue trail is blue");
-        assert!(red.color[0] > red.color[2], "red ball is red");
-        assert!(red.light_intensity > 1.0, "a ball of light lights the kid");
-        assert!(classify_effect("EmoteTearsTwo").color[2] > 0.9);
-        assert!(classify_effect("EmoteChestIdle").light_intensity > 1.0);
+    fn a_stream_runs_only_while_its_frames_do() {
+        let entry = clip(vec![("EmoteTearsTwo", 30, 60)]);
+        assert_eq!(made(&entry, 0, 25), 0, "nothing before it starts");
+        assert!(made(&entry, 20, 50) > 0, "tears fall while it runs");
+        assert_eq!(made(&entry, 90, 99), 0, "nothing after it ends");
+    }
+
+    #[test]
+    fn an_effect_that_goes_off_does_so_once() {
+        let entry = clip(vec![("EmoteClap", 40, 41)]);
+        let (b, w) = bones();
+        let mut sim = ParticleSim::new();
+        let mut spawned = 0;
+        let mut before = 0;
+        for f in 30..60u32 {
+            sim.step_and_build(f as f32 / 30.0 + 1.0, Vec3::X, Vec3::Y, Some(&b), &w, Some(&entry), f as f32, &[], CapeLevel::default());
+            // Sprites live long enough that a count that only rises means none were made again.
+            if sim.particles.len() > before {
+                spawned += 1;
+            }
+            before = sim.particles.len();
+        }
+        assert_eq!(spawned, 1, "a clap throws its sprites on one frame");
+    }
+
+    #[test]
+    fn effects_with_no_known_look_make_nothing() {
+        assert_eq!(made(&clip(vec![("Corruption", 0, 99)]), 0, 99), 0);
     }
 }

@@ -331,7 +331,7 @@ mod tests {
     #[test]
     fn an_intro_hands_over_to_its_loop() {
         let c = |n: &str| ClipRef { pack: "p".into(), name: n.into() };
-        let act = Act { id: 1, start: 1.0, secs: 9.0, label: String::new(), clips: vec![c("in"), c("body")], speed: 2.0, looping: true, trim: 0.0 };
+        let act = Act { id: 1, start: 1.0, secs: 9.0, label: String::new(), clips: vec![c("in"), c("body")], speed: 2.0, looping: true, trim: 0.0, effects: true };
         let len = |c: &ClipRef| if c.name == "in" { 2.0 } else { 4.0 };
         assert_eq!(act.clip_at(1.5, len).unwrap().clip.name, "in");
         let b = act.clip_at(2.5, len).unwrap();

@@ -518,16 +518,27 @@ pub(super) fn build_curated_entries(all: &[AnimEntryMeta]) -> Vec<AnimEntryMeta>
     curated
 }
 
-/// The number after `Lv` or `lvl` in a clip's name.
+/// Which set of clips an emote clip belongs to, from its name: the 1 in `armWaveEmoteLoopLv1`, the 2
+/// in `hopLv2As01` or `yawnEmote_2`. A bare `lvl` is level 1 (`SalutationEmotelvl`). `None` when the
+/// name carries no set. The game's own levels are two to a set: see [`super::levels`].
 pub fn level_of_name(name: &str) -> Option<u8> {
     let lower = name.to_ascii_lowercase();
     let bytes = lower.as_bytes();
-    (0..bytes.len().saturating_sub(2)).find_map(|i| {
+    let by_lv = (0..bytes.len().saturating_sub(2)).find_map(|i| {
         let rest = lower.get(i..)?.strip_prefix("lv")?;
-        let rest = rest.strip_prefix('l').unwrap_or(rest);
+        let (rest, typo) = rest.strip_prefix('l').map_or((rest, false), |r| (r, true));
         let end = rest.find(|c: char| !c.is_ascii_digit()).unwrap_or(rest.len());
-        let digits = rest.get(..end)?;
-        digits.parse().ok().filter(|n| (1..=9).contains(n))
+        match rest.get(..end)?.parse() {
+            Ok(n) => Some(n).filter(|n| (1..=9).contains(n)),
+            // `lvl` with no number is how a few clips spell level 1.
+            Err(_) => typo.then_some(1),
+        }
+    });
+    by_lv.or_else(|| {
+        // Older emotes count their clips `blowKissEmote_2`.
+        let rest = lower.split_once("emote_")?.1;
+        let digit = rest.chars().next()?.to_digit(10)?;
+        (1..=3).contains(&digit).then_some(digit as u8)
     })
 }
 
@@ -543,6 +554,13 @@ mod level_tests {
         assert_eq!(level_of_name("dancePoseHuge01"), None);
         assert_eq!(level_of_name("elves3"), None);
         assert_eq!(level_of_name("Lv"), None);
+        assert_eq!(level_of_name("SalutationEmotelvl"), Some(1));
+        assert_eq!(level_of_name("KungFuEmotelv2"), Some(2));
+        assert_eq!(level_of_name("yawnEmote_2"), Some(2));
+        assert_eq!(level_of_name("cryEmote_3Loop"), Some(3));
+        assert_eq!(level_of_name("breakdance_lv2enter"), Some(2));
+        assert_eq!(level_of_name("JuggleEmote_4"), None);
+        assert_eq!(level_of_name("silverCape"), None);
         assert_eq!(level_of_name("kaffeeLv\u{e9}2"), None);
     }
 }

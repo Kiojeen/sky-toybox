@@ -429,10 +429,11 @@ impl App {
                     kid.outfit.items.insert(slot, name);
                 }
             }
-            Action::Emote { label, clips } => {
+            Action::Emote { label, clips, effects } => {
                 if let Some(kid) = project.kid_mut() {
                     kid.play.label = label;
                     kid.play.clips = clips;
+                    kid.play.effects = effects;
                     kid.play.paused = None;
                     let id = kid.id;
                     self.stage.restart(id);

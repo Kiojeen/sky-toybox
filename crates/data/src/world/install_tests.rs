@@ -231,7 +231,8 @@ fn a_missing_install_is_empty_but_explained() {
     assert!(w.warnings.len() >= 6, "{:?}", w.warnings);
 }
 
-/// Every emote sits in one of the game's groups, and its clips come for levels 1 and 2 only.
+/// Every emote sits in one of the game's groups, and its clips come in sets 1 and 2 (3 for the
+/// one that goes to level 6).
 #[test]
 fn emotes_have_groups_and_two_levels_of_clips() {
     let Some(w) = world("world::emotes_have_groups_and_two_levels_of_clips") else { return };
@@ -247,5 +248,28 @@ fn emotes_have_groups_and_two_levels_of_clips() {
         assert!(w.strings.emote_category(key).is_some(), "no heading for {key}");
     }
     assert!(groups.len() >= 6 && emotes.len() >= 100);
-    assert!(levels.iter().copied().eq([1, 2]), "{levels:?}");
+    assert!(levels.iter().copied().eq([1, 2, 3]), "{levels:?}");
+}
+
+/// Emote levels are two to a clip set: the clips are the odd levels and the even ones add effects.
+#[test]
+fn emote_families_have_their_levels() {
+    use crate::kid::anim::{AnimLibrary, group_emotes};
+    use super::spirits::Lesson;
+    let Some(w) = world("world::emote_families_have_their_levels") else { return };
+    let lib = AnimLibrary::load(&game_root("emote_families_have_their_levels").unwrap().join("data")).unwrap();
+    let lessons: Vec<&Lesson> = w.emote_lessons();
+    let families = group_emotes(&lib.browser_items, &lessons);
+    let count = |n: usize| families.iter().filter(|f| f.levels().len() == n).count();
+    eprintln!("{} emote families with levels: {} with 2, {} with 4, {} with 6", families.len(), count(2), count(4), count(6));
+    for f in &families {
+        let numbers: Vec<u8> = f.levels().iter().map(|l| l.number).collect();
+        eprintln!("{:16} max {} levels {numbers:?}", f.id, f.max_level);
+        assert!(f.levels().iter().all(|l| l.enhanced == (l.number % 2 == 0) && u32::from(l.number) <= f.max_level));
+    }
+    let level = |id: &str| families.iter().find(|f| f.id == id).map(|f| f.levels().iter().map(|l| l.number).collect::<Vec<_>>());
+    assert_eq!(level("shrug"), Some(vec![1, 2, 3, 4]));
+    assert_eq!(level("cry"), Some(vec![3, 4, 5, 6]));
+    assert_eq!(level("sparkler"), Some(vec![1, 2]));
+    assert!(families.len() > 80);
 }

@@ -294,6 +294,9 @@ pub struct Act {
     /// Seconds of the emote already over when the act starts, left by a cut.
     #[serde(default)]
     pub trim: f32,
+    /// The particle effects of the clip are shown; off for the odd levels of an emote.
+    #[serde(default = "yes")]
+    pub effects: bool,
 }
 
 fn one() -> f32 {

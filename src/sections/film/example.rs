@@ -33,7 +33,7 @@ fn dressed(mut kid: Kid, pieces: &[&str], lib: &Library) -> Kid {
 /// The emote called `name` from `start` for `secs`.
 fn act(id: u64, name: &str, start: f32, secs: f32, lib: &Library) -> Option<Act> {
     let item = lib.anims.as_ref()?.browser_items.iter().find(|i| i.display_name() == name)?;
-    Some(Act { id, start, secs, label: name.into(), clips: clips_of(item), speed: 1.0, looping: true, trim: 0.0 })
+    Some(Act { id, start, secs, label: name.into(), clips: clips_of(item), speed: 1.0, looping: true, trim: 0.0, effects: true })
 }
 
 fn pose(eye: [f32; 3], target: [f32; 3], focal_mm: f32) -> Pose {

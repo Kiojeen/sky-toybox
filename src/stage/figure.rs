@@ -53,7 +53,7 @@ impl Stage {
         // Just short of the end, where a repeating clip would be back at its beginning.
         let own = lib.clips_of(&kid.play);
         let secs = clips::lengths(&own, kid.play.looping, lib).iter().sum::<f32>() * how.moment.clamp(0.0, 0.9999);
-        let clip = clips::at(&own, secs, kid.play.looping, lib);
+        let clip = clips::at(&own, secs, kid.play.looping, lib).map(|p| p.with_effects(kid.play.effects));
         // Springs of its own, always from rest: the same choices make the same figure.
         let key = kid.id | (1 << 60);
         rest_springs(key);
@@ -90,7 +90,7 @@ impl Stage {
         let rest = anims.rest().cloned().ok_or_else(|| anyhow::anyhow!("the kid's skeleton could not be read"))?;
         let worlds = (0..frames)
             .map(|f| {
-                let clip = ClipSample { entry: &entry, secs: f as f32 / rate * clips::CLIP_RATE, looping: false, held: None };
+                let clip = ClipSample { entry: &entry, secs: f as f32 / rate * clips::CLIP_RATE, looping: false, held: None, effects: true };
                 Ok(anims.sample_clip(&rest.bones, &clip, None).ok_or_else(|| anyhow::anyhow!("the animation could not be played"))?.1)
             })
             .collect::<anyhow::Result<_>>()?;

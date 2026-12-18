@@ -25,7 +25,7 @@ pub enum Dragged {
     Item(String),
     /// A new kid, or a copy of the selected one.
     Kid { copy: bool },
-    Emote { label: String, clips: Vec<film::ClipRef> },
+    Emote { label: String, clips: Vec<film::ClipRef>, effects: bool },
     Level(String),
     Texture(String),
     Sound(crate::core::SoundPick),

@@ -351,7 +351,7 @@ impl AvatarSlotGpu {
             cam_up,
             ref_bones,
             &ref_posed_world_xf,
-            clip.map(|c| c.entry),
+            clip.filter(|c| c.effects).map(|c| c.entry),
             clip_local_frame,
             &self.outfit_fx,
             av_in.cape,

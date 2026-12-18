@@ -398,7 +398,7 @@ mod tests {
         let mut f = Film::default();
         let mut cam = CameraTrack::still(Pose::default());
         cam.set_key(4.0, Pose { eye: [20.0, 10.0, -30.0], ..Pose::default() });
-        let act = Act { id: f.new_id(), start: 1.0, secs: 3.0, label: "Wave".into(), clips: vec![ClipRef { pack: "p".into(), name: "n".into() }], speed: 1.0, looping: true, trim: 0.0 };
+        let act = Act { id: f.new_id(), start: 1.0, secs: 3.0, label: "Wave".into(), clips: vec![ClipRef { pack: "p".into(), name: "n".into() }], speed: 1.0, looping: true, trim: 0.0, effects: true };
         let path = vec![Mark { t: 0.0, pos: [0.0; 3], yaw_deg: None }, Mark { t: 4.0, pos: [0.0, 0.0, -16.0], yaw_deg: None }];
         let roles = vec![Role { acts: vec![act], path, ..Role::new(7) }];
         let shot = Shot { id: f.new_id(), name: f.free_name(), scene: 1, secs: 4.0, join: Default::default(), camera: cam, roles, look: Default::default() };

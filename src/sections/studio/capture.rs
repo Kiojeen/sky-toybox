@@ -397,7 +397,7 @@ fn moment(stage: &mut Stage, lib: &mut crate::core::Library, k: &crate::core::Ki
     };
     KidShow {
         visible: k.visible,
-        clip: clips::at(&own, at, k.play.looping, lib),
+        clip: clips::at(&own, at, k.play.looping, lib).map(|p| p.with_effects(k.play.effects)),
         fade: None,
         layers: Vec::new(),
         at: k.at,

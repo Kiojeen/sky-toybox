@@ -57,7 +57,7 @@ fn lend(kid: &mut Kid, step: &Step) {
     (kid.at.offset, kid.at.yaw_deg) = (step.at, step.yaw);
     let clips = refs(step);
     if kid.play.clips != clips || kid.play.label != step.emote {
-        kid.play = play_of(&step.emote, clips, &Play::default());
+        kid.play = play_of(&step.emote, clips, true, &Play::default());
     }
 }
 
@@ -131,16 +131,16 @@ impl Memories {
         // in the history.
         let mut emote = None;
         cx.actions.retain(|a| match a {
-            Action::Emote { label, clips } => {
-                emote = Some((label.clone(), clips.clone()));
+            Action::Emote { label, clips, effects } => {
+                emote = Some((label.clone(), clips.clone(), *effects));
                 false
             }
             _ => true,
         });
         let scene = cx.session.project.scene_mut();
         let (Some(m), Some(kid)) = (&mut scene.memory, scene.kids.first_mut()) else { return };
-        if let Some((label, clips)) = emote {
-            kid.play = play_of(&label, clips, &kid.play);
+        if let Some((label, clips, effects)) = emote {
+            kid.play = play_of(&label, clips, effects, &kid.play);
             stage.restart(kid.id);
         }
         if self.shown.is_some_and(|(_, i, _)| i == self.selected)

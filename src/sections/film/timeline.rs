@@ -463,7 +463,7 @@ impl Film {
                 film.place_sound(s.clip(id, at));
                 self.sel = Sel::Sound(id);
             }
-            Dragged::Emote { label, clips } => self.add_act(cx, shot, kid, at, label, clips.clone()),
+            Dragged::Emote { label, clips, effects } => self.add_act(cx, shot, kid, at, label, clips.clone(), *effects),
             _ => {}
         }
     }

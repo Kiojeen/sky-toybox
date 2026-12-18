@@ -221,7 +221,7 @@ mod own_tests {
     }
 
     fn at(lib: &mut AnimLibrary, bones: &[Bone], entry: &AnimEntryMeta, secs: f32) -> Vec<Mat4> {
-        let clip = ClipSample { entry, secs, looping: entry.is_loop, held: None };
+        let clip = ClipSample { entry, secs, looping: entry.is_loop, held: None, effects: true };
         lib.sample_clip(bones, &clip, None).unwrap().1
     }
 
@@ -329,5 +329,64 @@ mod own_tests {
         assert!(arm.normalize().y > 0.99, "{arm:?}");
         let hip = place(&w, "M_hip").y - rest.hip_height();
         assert!((hip - 0.1 * rest.hip_height()).abs() < 0.02, "{hip}");
+    }
+}
+
+mod size_tests {
+    use super::*;
+    use crate::game::mesh::load_mesh_file;
+
+    /// The bones whose length from their parent says how big the kid is. Shoulders, spine and neck
+    /// are left out: the clips slide them about on purpose (a shrug lifts the shoulders).
+    const LIMBS: [&str; 10] = ["L_legRoot", "R_legRoot", "L_knee", "R_knee", "L_foot", "R_foot", "L_elbow", "R_elbow", "L_hand", "R_hand"];
+
+    #[test]
+    fn the_core_of_the_body_keeps_its_size() {
+        assert!(["M_head", "M_spine", "M_hip", "M_neckTop"].iter().all(|n| is_core_bone(n)));
+        assert!(!["L_hand", "M_WingBTip", "M_capFTip", "M_headAUX"].iter().any(|n| is_core_bone(n)));
+    }
+
+    /// Dozing off squashed the head to a third of it and a belly scratch doubled the spine. No
+    /// emote of the game may change how big the kid is: every limb stays as long as it is at
+    /// rest, and the body's core is never scaled.
+    #[test]
+    fn no_emote_makes_the_kid_smaller_or_bigger() {
+        let Some(root) = crate::testing::game_root("no_emote_makes_the_kid_smaller_or_bigger") else { return };
+        let catalog = crate::kid::catalog::AssetCatalog::load(&root).unwrap();
+        let mut lib = AnimLibrary::load(&root.join("data")).unwrap();
+        let item = catalog.items.iter().find(|it| it.name == "CharSkyKid_Body_ClassicShortPants").unwrap();
+        let body = load_mesh_file(catalog.resolve_mesh_path(&item.raw.mesh).unwrap()).unwrap();
+        let at = |name: &str| body.bones.iter().position(|b| b.name == name).unwrap_or_else(|| panic!("no bone {name}"));
+        let rest: Vec<(usize, usize, f32)> = LIMBS
+            .iter()
+            .map(|n| {
+                let (i, p) = (at(n), body.bones[at(n)].parent.unwrap());
+                (i, p, body.bones[i].inv_bind.inverse().w_axis.truncate().distance(body.bones[p].inv_bind.inverse().w_axis.truncate()))
+            })
+            .collect();
+        let entries: Vec<AnimEntryMeta> = lib.all_entries.iter().filter(|e| e.category == AnimCategory::Emote && e.is_animated()).cloned().collect();
+        assert!(entries.len() > 300, "{} emote clips", entries.len());
+        let mut worst = (0.0f32, String::new());
+        let mut played = 0;
+        for e in &entries {
+            for k in 0..=8 {
+                let Some((_, world)) = lib.sample_pose_matrices(&body.bones, e, 0.0, true, k as f32 / 8.0, false, 1.0) else { continue };
+                played += 1;
+                for &(i, p, length) in &rest {
+                    let now = world[i].w_axis.truncate().distance(world[p].w_axis.truncate());
+                    let off = (now / length.max(1e-3) - 1.0).abs();
+                    if off > worst.0 {
+                        worst = (off, format!("{} at {}/8: {} is {now:.2} from its parent, {length:.2} at rest", e.name, k, body.bones[i].name));
+                    }
+                }
+                for name in ["M_hip", "M_spine", "M_chest", "M_neckTop", "M_head"] {
+                    let m = world[at(name)];
+                    let scale = [m.x_axis, m.y_axis, m.z_axis].map(|a| a.truncate().length());
+                    assert!(scale.iter().all(|s| (s - 1.0).abs() < 0.02), "{} at {k}/8 scales {name} by {scale:?}", e.name);
+                }
+            }
+        }
+        eprintln!("{} clips, {played} poses; the biggest change of a limb is {:.1}%: {}", entries.len(), worst.0 * 100.0, worst.1);
+        assert!(worst.0 < 0.05, "{}", worst.1);
     }
 }

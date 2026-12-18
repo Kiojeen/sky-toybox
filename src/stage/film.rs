@@ -56,7 +56,7 @@ fn playing(what: Doing, role: Option<&Role>, kid: &Kid, t: f32, lib: &mut Librar
     match what {
         Doing::Act(id) => {
             let a = role?.acts.iter().find(|a| a.id == id)?;
-            clips::at(&a.clips, a.played(t) * CLIP_RATE, a.looping, lib)
+            clips::at(&a.clips, a.played(t) * CLIP_RATE, a.looping, lib).map(|p| p.with_effects(a.effects))
         }
         Doing::Going(g) => {
             let clip = lib.gaits.clip(g)?.clone();
@@ -71,7 +71,7 @@ fn playing(what: Doing, role: Option<&Role>, kid: &Kid, t: f32, lib: &mut Librar
                 Some(at) => at * clips::lengths(&own, p.looping, lib).iter().sum::<f32>(),
                 None => t * CLIP_RATE * p.speed,
             };
-            clips::at(&own, secs, p.looping, lib)
+            clips::at(&own, secs, p.looping, lib).map(|c| c.with_effects(p.effects))
         }
     }
 }
@@ -333,7 +333,7 @@ mod tests {
     use film::{Act, ClipRef, Mark};
 
     fn role() -> Role {
-        let act = |id, start, secs| Act { id, start, secs, label: String::new(), clips: vec![ClipRef { pack: "p".into(), name: "n".into() }], speed: 1.0, looping: true, trim: 0.0 };
+        let act = |id, start, secs| Act { id, start, secs, label: String::new(), clips: vec![ClipRef { pack: "p".into(), name: "n".into() }], speed: 1.0, looping: true, trim: 0.0, effects: true };
         let mark = |t, z| Mark { t, pos: [0.0, 0.0, z], yaw_deg: None };
         // 12 units a second, then 50: a stroll, then a run.
         Role { acts: vec![act(5, 0.5, 1.0), act(6, 4.0, 1.0)], path: vec![mark(2.0, 0.0), mark(3.0, -12.0), mark(3.5, -37.0)], ..Role::new(1) }

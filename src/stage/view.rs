@@ -285,9 +285,9 @@ impl Stage {
                     self.pick_kid(&lens, p, cx);
                     cx.act(Action::Wear(n.clone()));
                 }
-                Dragged::Emote { label, clips } => {
+                Dragged::Emote { label, clips, effects } => {
                     self.pick_kid(&lens, p, cx);
-                    cx.act(Action::Emote { label: label.clone(), clips: clips.clone() });
+                    cx.act(Action::Emote { label: label.clone(), clips: clips.clone(), effects: *effects });
                 }
                 Dragged::Placeable(n) => {
                     let items = cx.lib.items.clone();

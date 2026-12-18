@@ -38,6 +38,8 @@ pub struct Prefs {
     /// Where pictures, films and models go unless the user picks a place.
     pub export_dir: Option<PathBuf>,
     pub volume: f32,
+    /// An emote plays its sounds with it.
+    pub emote_sounds: bool,
     pub favourite_emotes: BTreeSet<String>,
     pub favourite_sounds: BTreeSet<String>,
     /// Tips the user has dismissed.
@@ -68,6 +70,7 @@ impl Default for Prefs {
             endless_flaps: false,
             export_dir: None,
             volume: 0.8,
+            emote_sounds: true,
             favourite_emotes: BTreeSet::new(),
             favourite_sounds: BTreeSet::new(),
             seen: BTreeSet::new(),

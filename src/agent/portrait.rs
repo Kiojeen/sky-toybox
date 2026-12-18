@@ -4,6 +4,7 @@ use super::cast::named;
 use super::rpc::Reply;
 use super::see::Cell;
 use super::shot::Camera;
+use crate::sections::studio::emote_levels::Pick;
 use super::{Director, Ref, read};
 use anyhow::{Context as _, Result, ensure};
 use data::look::{LightingPreset, RenderStyle};
@@ -33,6 +34,8 @@ pub struct Portrait {
     height: Option<f32>,
     /// What the kids do, for the picture only: an emote from find emotes.
     emote: Option<String>,
+    /// The emote's level, 1 to 4.
+    level: Option<u8>,
     /// Seconds into the emote the picture is taken at.
     at: Option<f32>,
     lighting: Option<String>,
@@ -67,7 +70,7 @@ impl Director {
         if let Some(t) = &p.style {
             shot.look.style = Some(named("style", t, &RenderStyle::ALL, RenderStyle::label)?);
         }
-        let doing = p.emote.as_deref().map(|e| self.emote(e)).transpose()?;
+        let doing = p.emote.as_deref().map(|e| self.emote_at(e, p.level)).transpose()?;
         let at = p.at.unwrap_or(0.0);
         ensure!(at.is_finite() && (0.0..=600.0).contains(&at), "`at` is seconds into the emote, up to 600");
         let all: Vec<u64> = self.scene(scene)?.kids.iter().map(|k| k.id).collect();
@@ -78,8 +81,8 @@ impl Director {
             }
             let mut role = Role::new(k);
             role.hidden = !mine;
-            if let (true, Some((label, clips))) = (mine, &doing) {
-                role.acts.push(Act { id: 1, start: 0.0, secs: 600.0, label: label.clone(), clips: clips.clone(), speed: 1.0, looping: true, trim: at });
+            if let (true, Some(pick)) = (mine, &doing) {
+                role.acts.push(Act { id: 1, start: 0.0, secs: 600.0, label: pick.label.clone(), clips: pick.clips.clone(), speed: 1.0, looping: true, trim: at, effects: pick.effects });
             }
             shot.roles.push(role);
         }
@@ -115,7 +118,7 @@ impl Director {
             text.push_str(&format!("{}{}", k.name, Self::outfit_text(&c, k)));
             text.push('\n');
         }
-        if let Some((label, _)) = &doing {
+        if let Some(Pick { label, .. }) = &doing {
             text.push_str(&format!("Doing {label}{}.", if at > 0.0 { format!(", {at:.1} s in") } else { String::new() }));
         }
         Ok(Reply { text: text.trim_end().to_owned(), pictures: vec![self.sheet(&cells, size)?] })

@@ -443,11 +443,14 @@ pub struct Play {
     pub speed: f32,
     /// Stopped at this point of the clip, 0 to 1.
     pub paused: Option<f32>,
+    /// The particle effects of the clip are shown. Off for the odd levels of an emote, which are
+    /// the clip as it is; see `data::kid::anim::EmoteLevel`.
+    pub effects: bool,
 }
 
 impl Default for Play {
     fn default() -> Self {
-        Self { label: String::new(), clips: Vec::new(), looping: true, speed: 1.0, paused: None }
+        Self { label: String::new(), clips: Vec::new(), looping: true, speed: 1.0, paused: None, effects: true }
     }
 }
 
@@ -554,6 +557,7 @@ pub fn import_old_scene(text: &str, project: &mut Project) -> anyhow::Result<Sce
                 looping: a.anim_loop,
                 speed: a.anim_speed,
                 paused: a.anim_paused.then_some(a.anim_norm_t),
+                effects: true,
             },
             pose: a.custom_pose,
             at: a.transform,
