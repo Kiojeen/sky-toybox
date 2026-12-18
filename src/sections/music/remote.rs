@@ -217,13 +217,6 @@ pub fn command(args: &[String]) -> i32 {
     }
 }
 
-/// The settings to paste into Waybar's configuration and style.
-pub fn waybar_settings(program: &str) -> String {
-    format!(
-        "\"custom/toybox\": {{\n  \"exec\": \"{program} music status\",\n  \"return-type\": \"json\",\n  \"interval\": 1,\n  \"on-click\": \"{program} music toggle\",\n  \"on-click-right\": \"{program} music stop\"\n}}"
-    )
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -276,12 +269,5 @@ mod tests {
         let r = report(&c, &View::default());
         assert_eq!(r.class, "waiting");
         assert!(r.tooltip.contains("Right click"));
-    }
-
-    #[test]
-    fn the_settings_name_the_program() {
-        let s = waybar_settings("sky-toybox");
-        assert!(s.contains("sky-toybox music toggle"));
-        assert!(serde_json::from_str::<serde_json::Value>(&format!("{{{s}}}")).is_ok());
     }
 }

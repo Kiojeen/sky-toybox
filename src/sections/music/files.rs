@@ -46,6 +46,7 @@ pub enum ScoreFile {
 }
 
 impl ScoreFile {
+    #[cfg(test)]
     pub const ALL: [Self; 3] = [Self::Pdf, Self::MusicXml, Self::Picture];
 
     pub fn filter(self) -> Filter {

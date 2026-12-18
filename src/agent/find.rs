@@ -177,7 +177,7 @@ impl Director {
                 let found = i.sounds.iter().filter(|s| s.playable()).filter_map(|s| {
                     let g = &i.groups[s.group];
                     let kind = s.category.label();
-                    (fits(q, &[&g.name, &s.info.name, g.realm(), kind]) && seen.insert((g.name.as_str(), s.info.name.as_str()))).then(|| (s, g))
+                    (fits(q, &[&g.name, &s.info.name, g.realm(), kind]) && seen.insert((g.name.as_str(), s.info.name.as_str()))).then_some((s, g))
                 });
                 let mut found: Vec<_> = found.collect();
                 // Long music first: that is what most films look for.

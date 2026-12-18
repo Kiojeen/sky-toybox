@@ -164,12 +164,6 @@ impl Game {
     pub fn say(&mut self, bad: bool, text: impl Into<String>) {
         self.said = Some((bad, text.into()));
     }
-
-    pub fn stop(&mut self) {
-        if let Some(p) = &self.playing {
-            p.stop();
-        }
-    }
 }
 
 fn calibration_path(pad: Pad) -> PathBuf {
@@ -348,10 +342,6 @@ impl Room {
     /// in the game.
     pub fn moving(&self) -> bool {
         self.stand.is_playing() || self.game.playing.is_some()
-    }
-
-    pub fn game_stop(&mut self) {
-        self.game.stop();
     }
 
     pub fn game_learn(&mut self, cx: &mut Cx, pad: Pad) {

@@ -85,7 +85,7 @@ fn blender_picture(out: &Path, style: RenderStyle) -> Vec<Vec3> {
 
 fn cell_means(px: &[u8]) -> Vec<Vec3> {
     let mut sum = vec![Vec3::ZERO; GRID * GRID];
-    for (i, p) in px.chunks_exact(4).enumerate() {
+    for (i, p) in px.as_chunks::<4>().0.iter().enumerate() {
         sum[(i / SIZE) * GRID / SIZE * GRID + (i % SIZE) * GRID / SIZE] += vec3(p[0] as f32, p[1] as f32, p[2] as f32);
     }
     let per = (SIZE / GRID * (SIZE / GRID)) as f32;
@@ -345,6 +345,6 @@ fn repaints_are_exported() {
     let show = b.frame(0.016);
     let after = export(&b, &show);
     let px = &after.meshes[part].diffuse_rgba.as_ref().unwrap().2;
-    assert!(px.chunks_exact(4).all(|p| p[..3] == [200, 30, 90]), "{:?}", &px[..4]);
+    assert!(px.as_chunks::<4>().0.iter().all(|p| p[..3] == [200, 30, 90]), "{:?}", &px[..4]);
     let _ = std::fs::remove_dir_all(&out);
 }

@@ -23,27 +23,9 @@ pub enum Dragged {
     Arrangement(usize),
     /// Any closet item, to wear.
     Item(String),
-    /// A new kid, or a copy of the selected one.
-    Kid { copy: bool },
     Emote { label: String, clips: Vec<film::ClipRef>, effects: bool },
     Level(String),
-    Texture(String),
     Sound(crate::core::SoundPick),
-}
-
-impl Dragged {
-    pub fn label(&self) -> String {
-        match self {
-            Self::Scenery(n) => pretty_name(n),
-            Self::Prop(n) | Self::Item(n) | Self::Texture(n) | Self::Level(n) => pretty_name(n),
-            Self::Placeable(n) => pretty_name(n.trim_start_matches("CharSkyKid_Prop_")),
-            Self::Arrangement(i) => spaces::sets::SETS.get(*i).map(|s| s.title.to_owned()).unwrap_or_default(),
-            Self::Kid { copy: false } => "New kid".into(),
-            Self::Kid { copy: true } => "Copy of the kid".into(),
-            Self::Emote { label, .. } => label.clone(),
-            Self::Sound(s) => s.label.clone(),
-        }
-    }
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]

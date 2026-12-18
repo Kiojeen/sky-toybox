@@ -59,10 +59,6 @@ impl Feel {
         }
     }
 
-    pub fn hands(&self) -> Option<&Hands> {
-        self.hands.as_ref()
-    }
-
     /// One frame: tells the picture and the sound what the kid does.
     pub fn step(&mut self, render: &mut AvatarRenderState, w: &mut Walk, level_surface: Surface, sounds_on: bool, dt: f32) {
         let beats = w.take_beats();

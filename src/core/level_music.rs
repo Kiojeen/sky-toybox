@@ -83,6 +83,7 @@ pub struct TrackView {
 }
 
 impl View {
+    #[cfg(test)]
     pub fn track(&self) -> Option<&TrackView> {
         self.tracks.get(self.chosen?)
     }

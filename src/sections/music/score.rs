@@ -223,13 +223,12 @@ impl Room {
                 progress_bar(ui, 140.0, view.job.as_ref().map(|j| j.1.progress.fraction()));
                 ui.add_space(space::S);
                 ui.label(Type::Body.weak("Engraving the sheet"));
-                if ui.button("Cancel").clicked() {
-                    if let Some((made, j)) = view.job.take() {
+                if ui.button("Cancel").clicked()
+                    && let Some((made, j)) = view.job.take() {
                         j.cancel();
                         // Not to start again at once.
                         view.made = Some(made);
                     }
-                }
             });
             return;
         }

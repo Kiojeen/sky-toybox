@@ -224,10 +224,6 @@ impl Walk {
         self.flying
     }
 
-    pub fn grounded(&self) -> bool {
-        self.grounded
-    }
-
     pub fn velocity(&self) -> Vec3 {
         self.vel
     }
@@ -235,11 +231,6 @@ impl Walk {
     /// Where the kid is drawn: on the ground it follows, a step at a time, what it climbs.
     pub fn shown(&self) -> Vec3 {
         self.pos - Vec3::Y * self.lag
-    }
-
-    /// Height over the ground below.
-    pub fn height(&self) -> f32 {
-        self.gap
     }
 
     /// What is happening in the air.

@@ -278,9 +278,6 @@ impl Stage {
                 Dragged::Scenery(n) | Dragged::Prop(n) => {
                     self.add_prop(&mut cx.session.project, cx.lib, n, Some(at));
                 }
-                Dragged::Kid { copy } => {
-                    self.add_kid(&mut cx.session.project, *copy, Some(at));
-                }
                 Dragged::Item(n) => {
                     self.pick_kid(&lens, p, cx);
                     cx.act(Action::Wear(n.clone()));
@@ -304,13 +301,13 @@ impl Stage {
                     }
                 }
                 Dragged::Level(id) => cx.act(Action::UseLevel(id.clone())),
-                Dragged::Texture(_) | Dragged::Sound { .. } => {}
+                Dragged::Sound { .. } => {}
             }
             return;
         }
-        let takes = !matches!(&*what, Dragged::Texture(_) | Dragged::Sound { .. });
+        let takes = !matches!(&*what, Dragged::Sound { .. });
         ui.ctx().set_cursor_icon(if takes { CursorIcon::Grabbing } else { CursorIcon::NoDrop });
-        let on_ground = matches!(&*what, Dragged::Scenery(_) | Dragged::Prop(_) | Dragged::Kid { .. } | Dragged::Placeable(_) | Dragged::Arrangement(_));
+        let on_ground = matches!(&*what, Dragged::Scenery(_) | Dragged::Prop(_) | Dragged::Placeable(_) | Dragged::Arrangement(_));
         let mut at = at;
         if on_ground {
             self.ghost = match &*what {

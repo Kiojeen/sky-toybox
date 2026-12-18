@@ -28,7 +28,7 @@ pub mod soon;
 pub mod thumbs;
 
 pub use audio::{Audio, SoundPick};
-pub use cx::{Action, Cx, Example, Notes, Section};
+pub use cx::{Action, Cx, Example, Section};
 pub use jobs::{Job, Jobs};
 pub use library::Library;
 pub use pick::Pick;

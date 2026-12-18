@@ -152,7 +152,7 @@ fn levels_are_pictured_beside_the_open_scene() {
         };
         println!("{id}: {:.2} s", start.elapsed().as_secs_f32());
         assert_eq!(b.stage.set().scene, open);
-        let (lo, hi) = px.chunks_exact(4).fold((255, 0), |(l, h), p| (p[1].min(l), p[1].max(h)));
+        let (lo, hi) = px.as_chunks::<4>().0.iter().fold((255, 0), |(l, h), p| (p[1].min(l), p[1].max(h)));
         assert!(hi - lo > 40, "{id} is one flat colour");
         if let Some(dir) = std::env::var_os("TOYBOX_SHOT_DIR") {
             data::image::write_png(&std::path::Path::new(&dir).join(format!("tour-{id}.png")), 320, 180, &px).unwrap();
@@ -221,9 +221,9 @@ fn what_is_worn_on_both_ears_shows_on_both() {
     let mut bare: HashMap<OutfitSlot, Vec<u8>> = HashMap::new();
     for (slot, name) in both {
         b.project = before.clone();
-        if !bare.contains_key(&slot) {
+        if let std::collections::hash_map::Entry::Vacant(e) = bare.entry(slot) {
             b.project.kid_mut().unwrap().outfit.items.remove(&slot);
-            bare.insert(slot, face(&mut b, "ears-bare"));
+            e.insert(face(&mut b, "ears-bare"));
         }
         b.project.kid_mut().unwrap().outfit.items.insert(slot, name.clone());
         let worn = face(&mut b, &format!("ears-{name}"));
