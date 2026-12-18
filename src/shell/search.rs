@@ -184,19 +184,26 @@ fn find(text: &str, lib: &Library, session: &Session, music: &Music) -> Vec<Hit>
         all.extend(hits);
     };
     let sections = Section::ALL.into_iter().map(|s| (s.icon(), format!("Go to {}", s.title()), "Section".into(), s.purpose().into(), vec![Action::Go(s)]));
-    let cmd = |icon, name: &str, note: &str, a: Action| (icon, name.to_owned(), note.to_owned(), String::new(), vec![a]);
+    let cmd = |icon, name: &str, note: &str, also: &str, a: Action| (icon, name.to_owned(), note.to_owned(), also.to_owned(), vec![a]);
     let commands = vec![
-        cmd(Icon::New, "New project", "Ctrl+N", Action::NewProject),
-        cmd(Icon::Open, "Open a project", "Ctrl+O", Action::OpenDialog),
-        cmd(Icon::Save, "Save", "Ctrl+S", Action::Save { as_new: false }),
-        cmd(Icon::Plus, "New scene", "", Action::NewScene),
-        cmd(Icon::Film, "New shot from this view", "Film", Action::ShotFromView),
-        cmd(Icon::Settings, "Preferences", "Ctrl+,", Action::Preferences),
-        cmd(Icon::Help, "Tutorials", "Help", Action::Tutorials),
-        cmd(Icon::Film, "Example film: Two travellers", "Film", Action::ExampleFilm(Example::Travellers)),
-        cmd(Icon::Film, "Example film: The One Who Carried Me", "Film", Action::ExampleFilm(Example::Carried)),
-        cmd(Icon::Key, "Shortcuts", "F1", Action::Shortcuts),
-        cmd(Icon::Folder, "Choose the Sky folder", "", Action::ChooseGameFolder),
+        cmd(Icon::New, "New project", "Ctrl+N", "", Action::NewProject),
+        cmd(Icon::Open, "Open a project", "Ctrl+O", "load", Action::OpenDialog),
+        cmd(Icon::Save, "Save", "Ctrl+S", "", Action::Save { as_new: false }),
+        cmd(Icon::Save, "Save as", "Ctrl+Shift+S", "copy rename", Action::Save { as_new: true }),
+        cmd(Icon::Export, "Export", "Ctrl+E", "film video picture model figure write file", Action::Export),
+        cmd(Icon::Undo, "Undo", "Ctrl+Z", "", Action::Undo),
+        cmd(Icon::Redo, "Redo", "Ctrl+Shift+Z", "", Action::Redo),
+        cmd(Icon::Plus, "New scene", "", "", Action::NewScene),
+        cmd(Icon::Film, "New shot from this view", "Film", "", Action::ShotFromView),
+        cmd(Icon::Settings, "Preferences", "Ctrl+,", "settings options theme keys", Action::Preferences),
+        cmd(Icon::Help, "Tutorials", "Help", "", Action::Tutorials),
+        cmd(Icon::Film, "Example film: Two travellers", "Film", "", Action::ExampleFilm(Example::Travellers)),
+        cmd(Icon::Film, "Example film: The One Who Carried Me", "Film", "", Action::ExampleFilm(Example::Carried)),
+        cmd(Icon::Key, "Shortcuts", "F1", "keys keyboard", Action::Shortcuts),
+        cmd(Icon::Help, "About Sky Toybox", "Help", "version licence credits", Action::About),
+        cmd(Icon::Eye, "Hide the interface", "", "clean view full screen", Action::HideUi),
+        cmd(Icon::Folder, "Choose the Sky folder", "", "game install path", Action::ChooseGameFolder),
+        cmd(Icon::Close, "Quit", "Ctrl+Q", "exit close", Action::Quit),
     ];
     let guides = GUIDES.iter().map(|g| (Icon::Help, g.title.to_owned(), "Tutorial".to_owned(), format!("tutorial help how {}", g.about), vec![Action::Guide(g.id)]));
     let commands = commands.into_iter().chain(guides.filter(|_| !words.is_empty()));

@@ -6,7 +6,7 @@
 
 use super::capture::Picture;
 use super::clips::{self, CLIP_RATE, Playing};
-use super::play::{Gait, RUN_CLIP_SPEED, RUN_SPEED, WALK_CLIP_SPEED, WALK_SPEED};
+use super::play::Gait;
 use super::{KidShow, Show, Stage};
 use crate::core::{Jobs, Kid, Library, Project, Scene};
 use egui_wgpu::RenderState;
@@ -46,7 +46,7 @@ fn doing(role: Option<&Role>, t: f32) -> Doing {
         return Doing::Act(a.id);
     }
     match r.place(t) {
-        Some(p) if r.walk && p.speed > STANDS => Doing::Going(if p.speed > (WALK_SPEED + RUN_SPEED) * 0.5 { Gait::Run } else { Gait::Walk }),
+        Some(p) if r.walk && p.speed > STANDS => Doing::Going(Gait::for_speed(p.speed)),
         _ => Doing::Own,
     }
 }
@@ -61,7 +61,7 @@ fn playing(what: Doing, role: Option<&Role>, kid: &Kid, t: f32, lib: &mut Librar
         Doing::Going(g) => {
             let clip = lib.gaits.clip(g)?.clone();
             // By ground covered, so planted feet stay planted.
-            let secs = role?.place(t)?.walked / if g == Gait::Run { RUN_CLIP_SPEED } else { WALK_CLIP_SPEED };
+            let secs = role?.place(t)?.walked / g.clip_speed();
             clips::at(std::slice::from_ref(&clip), secs, true, lib)
         }
         Doing::Own => {
@@ -335,7 +335,8 @@ mod tests {
     fn role() -> Role {
         let act = |id, start, secs| Act { id, start, secs, label: String::new(), clips: vec![ClipRef { pack: "p".into(), name: "n".into() }], speed: 1.0, looping: true, trim: 0.0 };
         let mark = |t, z| Mark { t, pos: [0.0, 0.0, z], yaw_deg: None };
-        Role { acts: vec![act(5, 0.5, 1.0), act(6, 4.0, 1.0)], path: vec![mark(2.0, 0.0), mark(3.0, -4.0), mark(3.5, -10.0)], ..Role::new(1) }
+        // 12 units a second, then 50: a stroll, then a run.
+        Role { acts: vec![act(5, 0.5, 1.0), act(6, 4.0, 1.0)], path: vec![mark(2.0, 0.0), mark(3.0, -12.0), mark(3.5, -37.0)], ..Role::new(1) }
     }
 
     #[test]
@@ -349,6 +350,23 @@ mod tests {
         assert_eq!(at(3.3), Doing::Going(Gait::Run));
         assert_eq!(at(4.5), Doing::Act(6));
         assert_eq!(doing(None, 1.0), Doing::Own);
+    }
+
+    #[test]
+    fn a_kid_is_shown_in_the_gait_its_feet_keep_up_with() {
+        // The clips cover ground at their own pace; played at much less than that the feet
+        // would seem to wade through the film in slow motion.
+        for (speed, gait) in [(4.0, Gait::Walk), (15.8, Gait::Walk), (20.0, Gait::Walk), (26.0, Gait::Jog), (28.0, Gait::Jog), (35.0, Gait::Jog), (40.0, Gait::Run), (60.0, Gait::Run)] {
+            assert_eq!(Gait::for_speed(speed), gait, "{speed}");
+            let rate = speed / gait.clip_speed();
+            if speed >= 15.0 {
+                assert!((0.6..=1.4).contains(&rate), "{speed} u/s in {gait:?} plays at {rate}");
+            }
+        }
+        // What the Film section lays marks at, a walking pace and a running one, is shown right.
+        for (pace, gait) in [(crate::sections::film::WALK_PACE, Gait::Walk), (crate::sections::film::RUN_PACE, Gait::Run)] {
+            assert_eq!(Gait::for_speed(pace), gait);
+        }
     }
 
     #[test]

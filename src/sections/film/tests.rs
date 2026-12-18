@@ -260,3 +260,125 @@ fn resting_on_a_shot_shows_its_hint() {
     }
     assert!(w.find("Drag to reorder, drag its ends to trim").is_some(), "the hint never came");
 }
+
+#[test]
+fn copy_and_paste_carry_things_between_shots() {
+    use egui::Key;
+    let Some(mut w) = Window::open("film-paste", SIZES[1].1) else { return };
+    w.settle();
+    sample_film(&mut w);
+    w.frames(4);
+    let kid = w.app.session.project.scene().kids[0].id;
+    // A whole shot goes in after the one under the playhead, with a cut for its join.
+    show(&mut w, 0.5);
+    w.frames(2);
+    w.press(Key::C, Modifiers::COMMAND);
+    assert!(matches!(w.app.sections.film.copied, Some(film::edit::Copied::Shot(_))));
+    show(&mut w, 5.0);
+    w.frames(2);
+    w.press(Key::V, Modifiers::COMMAND);
+    let film = &w.app.session.project.film;
+    assert_eq!(film.shots.len(), 3);
+    assert_eq!((film.shots[2].name.as_str(), film.shots[2].join), ("Shot 2", film::Join::Cut));
+    assert!(w.app.sections.film.at >= film.starts()[2] - 1e-3, "the playhead went to the new shot");
+    // A title starts where the playhead is.
+    w.app.sections.film.sel = Sel::Title(901);
+    w.press(Key::C, Modifiers::COMMAND);
+    show(&mut w, 6.0);
+    w.press(Key::V, Modifiers::COMMAND);
+    let film = &w.app.session.project.film;
+    assert_eq!(film.titles.len(), 3);
+    assert!(film.titles.iter().any(|t| t.text == "Two travellers" && (t.start - 6.0).abs() < 1e-3));
+    // An emote goes into the shot under the playhead, for the kid it was copied from.
+    w.app.sections.film.sel = Sel::Act { shot: film.shots[0].id, kid, id: 900 };
+    w.press(Key::C, Modifiers::COMMAND);
+    show(&mut w, 4.5);
+    w.press(Key::V, Modifiers::COMMAND);
+    let film = &w.app.session.project.film;
+    let second = film.shots[1].role(kid).map_or(0, |r| r.acts.len());
+    // The shot had an emote of its own already.
+    assert_eq!(second, 2, "{:?}", film.shots[1].roles);
+    // What the other kid does in the second shot goes to the third.
+    let other = w.app.session.project.scene().kids[1].id;
+    w.app.sections.film.sel = Sel::Kid(other);
+    show(&mut w, 4.5);
+    w.press(Key::C, Modifiers::COMMAND);
+    show(&mut w, 11.0);
+    w.press(Key::V, Modifiers::COMMAND);
+    let film = &w.app.session.project.film;
+    assert_eq!(film.shots[2].role(other).map(|r| r.path.len()), Some(3), "its walk came along");
+    // The camera of the first shot, onto the second.
+    w.app.sections.film.sel = Sel::Key(film.shots[0].id, 0);
+    show(&mut w, 0.5);
+    w.press(Key::C, Modifiers::COMMAND);
+    show(&mut w, 4.5);
+    w.press(Key::V, Modifiers::COMMAND);
+    let film = &w.app.session.project.film;
+    assert_eq!(film.shots[1].camera.keys, film.shots[0].camera.keys);
+    // Cut takes it out, and one step of undo brings it back.
+    w.app.sections.film.sel = Sel::Title(901);
+    w.press(Key::X, Modifiers::COMMAND);
+    assert_eq!(w.app.session.project.film.titles.len(), 2);
+    w.press(Key::Z, Modifiers::COMMAND);
+    assert_eq!(w.app.session.project.film.titles.len(), 3);
+}
+
+#[test]
+fn titles_have_styles_and_tracks_give_way() {
+    let Some(mut w) = Window::open("film-styles", SIZES[1].1) else { return };
+    w.settle();
+    sample_film(&mut w);
+    let pick = crate::core::SoundPick { source: film::SoundSource::File(tone()), label: "tone".into(), trim: 0.0, secs: 3.0, looping: false, effects: None };
+    let film = &mut w.app.session.project.film;
+    film.place_sound(pick.clip(903, 0.0));
+    film.place_sound(pick.clip(904, 1.0));
+    film.next_id = 905;
+    w.frames(4);
+    w.tab("Details");
+    w.app.sections.film.sel = Sel::Title(901);
+    show(&mut w, 1.0);
+    w.frames(6);
+    w.shot("film-title-details");
+    assert!(w.find("Shadow").is_some(), "a title has a style to pick, and it starts with a shadow");
+    // The same title in each style is drawn, and each is different.
+    let ctx = w.ctx.clone();
+    let mut seen = Vec::new();
+    for style in film::TitleStyle::ALL {
+        let mut f = film::Film { titles: vec![film::Title { style, ..film::Title::new(1, 0.0) }], ..film::Film::default() };
+        f.titles[0].color = [0.9, 0.7, 0.3];
+        let px = titles::burn(&ctx, &f, 1.0, 640, 360, vec![90u8; 640 * 360 * 4]);
+        assert!(px != vec![90u8; 640 * 360 * 4], "{style:?} draws something");
+        assert!(!seen.contains(&px), "{style:?} looks like another style");
+        seen.push(px);
+    }
+    // Two tracks: the second one can be told to give way, and says how far.
+    w.tab("Film");
+    w.frames(4);
+    w.app.session.project.film.sounds[0].duck = 0.6;
+    w.frames(3);
+    w.shot("film-ducking");
+    let film = &w.app.session.project.film;
+    assert_eq!(film.dips(0).len(), 1);
+    assert!(film.dips(1).is_empty());
+}
+
+#[test]
+fn an_export_can_be_looked_at_before_it_is_written() {
+    let Some(mut w) = Window::open("film-preview", SIZES[1].1) else { return };
+    w.settle();
+    sample_film(&mut w);
+    show(&mut w, 1.0);
+    w.hit("Export film");
+    w.settle();
+    assert!(w.app.sections.film.export.preview.is_none());
+    w.hit("Preview this frame");
+    w.settle();
+    w.frames(4);
+    assert!(w.app.sections.film.export.preview.is_some(), "the frame was drawn");
+    assert!(w.find("Preview this frame").is_none(), "the button gives way to the picture");
+    w.shot("film-export-preview");
+    // Another size is another picture.
+    w.hit("Phone");
+    w.frames(3);
+    assert!(w.find("Preview this frame").is_some());
+}

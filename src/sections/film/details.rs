@@ -5,8 +5,8 @@ use crate::core::pick::Pick;
 use crate::core::project::Scene;
 use crate::core::{Action, Cx};
 use crate::stage::clips;
-use film::camera::{CameraKey, Ease};
-use film::{Aspect, Join, Shot, SoundSource, TitlePlace};
+use film::camera::{CameraKey, Ease, Hold, Lens};
+use film::{Aspect, Join, Shot, SoundSource, TitlePlace, TitleStyle};
 use ui::icon::{Icon, icon_button, icon_text_button, icon_text_toggle, icon_toggle};
 use ui::theme::{Type, height, space};
 use ui::widgets::{StatusKind, ValueFormat, empty_state, hint, property, property_with, scroll_body, section_label, segmented, slider_row, status_box, text_row, toggle_row};
@@ -30,6 +30,15 @@ fn secs_row(ui: &mut egui::Ui, key: &str, v: &mut f32, least: f32, most: f32) ->
 fn lens_rows(ui: &mut egui::Ui, k: &mut CameraKey) -> bool {
     let before = *k;
     let p = &mut k.pose;
+    property_with(ui, "Preset", |ui| {
+        egui::ComboBox::from_id_salt("lens-preset").width(ui.available_width()).selected_text(Lens::of(p).map_or("Your own", Lens::label)).show_ui(ui, |ui| {
+            for l in Lens::ALL {
+                if ui.selectable_label(Lens::of(p) == Some(l), l.label()).on_hover_text(l.hint()).clicked() {
+                    l.apply(p);
+                }
+            }
+        });
+    });
     let mut mm = LENSES.iter().map(|l| l.0).find(|l| (*l as f32 - p.focal_mm).abs() < 0.5).unwrap_or(0);
     property_with(ui, "Lens", |ui| {
         if segmented(ui, &mut mm, &LENSES) {
@@ -74,14 +83,35 @@ impl Film {
             empty_state(ui, Icon::Film, "No shot yet", "What you select on the timeline is changed here.", None);
             return;
         }
-        scroll_body(ui, "film-details", |ui| match self.sel {
-            Sel::Shot => self.shot_details(ui, cx),
-            Sel::Key(shot, i) => self.key_details(ui, cx, shot, i),
-            Sel::Kid(kid) => self.kid_details(ui, cx, kid),
-            Sel::Act { shot, kid, id } => self.act_details(ui, cx, shot, kid, id),
-            Sel::Mark { shot, kid, i } => self.mark_details(ui, cx, shot, kid, i),
-            Sel::Sound(id) => self.sound_details(ui, cx, id),
-            Sel::Title(id) => self.title_details(ui, cx, id),
+        scroll_body(ui, "film-details", |ui| {
+            match self.sel {
+                Sel::Shot => self.shot_details(ui, cx),
+                Sel::Key(shot, i) => self.key_details(ui, cx, shot, i),
+                Sel::Kid(kid) => self.kid_details(ui, cx, kid),
+                Sel::Act { shot, kid, id } => self.act_details(ui, cx, shot, kid, id),
+                Sel::Mark { shot, kid, i } => self.mark_details(ui, cx, shot, kid, i),
+                Sel::Sound(id) => self.sound_details(ui, cx, id),
+                Sel::Title(id) => self.title_details(ui, cx, id),
+            }
+            self.copy_row(ui, cx);
+        });
+    }
+
+    /// Copy and paste for whatever is selected, as Ctrl+C and Ctrl+V do.
+    fn copy_row(&mut self, ui: &mut egui::Ui, cx: &mut Cx) {
+        let copyable = self.copyable(cx);
+        let pasting = self.copied.as_ref().map(|c| c.name());
+        ui.add_space(space::XS);
+        ui.horizontal(|ui| {
+            let r = ui.add_enabled_ui(copyable.is_some(), |ui| icon_text_button(ui, Icon::Copy, "Copy")).inner;
+            if r.on_hover_text("Keep a copy to paste somewhere else  Ctrl+C").on_disabled_hover_text("Nothing here can be copied").clicked() {
+                self.copy(cx, false);
+            }
+            let r = ui.add_enabled_ui(pasting.is_some(), |ui| icon_text_button(ui, Icon::Paste, "Paste")).inner;
+            let tip = pasting.map_or("Nothing is copied yet".to_owned(), |w| format!("Put the copied {w} at the playhead  Ctrl+V"));
+            if r.on_hover_text(&tip).on_disabled_hover_text(&tip).clicked() {
+                self.paste(cx);
+            }
         });
     }
 
@@ -129,9 +159,19 @@ impl Film {
         }
         kid_choice(ui, "Travels with", &mut shot.camera.follow, scene, "Nobody");
         kid_choice(ui, "Looks at", &mut shot.camera.look_at, scene, "Where it points");
-        slider_row(ui, "Handheld", &mut shot.camera.shake.amount, 0.0..=2.0, 0.0, ValueFormat::PERCENT);
-        if shot.camera.shake.amount > 0.0 {
-            slider_row(ui, "Restless", &mut shot.camera.shake.speed, 0.3..=4.0, 1.0, ValueFormat::PERCENT);
+        let shake = &mut shot.camera.shake;
+        property_with(ui, "Held", |ui| {
+            egui::ComboBox::from_id_salt("hold").width(ui.available_width()).selected_text(Hold::of(shake).map_or("Your own", Hold::label)).show_ui(ui, |ui| {
+                for h in Hold::ALL {
+                    if ui.selectable_label(Hold::of(shake) == Some(h), h.label()).on_hover_text(h.hint()).clicked() {
+                        h.apply(shake);
+                    }
+                }
+            });
+        });
+        if shake.amount > 0.0 {
+            slider_row(ui, "Shake", &mut shake.amount, 0.0..=2.0, 0.0, ValueFormat::PERCENT);
+            slider_row(ui, "Restless", &mut shake.speed, 0.3..=4.0, 1.0, ValueFormat::PERCENT);
         }
 
         section_label(ui, "Kids");
@@ -185,7 +225,7 @@ impl Film {
             property_with(ui, "To the next", |ui| {
                 egui::ComboBox::from_id_salt("ease").width(ui.available_width()).selected_text(k.ease.label()).show_ui(ui, |ui| {
                     for e in Ease::ALL {
-                        ui.selectable_value(&mut k.ease, e, e.label());
+                        ui.selectable_value(&mut k.ease, e, e.label()).on_hover_text(e.hint());
                     }
                 });
             });
@@ -295,8 +335,14 @@ impl Film {
         ui.add_space(space::XS);
         secs_row(ui, "Is here at", &mut m.t, before, after.max(before));
         if let Some(p) = pace {
-            // 4.2 is a stroll, 12.5 a run.
-            property(ui, "Getting here", if p > 8.3 { "Running" } else if p > 0.35 { "Walking" } else { "Standing" });
+            // The same gaits the film shows the kid in.
+            let how = match crate::stage::play::Gait::for_speed(p) {
+                _ if p <= 0.35 => "Standing",
+                crate::stage::play::Gait::Jog => "Jogging",
+                crate::stage::play::Gait::Run => "Running",
+                _ => "Walking",
+            };
+            property(ui, "Getting here", how);
         }
         let mut turned = m.yaw_deg.is_some();
         property_with(ui, "Faces", |ui| {
@@ -392,6 +438,13 @@ impl Film {
                 }
             }
         });
+        property_with(ui, "Style", |ui| {
+            egui::ComboBox::from_id_salt("title-style").width(ui.available_width()).selected_text(t.style.label()).show_ui(ui, |ui| {
+                for st in TitleStyle::ALL {
+                    ui.selectable_value(&mut t.style, st, st.label()).on_hover_text(st.hint());
+                }
+            });
+        });
         slider_row(ui, "Size", &mut t.size, 0.02..=0.3, 0.085, ValueFormat::PERCENT);
         property_with(ui, "Colour", |ui| ui.color_edit_button_rgb(&mut t.color));
         secs_row(ui, "Starts", &mut t.start, 0.0, 3600.0);
@@ -424,6 +477,7 @@ impl Film {
                 hint(ui, "Add a sound file, or send a sound here from Audio.");
             }
             let mut gone = None;
+            let several = film.sounds.len() > 1;
             for (n, t) in film.sounds.iter_mut().enumerate() {
                 ui.push_id(n, |ui| {
                     ui.horizontal(|ui| {
@@ -437,6 +491,10 @@ impl Film {
                         }
                     });
                     slider_row(ui, "Volume", &mut t.volume, 0.0..=2.0, 1.0, ValueFormat::PERCENT);
+                    if several {
+                        // Music under a voice: the track turns itself down while others sound.
+                        slider_row(ui, "Gives way", &mut t.duck, 0.0..=1.0, 0.0, ValueFormat::PERCENT);
+                    }
                 });
             }
             if let Some(n) = gone {
@@ -446,6 +504,9 @@ impl Film {
             self.add_sound_button(ui, cx, false);
             ui.add_space(space::M);
             let film = &cx.session.project.film;
+            if film.sounds.iter().any(|t| t.ducks()) {
+                hint(ui, "A track that gives way is turned down while the tracks that do not give way have a sound going.");
+            }
             let s = film.secs();
             hint(ui, format!("{} {}, {}:{:04.1}", film.shots.len(), if film.shots.len() == 1 { "shot" } else { "shots" }, (s / 60.0) as u32, s % 60.0));
         });

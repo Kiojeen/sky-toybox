@@ -259,6 +259,7 @@ impl Director {
         let gait = match name.to_lowercase().as_str() {
             "stand" | "idle" => Some(Gait::Idle),
             "walk" => Some(Gait::Walk),
+            "jog" => Some(Gait::Jog),
             "run" => Some(Gait::Run),
             "jump" => Some(Gait::Jump),
             "flap" => Some(Gait::Flap),

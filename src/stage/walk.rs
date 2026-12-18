@@ -10,13 +10,11 @@
 //! banking, climbing, falling and diving, and mixes them by how the kid is moving.
 
 use super::clips::Part;
-use super::play::{Gaits, Input, RUN_CLIP_SPEED, WALK_CLIP_SPEED};
+use super::play::{Gaits, Input, JOG_CLIP_SPEED, RUN_CLIP_SPEED, WALK_CLIP_SPEED};
 use glam::Vec3;
 use render::camera::OrbitCamera;
 use std::f32::consts::{PI, TAU};
 
-/// What a jog covers a second at its own pace.
-const JOG_CLIP_SPEED: f32 = 28.0;
 /// Ground covered in one pass of each clip at its own pace: its length in seconds at that pace
 /// times its speed.
 const WALK_STRIDE: f32 = WALK_CLIP_SPEED * 0.667;

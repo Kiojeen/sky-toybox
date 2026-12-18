@@ -322,6 +322,7 @@ fn shortcuts(app: &mut App, ui: &mut egui::Ui) {
     let everywhere = [
         ("Ctrl+K", "Search everything"),
         ("Ctrl+1 to 9", "Go to a section"),
+        ("Ctrl+Page up, Page down", "The section before, the next"),
         ("Ctrl+E", "Export what the section makes"),
         ("Ctrl+N", "New project"),
         ("Ctrl+O", "Open"),

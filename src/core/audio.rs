@@ -5,7 +5,7 @@ use super::jobs::{self, Job, Jobs};
 use anyhow::Result;
 use audio::bank::AudioIndex;
 use audio::dsp::FxSettings;
-use audio::mix::{Clip, Mix};
+use audio::mix::{Clip, Dip, Mix};
 use audio::{Player, Pool, Sound, Source, Want};
 use data::game::Progress;
 use film::model::SoundTrack;
@@ -70,9 +70,13 @@ pub fn want(clip: &SoundClip) -> Want {
     Want { source: source(&clip.source), fx, looping: clip.looping }
 }
 
-/// `clip` as the mixer takes it, on a track of this loudness.
-pub fn place(clip: &SoundClip, track: f32, sound: &Sound) -> Clip {
+/// `clip` as the mixer takes it, on a track of this loudness that gives way in these places.
+pub fn place(clip: &SoundClip, track: f32, dips: &[film::Dip], sound: &Sound) -> Clip {
     Clip {
+        dips: dips
+            .iter()
+            .map(|d| Dip { from: f64::from(d.from), to: f64::from(d.to), gain: d.gain, attack: f64::from(d.attack), release: f64::from(d.release) })
+            .collect(),
         pcm: Arc::clone(&sound.pcm),
         start: f64::from(clip.start),
         trim: f64::from(clip.trim),
@@ -85,18 +89,21 @@ pub fn place(clip: &SoundClip, track: f32, sound: &Sound) -> Clip {
     }
 }
 
-/// The clips that can be heard, with their track's loudness.
-fn heard(tracks: &[SoundTrack]) -> impl Iterator<Item = (&SoundClip, f32)> {
-    tracks.iter().filter(|t| !t.mute).flat_map(|t| t.clips.iter().map(move |c| (c, t.volume)))
+/// The clips that can be heard, with their track's loudness and where the track gives way.
+fn heard(tracks: &[SoundTrack]) -> impl Iterator<Item = (&SoundClip, f32, Vec<film::Dip>)> {
+    tracks.iter().enumerate().filter(|(_, t)| !t.mute).flat_map(move |(n, t)| {
+        let dips = film::duck::dips(tracks, n);
+        t.clips.iter().map(move |c| (c, t.volume, dips.clone()))
+    })
 }
 
 /// Decodes everything and mixes it, for an export. Also says which sounds could not be used.
 /// Runs on a worker.
 pub fn load_film(film: &Film, pool: &Pool, index: Option<&AudioIndex>, progress: &Progress) -> Result<(Mix, Vec<String>)> {
     let (mut clips, mut bad) = (Vec::new(), Vec::new());
-    for (clip, volume) in heard(&film.sounds) {
+    for (clip, volume, dips) in heard(&film.sounds) {
         match pool.load(&want(clip), index, progress) {
-            Ok(s) => clips.push(place(clip, volume, &s)),
+            Ok(s) => clips.push(place(clip, volume, &dips, &s)),
             Err(e) => {
                 progress.check_cancelled()?;
                 bad.push(format!("{}: {e:#}", clip.label));
@@ -146,7 +153,7 @@ impl FilmSound {
             }
         }
         if new {
-            let clips = heard(&self.seen).filter_map(|(c, v)| Some(place(c, v, self.sound(c)?)));
+            let clips = heard(&self.seen).filter_map(|(c, v, d)| Some(place(c, v, &d, self.sound(c)?)));
             audio.player.mix.set(Arc::new(Mix::new(clips)));
             self.made = true;
         }
@@ -216,6 +223,29 @@ mod tests {
         assert!(!live.follow(&film, &audio, None, &mut jobs, &ctx), "nothing changed");
         film.sounds[0].clips.truncate(1);
         assert!(live.follow(&film, &audio, None, &mut jobs, &ctx));
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[test]
+    fn music_gives_way_under_a_voice() {
+        let dir = std::env::temp_dir().join(format!("film-duck-{}", std::process::id()));
+        let path = dir.join("flat.wav");
+        wav::write(&path, &Pcm::new(48_000, 1, vec![0.4; 48_000 * 6]), WavFormat::Float32, None).unwrap();
+        let pick = SoundPick { source: SoundSource::File(path), label: "flat".into(), trim: 0.0, secs: 6.0, looping: false, effects: None };
+        let mut music = SoundTrack::new("Music");
+        music.duck = 0.75;
+        music.clips.push(pick.clip(1, 0.0));
+        let mut voice = SoundTrack::new("Voice");
+        voice.clips.push(SoundClip { secs: 1.0, ..pick.clip(2, 2.0) });
+        let film = Film { sounds: vec![music, voice], ..Film::default() };
+        let audio = Audio::default();
+        let (mix, bad) = load_film(&film, &audio.pool, None, &Progress::default()).unwrap();
+        assert!(bad.is_empty(), "{bad:?}");
+        let at = |t: f64| mix.render_secs(t, t + 0.001)[0];
+        assert!((at(0.5) - 0.4).abs() < 1e-3, "alone, the music is as loud as it is");
+        assert!((at(2.5) - (0.4 * 0.25 + 0.4)).abs() < 1e-3, "under the voice it is a quarter of that: {}", at(2.5));
+        assert!(at(1.9) < 0.4 + 0.4 * 0.99 && at(1.9) > 0.1, "it is already on its way down before the voice");
+        assert!((at(5.5) - 0.4).abs() < 1e-3, "and it is back afterwards");
         std::fs::remove_dir_all(&dir).unwrap();
     }
 }

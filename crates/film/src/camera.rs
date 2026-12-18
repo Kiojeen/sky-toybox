@@ -59,10 +59,14 @@ pub enum Ease {
     Out,
     /// Stays here, then jumps.
     Hold,
+    /// Slow at both ends, even where the move passes through other keys.
+    Soft,
+    /// Runs a little past the next key and settles back on it.
+    Overshoot,
 }
 
 impl Ease {
-    pub const ALL: [Ease; 5] = [Self::Smooth, Self::Linear, Self::In, Self::Out, Self::Hold];
+    pub const ALL: [Ease; 7] = [Self::Smooth, Self::Linear, Self::In, Self::Out, Self::Soft, Self::Overshoot, Self::Hold];
 
     pub fn label(self) -> &'static str {
         match self {
@@ -70,7 +74,22 @@ impl Ease {
             Self::Linear => "Even",
             Self::In => "Ease in",
             Self::Out => "Ease out",
+            Self::Soft => "Ease both",
+            Self::Overshoot => "Overshoot",
             Self::Hold => "Hold",
+        }
+    }
+
+    /// One line on what the curve does to the camera.
+    pub fn hint(self) -> &'static str {
+        match self {
+            Self::Smooth => "Starts and stops gently, and glides through keys in between",
+            Self::Linear => "The same speed all the way",
+            Self::In => "Starts gently and arrives at speed",
+            Self::Out => "Leaves at speed and stops gently",
+            Self::Soft => "Slow at both ends, even through keys in between",
+            Self::Overshoot => "Runs a little past the next key and settles back on it",
+            Self::Hold => "Stays here, then jumps to the next key",
         }
     }
 
@@ -88,8 +107,79 @@ impl Ease {
             Self::Linear => t,
             Self::In => t * t,
             Self::Out => 1.0 - (1.0 - t) * (1.0 - t),
+            Self::Soft => t * t * t * (t * (t * 6.0 - 15.0) + 10.0),
+            Self::Overshoot => {
+                // Back-out: 10% past the target at the highest.
+                const C: f32 = 1.70158;
+                let u = t - 1.0;
+                1.0 + (C + 1.0) * u * u * u + C * u * u
+            }
             Self::Hold => 0.0,
         }
+    }
+}
+
+/// Ready lenses: a focal length and how much of the background is blurred.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Lens {
+    /// Wide and sharp from front to back, to show a place.
+    Establishing,
+    /// A little longer than the eye, mild blur: for two kids talking.
+    Natural,
+    /// Long and open, so the kid stands out from the background.
+    Portrait,
+    /// Close and very open: a face or a hand, with the rest dissolved.
+    Close,
+    /// Very wide and very sharp, with space to spare.
+    Landscape,
+}
+
+impl Lens {
+    pub const ALL: [Lens; 5] = [Self::Establishing, Self::Natural, Self::Portrait, Self::Close, Self::Landscape];
+
+    pub fn label(self) -> &'static str {
+        match self {
+            Self::Establishing => "Establishing",
+            Self::Natural => "Natural",
+            Self::Portrait => "Portrait",
+            Self::Close => "Close-up",
+            Self::Landscape => "Landscape",
+        }
+    }
+
+    pub fn hint(self) -> &'static str {
+        match self {
+            Self::Establishing => "28 mm, sharp: shows where the kids are",
+            Self::Natural => "40 mm, f/4: soft background, as the eye sees it",
+            Self::Portrait => "85 mm, f/2: the kid stands out from the background",
+            Self::Close => "70 mm, f/1.4: a face or a hand, the rest dissolved",
+            Self::Landscape => "18 mm, sharp: wide views with room to spare",
+        }
+    }
+
+    /// Focal length in millimetres and f-number (0 keeps everything sharp).
+    pub fn numbers(self) -> (f32, f32) {
+        match self {
+            Self::Establishing => (28.0, 0.0),
+            Self::Natural => (40.0, 4.0),
+            Self::Portrait => (85.0, 2.0),
+            Self::Close => (70.0, 1.4),
+            Self::Landscape => (18.0, 0.0),
+        }
+    }
+
+    /// Sets the lens of `pose`, focused on its target; the camera's place stays.
+    pub fn apply(self, pose: &mut Pose) {
+        (pose.focal_mm, pose.f_stop) = self.numbers();
+        pose.focus = 0.0;
+    }
+
+    /// Which of them `pose` has, if any.
+    pub fn of(pose: &Pose) -> Option<Lens> {
+        Self::ALL.into_iter().find(|l| {
+            let (mm, stop) = l.numbers();
+            (pose.focal_mm - mm).abs() < 0.5 && (pose.f_stop - stop).abs() < 0.05
+        })
     }
 }
 
@@ -110,6 +200,64 @@ pub struct Shake {
     /// How fast it moves; 1 is a steady pair of hands.
     pub speed: f32,
     pub seed: u32,
+}
+
+/// Ready ways of holding the camera.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Hold {
+    Tripod,
+    Steady,
+    Handheld,
+    Walking,
+    Running,
+}
+
+impl Hold {
+    pub const ALL: [Hold; 5] = [Self::Tripod, Self::Steady, Self::Handheld, Self::Walking, Self::Running];
+
+    pub fn label(self) -> &'static str {
+        match self {
+            Self::Tripod => "Tripod",
+            Self::Steady => "Steady",
+            Self::Handheld => "Handheld",
+            Self::Walking => "Walking",
+            Self::Running => "Running",
+        }
+    }
+
+    pub fn hint(self) -> &'static str {
+        match self {
+            Self::Tripod => "No movement at all",
+            Self::Steady => "A breath of movement, as with a gimbal",
+            Self::Handheld => "A pair of hands holding the camera",
+            Self::Walking => "Following someone on foot",
+            Self::Running => "Rough and quick, as when running after something",
+        }
+    }
+
+    /// How much and how fast, as [`Shake`] has them.
+    pub fn numbers(self) -> (f32, f32) {
+        match self {
+            Self::Tripod => (0.0, 1.0),
+            Self::Steady => (0.25, 0.7),
+            Self::Handheld => (0.8, 1.0),
+            Self::Walking => (1.3, 1.5),
+            Self::Running => (1.9, 2.6),
+        }
+    }
+
+    /// Sets `shake` to this hold and keeps its seed.
+    pub fn apply(self, shake: &mut Shake) {
+        (shake.amount, shake.speed) = self.numbers();
+    }
+
+    /// Which of them `shake` is, if any.
+    pub fn of(shake: &Shake) -> Option<Hold> {
+        Self::ALL.into_iter().find(|h| {
+            let (a, s) = h.numbers();
+            (shake.amount - a).abs() < 0.02 && (a == 0.0 || (shake.speed - s).abs() < 0.02)
+        })
+    }
 }
 
 impl Default for Shake {
@@ -442,5 +590,51 @@ mod tests {
             assert!(p.roll_deg.abs() < 2.0);
             prev = p;
         }
+    }
+
+    #[test]
+    fn every_easing_goes_from_one_key_to_the_next() {
+        for e in Ease::ALL {
+            let at = |t: f32| e.apply(t, true, true);
+            assert!((at(0.0)).abs() < 1e-5, "{e:?} starts at the first key");
+            if e != Ease::Hold {
+                assert!((at(1.0) - 1.0).abs() < 1e-5, "{e:?} ends on the next key");
+            }
+            assert!(!e.label().is_empty() && !e.hint().is_empty());
+        }
+        // Soft is slow at the ends whatever lies beside it; Smooth is not when it passes through.
+        assert!(Ease::Soft.apply(0.1, false, false) < 0.02);
+        assert!((Ease::Smooth.apply(0.1, false, false) - 0.1).abs() < 1e-5);
+        // Overshoot runs past and comes back, by a tenth at most.
+        let top = (0..=100).map(|i| Ease::Overshoot.apply(i as f32 / 100.0, true, true)).fold(0.0, f32::max);
+        assert!(top > 1.05 && top < 1.12, "{top}");
+        // And it is a real camera move: the camera passes its second key before settling on it.
+        let mut tr = CameraTrack::still(Pose::default());
+        tr.set_key(2.0, Pose { eye: [10.0, 10.0, -30.0], ..Pose::default() });
+        tr.keys[0].ease = Ease::Overshoot;
+        let far = (0..=40).map(|i| tr.at(i as f32 * 0.05).eye[0]).fold(0.0, f32::max);
+        assert!(far > 10.2, "{far}");
+        assert!((tr.at(2.0).eye[0] - 10.0).abs() < 1e-3);
+    }
+
+    #[test]
+    fn lenses_and_holds_are_found_again() {
+        let mut p = Pose { focus: 40.0, ..Pose::default() };
+        for l in Lens::ALL {
+            l.apply(&mut p);
+            assert_eq!(Lens::of(&p), Some(l), "{l:?}");
+            assert_eq!(p.focus, 0.0, "focused on the subject");
+        }
+        p.focal_mm = 33.0;
+        assert_eq!(Lens::of(&p), None);
+        let mut s = Shake { seed: 9, ..Shake::default() };
+        for h in Hold::ALL {
+            h.apply(&mut s);
+            assert_eq!(Hold::of(&s), Some(h), "{h:?}");
+            assert_eq!(s.seed, 9);
+        }
+        // Holds get rougher in order, and none is outside what the slider allows.
+        let amounts: Vec<f32> = Hold::ALL.iter().map(|h| h.numbers().0).collect();
+        assert!(amounts.windows(2).all(|w| w[0] < w[1]) && amounts.iter().all(|a| *a <= 2.0));
     }
 }

@@ -100,7 +100,7 @@ impl App {
         self.with_cx(&ctx, dt, |cx, stage, sections, _| sections.textures.background(cx, stage, shown));
 
         let walking = self.stage.walk.is_some();
-        shell::keys(&ctx, &mut self.actions, walking);
+        shell::keys(&ctx, &mut self.actions, walking, self.section);
         shell::draw(self, ui, dt);
 
         for a in std::mem::take(&mut self.actions) {

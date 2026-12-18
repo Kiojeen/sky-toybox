@@ -4,7 +4,6 @@ use super::{Film, Sel, titles};
 use crate::core::Cx;
 use crate::stage::gizmo::Lens;
 use crate::stage::place::Dragged;
-use crate::stage::play::{RUN_SPEED, WALK_SPEED};
 use crate::stage::view::ViewOpts;
 use crate::stage::{Stage, film as staged};
 use egui::{Align2, Color32, CursorIcon, PointerButton, Rect, Sense, Stroke, pos2, vec2};
@@ -224,7 +223,7 @@ impl Film {
                 }
                 let last = role.path[role.path.len() - 1];
                 let far = (Vec3::from(to) - Vec3::from(last.pos)).length();
-                let pace = if ui.input(|i| i.modifiers.shift) { RUN_SPEED } else { WALK_SPEED };
+                let pace = if ui.input(|i| i.modifiers.shift) { super::RUN_PACE } else { super::WALK_PACE };
                 let mark = Mark { t: last.t + (far / pace).max(0.2), pos: to, yaw_deg: None };
                 role.path.push(mark);
                 self.sel = Sel::Mark { shot: shot_id, kid: kid_id, i: role.path.len() - 1 };

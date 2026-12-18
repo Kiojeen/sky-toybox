@@ -372,7 +372,7 @@ impl Film {
         // A narrow panel keeps the pictures and drops the words.
         let short = bar.width() < 660.0;
         let title = ui.add_enabled_ui(some, |ui| if short { icon_button(ui, Icon::Text, "Title") } else { icon_text_button(ui, Icon::Text, "Title") }).inner;
-        if title.on_hover_text("A title or caption at the playhead").clicked() {
+        if title.on_hover_text("A title or caption at the playhead").on_disabled_hover_text("Add a shot first").clicked() {
             self.add_title(cx);
         }
         self.add_sound_button(ui, cx, short);

@@ -62,6 +62,20 @@ impl Section {
         }
     }
 
+    /// What a file dragged over the window is taken for, besides a project.
+    pub fn drop_text(self) -> &'static str {
+        match self {
+            Self::Home | Self::Live | Self::Print => "Drop a project to open it",
+            Self::Avatar | Self::World => "Drop a project or a model to open it",
+            Self::Spaces => "Drop a project, a space, a memory or a message",
+            Self::Animate => "Drop a project or an animation",
+            Self::Film => "Drop a project, or a sound for the timeline",
+            Self::Textures => "Drop a project, a picture or an atlas",
+            Self::Audio => "Drop a project or a sound",
+            Self::Music => "Drop a project, a sheet or a MIDI file",
+        }
+    }
+
     pub fn icon(self) -> Icon {
         match self {
             Self::Home => Icon::Home,

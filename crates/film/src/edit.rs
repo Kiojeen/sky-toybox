@@ -7,6 +7,33 @@ use crate::model::{Act, Film, MIN_SHOT, Mark, Role, Shot, SoundClip, SoundTrack,
 /// Shortest emote, sound or title.
 pub const MIN_CLIP: f32 = 0.1;
 
+/// Something taken out of a film to put in again, in this film or in another.
+#[derive(Clone, Debug, PartialEq)]
+pub enum Copied {
+    Shot(Shot),
+    Sound(SoundClip),
+    Title(Title),
+    Act(Act),
+    /// What one kid does in a shot: emotes and path.
+    Role(Role),
+    /// The camera of a shot: its keys, its shake and whom it follows.
+    Camera(CameraTrack),
+}
+
+impl Copied {
+    /// What it is called in a message: "shot", "camera".
+    pub fn name(&self) -> &'static str {
+        match self {
+            Self::Shot(_) => "shot",
+            Self::Sound(_) => "sound",
+            Self::Title(_) => "title",
+            Self::Act(_) => "emote",
+            Self::Role(_) => "kid's part",
+            Self::Camera(_) => "camera",
+        }
+    }
+}
+
 impl CameraTrack {
     /// The track before and from `t` on, the second starting at 0. Each gets a key at the cut,
     /// so neither part moves differently from the whole.
@@ -101,6 +128,21 @@ impl Shot {
     }
 }
 
+impl Shot {
+    /// Takes over the camera of another shot. Keys past this shot's end are left out; the first
+    /// one stays whatever its time.
+    pub fn paste_camera(&mut self, camera: &CameraTrack) {
+        let mut c = camera.clone();
+        let secs = self.secs;
+        let mut n = 0;
+        c.keys.retain(|k| {
+            n += 1;
+            n == 1 || k.t <= secs
+        });
+        self.camera = c;
+    }
+}
+
 impl SoundClip {
     /// Drags the front edge: later cuts into the sound, earlier brings back what was cut.
     pub fn pull_front(&mut self, by: f32) {
@@ -169,6 +211,59 @@ impl Film {
             a.id = self.new_id();
         }
         self.shots.insert(i, shot);
+    }
+
+    /// Puts a copy of `shot` in after shot `after` (or at the end) with ids of its own. It joins
+    /// with a cut: its neighbours are not the ones it had. Returns its index.
+    pub fn paste_shot(&mut self, shot: &Shot, after: Option<usize>) -> usize {
+        let (id, name) = (self.new_id(), self.free_name());
+        let i = after.map_or(self.shots.len(), |a| (a + 1).min(self.shots.len()));
+        self.renew(i, Shot { id, name, join: Default::default(), ..shot.clone() });
+        i
+    }
+
+    /// Puts a copy of a sound on a track with room for it, starting at film time `at`.
+    pub fn paste_sound(&mut self, clip: &SoundClip, at: f32) -> u64 {
+        let id = self.new_id();
+        self.place_sound(SoundClip { id, start: at.max(0.0), ..clip.clone() });
+        id
+    }
+
+    /// Puts a copy of a title in, showing from film time `at`.
+    pub fn paste_title(&mut self, title: &Title, at: f32) -> u64 {
+        let id = self.new_id();
+        self.titles.push(Title { id, start: at.max(0.0), ..title.clone() });
+        id
+    }
+
+    /// Gives `kid` a copy of `act` in shot `i`, `t` seconds in. An emote that was playing then
+    /// ends where this one begins, as when one is picked from the list. Returns its id.
+    pub fn paste_act(&mut self, i: usize, kid: u64, act: &Act, t: f32) -> Option<u64> {
+        let secs = self.shots.get(i)?.secs;
+        let id = self.new_id();
+        let start = t.clamp(0.0, (secs - MIN_CLIP).max(0.0));
+        let acts = &mut self.shots[i].role_mut(kid).acts;
+        for a in acts.iter_mut().filter(|a| a.start < start && a.start + a.secs > start) {
+            a.secs = (start - a.start).max(MIN_CLIP);
+        }
+        acts.push(Act { id, start, secs: act.secs.min(secs - start).max(MIN_CLIP), ..act.clone() });
+        acts.sort_by(|a, b| a.start.total_cmp(&b.start));
+        Some(id)
+    }
+
+    /// Gives `kid` what `role` does, in place of what it did in shot `i`. What reaches past the
+    /// end of the shot is cut off.
+    pub fn paste_role(&mut self, i: usize, kid: u64, role: &Role) -> bool {
+        let Some(secs) = self.shots.get(i).map(|s| s.secs) else { return false };
+        let mut role = Role { kid, ..role.clone() };
+        role.acts.retain(|a| a.start < secs - MIN_CLIP);
+        for a in &mut role.acts {
+            a.id = self.new_id();
+            a.secs = a.secs.min(secs - a.start).max(MIN_CLIP);
+        }
+        role.path.retain(|m| m.t <= secs + 0.01);
+        *self.shots[i].role_mut(kid) = role;
+        true
     }
 
     pub fn duplicate_shot(&mut self, i: usize) -> Option<usize> {
@@ -408,6 +503,75 @@ mod tests {
         f.shots[0].scene = 1;
         f.remove_scene(1);
         assert!(f.shots.is_empty());
+    }
+
+    #[test]
+    fn a_pasted_shot_stands_on_its_own() {
+        let mut f = film();
+        f.shots[0].join = crate::model::Join::Crossfade(1.0);
+        let copy = f.shots[0].clone();
+        let at = f.paste_shot(&copy, Some(0));
+        assert_eq!(at, 1);
+        assert_eq!((f.shots[1].join, f.shots[1].name.as_str()), (Default::default(), "Shot 2"));
+        assert_ne!(f.shots[1].id, f.shots[0].id);
+        assert_ne!(f.shots[1].roles[0].acts[0].id, f.shots[0].roles[0].acts[0].id);
+        assert_eq!(f.shots[1].camera, f.shots[0].camera);
+        // Into another film it lands at the end, and its scene is the one it was filmed in.
+        let mut other = Film::default();
+        assert_eq!(other.paste_shot(&copy, None), 0);
+        assert_eq!((other.shots[0].scene, other.secs()), (1, 4.0));
+    }
+
+    #[test]
+    fn sounds_and_titles_paste_where_asked() {
+        let mut f = film();
+        let clip = SoundClip { id: 90, start: 1.0, trim: 0.5, secs: 2.0, label: "x".into(), source: SoundSource::File("a.wav".into()), volume: 0.8, fade_in: 0.0, fade_out: 0.5, looping: false, effects: None };
+        let a = f.paste_sound(&clip, 1.0);
+        let b = f.paste_sound(&clip, 2.0);
+        assert_ne!(a, b);
+        assert_eq!((f.sound(b).unwrap().start, f.sound(b).unwrap().trim, f.sound(b).unwrap().fade_out), (2.0, 0.5, 0.5));
+        assert_eq!(f.sounds.len(), 2, "the second lay over the first, so it has a track of its own");
+        assert_eq!(f.paste_sound(&clip, -4.0), f.sounds.iter().flat_map(|t| &t.clips).map(|c| c.id).max().unwrap());
+        let t = Title { text: "Hello".into(), ..Title::new(5, 2.0) };
+        let id = f.paste_title(&t, 7.5);
+        assert_eq!((f.title(id).unwrap().start, f.title(id).unwrap().text.as_str()), (7.5, "Hello"));
+        assert_ne!(id, t.id);
+    }
+
+    #[test]
+    fn a_kids_part_and_the_camera_move_between_shots() {
+        let mut f = film();
+        f.duplicate_shot(0);
+        // The second shot is shorter than what it takes over.
+        f.shots[1].secs = 2.0;
+        f.shots[1].roles.clear();
+        let role = f.shots[0].roles[0].clone();
+        assert!(f.paste_role(1, 8, &role));
+        let got = f.shots[1].role(8).unwrap();
+        assert_eq!(got.kid, 8);
+        assert!(f.shots[1].role(7).is_none());
+        assert!(got.path.iter().all(|m| m.t <= 2.01) && got.path.len() == 1, "{:?}", got.path);
+        assert!((got.acts[0].start + got.acts[0].secs) <= 2.0 + 1e-4, "{:?}", got.acts);
+        assert!(!f.paste_role(9, 8, &role));
+        let cam = f.shots[0].camera.clone();
+        f.shots[1].paste_camera(&cam);
+        assert_eq!(f.shots[1].camera.keys.len(), 1, "the key at 4 s is past this shot's end");
+        f.shots[0].secs = 9.0;
+        f.shots[0].paste_camera(&cam);
+        assert_eq!(f.shots[0].camera.keys.len(), 2);
+    }
+
+    #[test]
+    fn a_pasted_emote_makes_room_for_itself() {
+        let mut f = film();
+        let act = f.shots[0].roles[0].acts[0].clone();
+        let id = f.paste_act(0, 7, &act, 2.0).unwrap();
+        let acts = &f.shots[0].roles[0].acts;
+        assert_eq!(acts.len(), 2);
+        assert_eq!((acts[0].start, acts[0].secs), (1.0, 1.0), "the old one ends where the new one begins");
+        let new = acts.iter().find(|a| a.id == id).unwrap();
+        assert_eq!((new.start, new.secs), (2.0, 2.0), "and the new one is held to the shot");
+        assert!(f.paste_act(5, 7, &act, 0.0).is_none());
     }
 
     #[test]
