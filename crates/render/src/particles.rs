@@ -104,25 +104,36 @@ pub fn extract_outfit_fx(
         let back = |y: f32| {
             mesh.positions
                 .iter()
-                .filter(|p| p.x.abs() < 0.7 && (p.y - y).abs() < 0.5)
+                .filter(|p| (p.x - chest.x).abs() < 0.7 && (p.y - y).abs() < 0.5)
                 .map(|p| p.z)
                 .fold(None, |m: Option<f32>, z| Some(m.map_or(z, |m| m.max(z))))
         };
-        let places = STAR_ROW
+        // The cloth is lumpy, and an emblem that went with every lump would zigzag down the cape. They
+        // are on one straight line down the middle instead, the best line through where the cloth
+        // is, one unit apart along it, and each lies along the cloth as the line does.
+        let rows: Vec<(usize, f32, f32)> =
+            STAR_ROW.iter().enumerate().filter_map(|(n, dy)| back(chest.y + dy).map(|z| (n, chest.y + dy, z))).collect();
+        let count = rows.len() as f32;
+        let (mean_y, mean_z) = (rows.iter().map(|r| r.1).sum::<f32>() / count, rows.iter().map(|r| r.2).sum::<f32>() / count);
+        let spread: f32 = rows.iter().map(|r| (r.1 - mean_y) * (r.1 - mean_y)).sum();
+        let slope = if spread > 1e-4 {
+            (rows.iter().map(|r| (r.1 - mean_y) * (r.2 - mean_z)).sum::<f32>() / spread).clamp(-1.5, 1.5)
+        } else {
+            0.0
+        };
+        let up = Vec3::new(0.0, 1.0, slope).normalize();
+        let out_of = Vec3::new(0.0, -slope, 1.0).normalize();
+        let top_y = chest.y + STAR_ROW[0];
+        let top = Vec3::new(chest.x, top_y, mean_z + slope * (top_y - mean_y));
+        let places = rows
             .iter()
-            .filter_map(|dy| {
-                let y = chest.y + dy;
-                let z = back(y)?;
-                // The cloth slopes outwards towards the hem; lie along it.
-                let slope = (back(y + 0.5).unwrap_or(z) - back(y - 0.5).unwrap_or(z)) / 1.0;
-                let up = Vec3::new(0.0, 1.0, slope).normalize();
-                let out = Vec3::new(0.0, -slope, 1.0).normalize();
-                Some(Mat4::from_cols(
+            .map(|&(n, ..)| {
+                Mat4::from_cols(
                     (Vec3::X * scale).extend(0.0),
                     (up * scale).extend(0.0),
-                    out.extend(0.0),
-                    Vec3::new(chest.x, y, z).extend(1.0),
-                ))
+                    out_of.extend(0.0),
+                    (top - up * n as f32).extend(1.0),
+                )
             })
             .collect::<Vec<_>>();
         if !places.is_empty() {
