@@ -8,9 +8,9 @@
 //! The Style panel keeps one [`StyleIndex`] and calls [`suggest_outfits`],
 //! [`recommend_slot`], [`random_outfit`], [`outfit_for_color`] and [`dyes_for_piece`].
 
-pub mod color;
+mod color;
 pub mod engine;
-pub mod index;
+mod index;
 
 pub use engine::{
     OutfitScore, OutfitSuggestion, ScoreBreakdown, SlotRecommendation, SuggestMode,

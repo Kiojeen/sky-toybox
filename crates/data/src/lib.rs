@@ -13,7 +13,7 @@
 //! Parsers never panic on bad input: every read is bounds-checked and sizes from files are
 //! validated before allocating.
 
-pub mod bytes;
+mod bytes;
 pub mod cache;
 pub mod game;
 pub mod image;

@@ -3,14 +3,14 @@
 
 pub mod bank;
 pub mod clip_sound;
-pub mod downmix;
+mod downmix;
 pub mod dsp;
 pub mod files;
 pub mod mix;
 pub mod moves;
 pub mod player;
-pub mod pool;
-pub mod resample;
+mod pool;
+mod resample;
 
 pub use player::Player;
 pub use pool::{Pool, Sound, Source, Want};

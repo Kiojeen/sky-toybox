@@ -17,9 +17,9 @@
 //! * [`probe`]: which few texels stand for a texture, so both sides compare the same ones.
 
 pub mod channel;
-pub mod message;
+mod message;
 pub mod probe;
-pub mod wire;
+mod wire;
 
 pub use message::{
     Ask, Attribute, Binding, Block, Bound, BufferSlice, Content, Done, Draw, Hello, ImageAsk, ImageInfo, Message, Pass, Pipeline, Resource, Scene,
