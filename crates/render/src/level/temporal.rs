@@ -66,6 +66,8 @@ impl Temporal {
                 };
                 let exposure_rate = if first {
                     1.0
+                } else if measure && input.exposure_at_once {
+                    1.0
                 } else if measure {
                     adapted
                 } else {

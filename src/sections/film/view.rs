@@ -47,17 +47,18 @@ impl Film {
         let ppp = ui.ctx().pixels_per_point();
         let pixels = [(frame.width() * ppp).round() as u32, (frame.height() * ppp).round() as u32].map(|v| v.clamp(64, 3840));
         if !self.export.is_running() {
-            // Time that ran on moves the wind; a jump starts it afresh.
+            // Time that ran on moves the wind; after a jump it is played from the start of the
+            // shot, as an export has it.
+            let Cx { gpu, lib, session, ctx, jobs, .. } = cx;
             let dt = match self.drawn {
                 Some(was) if (0.0..0.25).contains(&(self.at - was)) => self.at - was,
                 Some(was) if was == self.at => 0.0,
                 _ => {
-                    stage.film_rewind();
+                    stage.film_replay(gpu, lib, &session.project, &session.project.film, self.at);
                     0.0
                 }
             };
             self.drawn = Some(self.at);
-            let Cx { gpu, lib, session, ctx, jobs, .. } = cx;
             let layers = stage.film_at(gpu, lib, &session.project, &session.project.film, self.at, dt, self.loose);
             stage.film_draw(gpu, lib, &session.project, &layers, pixels, ctx, jobs);
         }

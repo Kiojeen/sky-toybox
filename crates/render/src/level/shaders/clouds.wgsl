@@ -19,8 +19,8 @@ fn fs_clouds(i: FsOut) -> CloudOut {
     let rd = view_dir(i.uv);
     let ro = frame.eye.xyz;
     let tmax = reach.y;
-    // Sphere trace; the hit tolerance grows with distance like a pixel cone.
-    let cone = 1.5 * frame.viewport.w * 2.0;
+    // Sphere trace; the hit tolerance grows with distance like a cone.
+    let cone = CLOUD_CONE;
     let inside = reach.x < 0.0;
     let jitter = hash13(vec3f(i.clip.xy, frame.eye.w)) * 0.25;
     var t = select(reach.x - jitter, -1.0 - reach.x + jitter, inside);

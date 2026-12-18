@@ -81,6 +81,16 @@ impl AvatarRenderState {
     }
 }
 
+impl AvatarRenderState {
+    /// The viewport's last frame as the window shows it, opaque RGBA rows from the top. Waits for
+    /// the GPU; for checks that what is shown and what is written agree.
+    pub fn viewport_picture(&self, device: &wgpu::Device, queue: &wgpu::Queue) -> anyhow::Result<CapturedImage> {
+        let [w, h] = self.targets.size;
+        let bytes = Readback::start(device, queue, &self.targets.output, [w, h])?.wait(device)?;
+        Ok(CapturedImage { width: w, height: h, rgba: resolve_capture_pixels(&bytes, w, [w, h], 1, false) })
+    }
+}
+
 pub(super) struct CaptureSession {
     pub(super) viewport_targets: RenderTargets,
     pub(super) viewport_size: [u32; 2],

@@ -12,6 +12,8 @@ pub mod exchange;
 pub mod feel;
 pub mod figure;
 pub mod film;
+mod film_replay;
+pub mod focus;
 pub(crate) mod gizmo;
 mod indoors;
 pub mod level;
@@ -24,6 +26,8 @@ mod pose_gizmo;
 pub mod record;
 #[cfg(test)]
 mod tests;
+#[cfg(test)]
+mod film_match;
 pub mod tour;
 pub mod view;
 

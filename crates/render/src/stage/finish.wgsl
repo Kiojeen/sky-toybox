@@ -6,6 +6,7 @@ struct Finish {
     size: vec4<f32>,    // w, h, 1/w, 1/h
     window: vec4<f32>,  // left, top, width, height of this target in the whole image
     lens: vec4<f32>,    // near, far, focus distance, blur radius (px) at infinity
+    zone: vec4<f32>,    // nearest and farthest distance kept sharp, unused, unused
     grade: vec4<f32>,   // exposure stops, contrast, saturation, warmth
     film: vec4<f32>,    // vignette, grain, time, px per 1/1000 height
     mixes: vec4<f32>,   // share of the kept picture, dip grey, dip amount, largest blur (px)
@@ -31,9 +32,12 @@ fn distance_at(p: vec2<i32>) -> f32 {
     return n * f / max(f - d * (f - n), 1e-4);
 }
 
-// Blur radius in pixels: negative in front of the focus, positive behind.
+// Blur radius in pixels: negative in front of the sharp zone, positive behind it, 0 within. Each
+// side blurs as a lens focused on that edge of the zone would.
 fn blur_at(dist: f32) -> f32 {
-    let r = (1.0 - u.lens.z / max(dist, 0.05)) * u.lens.w;
+    let d = max(dist, 0.05);
+    let edge = clamp(d, u.zone.x, u.zone.y);
+    let r = (1.0 - edge / d) * u.lens.w;
     return clamp(r, -u.mixes.w, u.mixes.w);
 }
 
@@ -42,6 +46,7 @@ fn dither(p: vec2<f32>) -> f32 {
 }
 
 const TAPS: i32 = 72;
+const LOOKS: i32 = 16;
 
 fn lens_blur(px: vec2<f32>) -> vec4<f32> {
     let centre = textureLoad(picture, vec2<i32>(px), 0);
@@ -49,8 +54,21 @@ fn lens_blur(px: vec2<f32>) -> vec4<f32> {
         return centre;
     }
     let own = blur_at(distance_at(vec2<i32>(px)));
-    let reach = u.mixes.w;
     let turn = dither(px) * 6.2831853;
+    // The taps cover this pixel's own blur, or more where something blurred in front of it
+    // reaches over it; so small blurs are as smooth as large ones.
+    var reach = abs(own);
+    for (var i = 0; i < LOOKS; i++) {
+        let r = (f32(i) + 0.5) / f32(LOOKS) * u.mixes.w;
+        let a = f32(i) * 2.3999632 + turn;
+        let theirs = blur_at(distance_at(vec2<i32>(px + vec2<f32>(cos(a), sin(a)) * r)));
+        if (theirs < own && -theirs >= r) {
+            reach = max(reach, -theirs);
+        }
+    }
+    if (reach < 0.5) {
+        return centre;
+    }
     var sum = centre;
     var weight = 1.0;
     for (var i = 1; i <= TAPS; i++) {

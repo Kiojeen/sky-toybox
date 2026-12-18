@@ -8,6 +8,15 @@ pub struct Lens {
     pub f_stop: f32,
     /// Distance in focus, studio units.
     pub focus: f32,
+    /// How far in front of and behind the focus everything stays fully sharp, studio units: the
+    /// depth of a kid, so all of it is sharp and only what is around it blurs.
+    pub sharp: [f32; 2],
+}
+
+impl Lens {
+    pub fn new(f_stop: f32, focus: f32) -> Self {
+        Self { f_stop, focus, sharp: [0.0; 2] }
+    }
 }
 
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
@@ -50,6 +59,8 @@ struct Uniforms {
     window: [f32; 4],
     /// Near, far, focus distance (units), blur radius in pixels of something at infinity.
     lens: [f32; 4],
+    /// Nearest and farthest distance that stay sharp (units), unused, unused.
+    zone: [f32; 4],
     /// Exposure, contrast, saturation, warmth.
     grade: [f32; 4],
     /// Vignette, grain, time, pixels per 1/1000 of the image height.
@@ -206,11 +217,13 @@ impl AvatarRenderState {
         let Some(f) = &self.finish else { return };
         let full_h = px_scale * 1000.0;
         let (focus, blur) = finish.lens.map_or((1.0, 0.0), |l| (l.focus.max(0.1), far_blur(l, camera.fov_deg) * full_h));
+        let zone = finish.lens.map_or([focus; 2], |l| [(focus - l.sharp[0].max(0.0)).max(0.1), focus + l.sharp[1].max(0.0)]);
         let [w, h] = t.size.map(|v| v as f32);
         let u = Uniforms {
             size: [w, h, 1.0 / w, 1.0 / h],
             window: self.screen_window,
             lens: [CAM_NEAR, CAM_FAR, focus, blur],
+            zone: [zone[0], zone[1], 0.0, 0.0],
             grade: [finish.exposure, finish.contrast, finish.saturation, finish.warmth],
             film: [finish.vignette, finish.grain, time, px_scale],
             mix: [
@@ -230,7 +243,7 @@ mod lens_tests {
 
     #[test]
     fn blur_follows_the_lens() {
-        let at = |f_stop, focus, mm| far_blur(Lens { f_stop, focus }, crate::camera::focal_mm_to_fov(mm));
+        let at = |f_stop, focus, mm| far_blur(Lens::new(f_stop, focus), crate::camera::focal_mm_to_fov(mm));
         // 50 mm at f/2 on a kid two metres away: the far background blurs to about 1.3% of the height.
         assert!((at(2.0, 27.0, 50.0) - 0.0134).abs() < 0.002, "{}", at(2.0, 27.0, 50.0));
         assert!(at(8.0, 27.0, 50.0) < at(2.0, 27.0, 50.0));

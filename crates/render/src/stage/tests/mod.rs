@@ -753,7 +753,7 @@ fn finish_pass_mixes_dips_and_blurs() {
     let half = shot(&mut state, RenderStyle::Original, &[Finish { dip: Some((0.0, 0.5)), ..Finish::default() }]);
     assert!(mean(&half) < mean(&plain) && mean(&half) > 60.0);
     // Focus far behind the kid blurs the kid; focus on the kid does not.
-    let lens = |focus| Finish { lens: Some(Lens { f_stop: 1.4, focus }), ..Finish::default() };
+    let lens = |focus| Finish { lens: Some(Lens::new(1.4, focus)), ..Finish::default() };
     let sharp = diff(&plain, &shot(&mut state, RenderStyle::Original, &[lens(camera.distance)]));
     let soft = diff(&plain, &shot(&mut state, RenderStyle::Original, &[lens(4000.0)]));
     assert!(soft > sharp * 3.0, "in focus {sharp}, out of focus {soft}");

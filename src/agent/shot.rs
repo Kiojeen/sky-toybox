@@ -301,7 +301,7 @@ impl Director {
             }
         }
         let kid = |r: &Option<Ref>| r.as_ref().map(|r| self.kid_id(shot.scene, r)).transpose();
-        Ok(CameraTrack { keys, shake: Shake { amount: c.shake.unwrap_or(0.0).clamp(0.0, 3.0), seed: shot.id as u32, ..Shake::default() }, follow: kid(&c.follow)?, look_at: kid(&c.look_at)? })
+        Ok(CameraTrack { keys, shake: Shake { amount: c.shake.unwrap_or(0.0).clamp(0.0, 3.0), seed: shot.id as u32, ..Shake::default() }, follow: kid(&c.follow)?, look_at: kid(&c.look_at)?, focus_on: Default::default() })
     }
 
     fn part(&mut self, shot: &Shot, p: Part) -> Result<Role> {

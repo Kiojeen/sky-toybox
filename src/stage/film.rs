@@ -16,7 +16,7 @@ use data::scene::AvatarSceneTransform;
 use film::camera::Pose;
 use film::{Film, Role, Shot, ShotTime};
 use render::camera::{OrbitCamera, focal_mm_to_fov, fov_to_focal_mm};
-use render::stage::{Finish, Lens as Blur};
+use render::stage::Finish;
 
 /// How long one thing a kid does takes to hand over to the next, in seconds.
 const FADE: f32 = 0.3;
@@ -201,7 +201,7 @@ impl Stage {
                 transparent: false,
                 bare: false,
                 finish: Finish {
-                    lens: (pose.f_stop > 0.0).then(|| Blur { f_stop: pose.f_stop, focus: pose.focus_distance() }),
+                    lens: super::focus::lens(shot, scene, &pose, t),
                     exposure: g.exposure,
                     contrast: g.contrast,
                     saturation: g.saturation,
@@ -226,17 +226,21 @@ impl Stage {
     /// Draws a film frame into the viewport, `pixels` large.
     pub fn film_draw(&mut self, gpu: &RenderState, lib: &mut Library, project: &Project, layers: &[Layer], pixels: [u32; 2], ctx: &egui::Context, jobs: &mut Jobs) {
         self.render.ensure_size(gpu, pixels);
+        let was = std::mem::replace(&mut self.render.level.film, true);
         for l in layers {
             let scene = project.scene_by_id(l.scene).unwrap_or(project.scene());
             self.draw(gpu, lib, project, scene, &l.show, ctx, jobs);
         }
+        self.render.level.film = was;
     }
 
     /// A film frame as RGBA rows from the top.
     pub fn film_picture(&mut self, gpu: &RenderState, lib: &mut Library, project: &Project, layers: &[Layer], p: Picture) -> anyhow::Result<Vec<u8>> {
         let was = self.set.scene;
         let shows: Vec<(&Scene, &Show)> = layers.iter().map(|l| (project.scene_by_id(l.scene).unwrap_or(project.scene()), &l.show)).collect();
+        let film = std::mem::replace(&mut self.render.level.film, true);
         let out = self.picture_of(gpu, lib, project, &shows, p);
+        self.render.level.film = film;
         if was != 0 {
             self.bring(gpu, was);
         }

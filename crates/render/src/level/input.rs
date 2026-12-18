@@ -72,6 +72,9 @@ pub struct FrameInput<'a> {
     /// Keep adapting exposure to the picture; false holds the current value (the first frame
     /// after an upload always measures).
     pub auto_exposure: bool,
+    /// Live frames take a new measurement whole instead of adapting to it over time, as stills
+    /// do: for films, whose frames depend on the film alone.
+    pub exposure_at_once: bool,
     /// Temporal anti-aliasing of live frames: jitter the projection each frame and blend with
     /// the reprojected history (the game does the same). Stills use their `samples` instead.
     pub taa: bool,

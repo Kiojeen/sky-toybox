@@ -752,7 +752,8 @@ fn fs_post(in: VsOut) -> @location(0) vec4<f32> {
         } else {
             g = smoothstep(0.02, 0.95, g);
         }
-        let frame_n = i32(floor(time * 24.0)) * (1 - i32(pu.extra.x));
+        // Grain moves 24 times a second by the frame's own time, in a film's file as on screen.
+        let frame_n = i32(floor(time * 24.0));
         let grain = (hash2(vec2<i32>(fs * 1.5) + vec2<i32>(frame_n * 131, frame_n * 71)) - 0.5) * 0.09;
         g = (g + grain) * vignette(in.uv, 0.55);
         rgb = vec3<f32>(max(g, 0.0));
