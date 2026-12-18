@@ -18,6 +18,7 @@ link); CPU times in the plain test profile say nothing.
 | What the scene pass pays for (plants, water, clouds, terrain) | `... level_scene_breakdown` |
 | Load time, with and without the cloud build | `... level_load_timings`, `... level_load_phases` |
 | The stage (kid) by style: CPU, GPU, allocations | `... stage_frame_timings` |
+| Posing one kid (a clip, and a clip faded into another), with a checksum of the matrices | `cargo test --profile quick -p data -- --ignored --nocapture sampling_costs` |
 | Every section of the app: CPU per frame, and whether it asks for the next frame at once | `cargo test --profile quick --lib -- --ignored --nocapture section_frame_costs` |
 
 `TOYBOX_LEVELS=Dawn,MainStreet` picks levels and `TOYBOX_SIZE=1280x800` the size. Pass times use
@@ -72,7 +73,7 @@ they begin. Those frames are the "overview" views in `level_pass_timings`.
   atmosphere 0.7, the tonemap 0.6 and the bloom about 1.3.
 
 The stage (the kid) is cheap: 0.9 ms of GPU for the kid and 0.2 to 1.8 ms more for the painterly
-styles, 0.2 to 0.5 ms of CPU, about 200 allocations a frame. A level frame is 1.1 to 2 ms of CPU
+styles, 0.2 to 0.5 ms of CPU, about 200 allocations a frame. Posing one kid takes 15 us (it was 19) and 21 us with a clip faded in (it was 37): the inverse of each bind matrix is taken only for bones a clip leaves alone, the bone map between two packs is made once, and the name map of a pose is sized before it is filled. A level frame is 1.1 to 2 ms of CPU
 and about 450 allocations (100 to 350 KB), mostly wgpu's own; the lists of what is visible could
 be reused between frames but it is not where the time is.
 
