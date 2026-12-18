@@ -1,5 +1,6 @@
 mod bench;
 mod clothes;
+mod overlays;
 mod props;
 
 use super::*;

@@ -121,6 +121,8 @@ impl AvatarRenderState {
         let combine = OutfitCombine::from_items(&worn);
         self.avatars[slot_idx].combine = combine;
 
+        // What is drawn: each worn item, then the second piece the game draws with it, if any.
+        let mut drawn: Vec<(OutfitSlot, &OutfitItem, bool)> = Vec::new();
         for &slot in &OutfitSlot::ALL {
             let Some(&id) = equipped.get(&slot) else {
                 continue;
@@ -131,6 +133,15 @@ impl AvatarRenderState {
             if slot.is_none_item(item) || (slot == OutfitSlot::Prop && !item.raw.shows_on_back()) {
                 continue;
             }
+            drawn.push((slot, item, false));
+            if let Some(overlay) = catalog.overlay_of(item) {
+                drawn.push((slot, overlay, true));
+            }
+        }
+        // Those pieces keep their own colours, so the dyes of the item do not reach them.
+        let undyed = HashMap::new();
+        for (slot, item, is_overlay) in drawn {
+            let (primary_dyes, secondary_dyes) = if is_overlay { (&undyed, &undyed) } else { (primary_dyes, secondary_dyes) };
             let Some(mesh) = self.get_or_load_mesh(catalog, &item.raw.mesh) else {
                 continue;
             };
