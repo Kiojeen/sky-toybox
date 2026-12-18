@@ -1,7 +1,8 @@
 //! One mesh and one texture out of all the parts of a model.
 
 use super::{AlphaUse, ImportedModel, Material, Part};
-use crate::space::{EXPORT_SCALE, linear_to_srgb, srgb_to_linear};
+use crate::space::EXPORT_SCALE;
+use data::srgb::{linear_to_srgb, srgb_to_linear};
 use anyhow::{Result, bail};
 use glam::{Vec2, Vec3};
 use data::game::mesh::GameMesh;

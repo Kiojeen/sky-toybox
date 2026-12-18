@@ -7,7 +7,7 @@
 //! * [`level_look`]: a level's light, weather and running events.
 //! * [`look`]: render styles, backdrops, light rigs.
 //! * [`world`]: names, seasons, spirits, creatures, camera spots, star maps and sounds, joined up.
-//! * [`paths`], [`cache`], [`image`]: per-user folders, JSON prefs, cached tables, PNG.
+//! * [`paths`], [`cache`], [`image`], [`srgb`]: per-user folders, JSON prefs, cached tables, PNG, the colour curve.
 //! * [`par`]: a parallel map.
 //!
 //! Parsers never panic on bad input: every read is bounds-checked and sizes from files are
@@ -23,6 +23,7 @@ pub mod look;
 pub mod par;
 pub mod paths;
 pub mod scene;
+pub mod srgb;
 #[doc(hidden)]
 pub mod testing;
 pub mod world;

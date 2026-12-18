@@ -1,6 +1,7 @@
 //! Places, directions and colours of the app turned into those of the files, and back.
 
 use crate::scene::ExportSkeleton;
+use data::srgb::srgb_to_linear;
 use glam::{Mat4, Quat, Vec3};
 
 /// Scale Sky engine units (~15 units tall Sky Kid) into standard meters (~1.88 m) for Blender/FBX/GLB.
@@ -70,17 +71,6 @@ pub(crate) fn skeleton_transforms(skel: &ExportSkeleton) -> Vec<(Vec3, Quat, Vec
         out.push((trans, rot, scale, global));
     }
     out
-}
-
-/// One channel, 0 to 1.
-pub fn srgb_to_linear(c: f32) -> f32 {
-    if c <= 0.04045 { c / 12.92 } else { ((c + 0.055) / 1.055).powf(2.4) }
-}
-
-/// One channel, 0 to 1.
-pub fn linear_to_srgb(c: f32) -> f32 {
-    let c = c.clamp(0.0, 1.0);
-    if c <= 0.003_130_8 { c * 12.92 } else { 1.055 * c.powf(1.0 / 2.4) - 0.055 }
 }
 
 /// An sRGB colour (possibly brighter than 1, strength folded in) as a linear colour with

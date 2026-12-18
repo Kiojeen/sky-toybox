@@ -9,6 +9,7 @@ use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
 
 use crate::bvh::{Bvh, mix3};
+use data::srgb::{linear_to_srgb, srgb_to_linear};
 use crate::mesh::Groups;
 use crate::par;
 
@@ -58,15 +59,6 @@ pub struct Source {
 /// Scene space (Y up, facing -Z) to print space (Z up, facing -Y), unscaled.
 fn to_print(p: [f32; 3]) -> Vec3 {
     Vec3::new(-p[0], p[2], p[1])
-}
-
-fn srgb_to_linear(c: f32) -> f32 {
-    if c <= 0.04045 { c / 12.92 } else { ((c + 0.055) / 1.055).powf(2.4) }
-}
-
-pub fn linear_to_srgb(c: f32) -> f32 {
-    let c = c.clamp(0.0, 1.0);
-    if c <= 0.003_130_8 { c * 12.92 } else { 1.055 * c.powf(1.0 / 2.4) - 0.055 }
 }
 
 /// Bilinear, wrapping texture read.

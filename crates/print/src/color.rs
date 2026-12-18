@@ -199,7 +199,7 @@ fn from_lab(c: [f32; 3]) -> [u8; 3] {
         -0.9689 * x + 1.8758 * y + 0.0415 * z,
         0.0557 * x - 0.2040 * y + 1.0570 * z,
     ]
-    .map(|v| (crate::source::linear_to_srgb(v) * 255.0).round() as u8)
+    .map(|v| (data::srgb::linear_to_srgb(v) * 255.0).round() as u8)
 }
 
 #[cfg(test)]

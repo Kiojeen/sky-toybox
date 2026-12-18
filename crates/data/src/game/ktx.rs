@@ -17,6 +17,7 @@
 use anyhow::{Context, Result, bail};
 use bcn_decode::Format;
 use crate::bytes::u32_at;
+use crate::srgb::{linear_to_srgb, srgb_to_linear};
 use std::path::Path;
 
 const MAGIC: [u8; 12] = [0xAB, b'K', b'T', b'X', b' ', b'1', b'1', 0xBB, b'\r', b'\n', 0x1A, b'\n'];
@@ -305,15 +306,11 @@ pub fn decode_rgba(img: &KtxImage) -> Result<Vec<u8>> {
 }
 
 fn srgb_to_linear_table() -> [f32; 256] {
-    std::array::from_fn(|i| {
-        let c = i as f32 / 255.0;
-        if c <= 0.04045 { c / 12.92 } else { ((c + 0.055) / 1.055).powf(2.4) }
-    })
+    std::array::from_fn(|i| srgb_to_linear(i as f32 / 255.0))
 }
 
-fn linear_to_srgb(v: f32) -> u8 {
-    let c = if v <= 0.003_130_8 { v * 12.92 } else { 1.055 * v.powf(1.0 / 2.4) - 0.055 };
-    (c.clamp(0.0, 1.0) * 255.0 + 0.5) as u8
+fn linear_to_srgb_byte(v: f32) -> u8 {
+    (linear_to_srgb(v) * 255.0 + 0.5) as u8
 }
 
 /// 2x2 box-filtered mip chain; colour channels are averaged in linear space for sRGB data.
@@ -343,7 +340,7 @@ pub fn build_mips(level0: Vec<u8>, width: u32, height: u32, srgb: bool) -> Vec<V
                 let o = &mut next[(y * nw + x) * 4..][..4];
                 for c in 0..3 {
                     let v = acc[c] * 0.25;
-                    o[c] = if srgb { linear_to_srgb(v) } else { (v * 255.0 + 0.5) as u8 };
+                    o[c] = if srgb { linear_to_srgb_byte(v) } else { (v * 255.0 + 0.5) as u8 };
                 }
                 o[3] = (acc[3] * 0.25 * 255.0 + 0.5) as u8;
             }

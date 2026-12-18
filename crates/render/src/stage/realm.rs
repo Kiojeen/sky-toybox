@@ -14,7 +14,8 @@ use data::level_look::LevelLook;
 use data::scene::{LevelPiece, level_to_studio};
 use exchange::realm::{ExportRealm, LevelSurface};
 use exchange::scene::{ExportMesh, ExportSceneData};
-use exchange::{ExportAlpha, ExportSurface, linear_to_srgb, srgb_to_linear};
+use data::srgb::{linear_to_srgb, srgb_to_linear};
+use exchange::{ExportAlpha, ExportSurface};
 use std::collections::{BTreeMap, HashMap};
 use std::sync::Arc;
 
