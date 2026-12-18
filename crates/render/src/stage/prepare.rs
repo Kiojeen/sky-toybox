@@ -2,7 +2,7 @@
 //! putting it in costs the interface almost nothing.
 use super::*;
 use super::maps::LoadedLevel;
-use super::sync::cpu_part;
+use super::sync_map::cpu_part;
 use data::game::Progress;
 use std::path::PathBuf;
 
