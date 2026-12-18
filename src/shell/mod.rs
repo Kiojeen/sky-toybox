@@ -47,7 +47,7 @@ impl Shell {
 }
 
 /// Shortcuts that work everywhere.
-pub fn keys(ctx: &egui::Context, actions: &mut Vec<Action>, walking: bool) {
+pub fn keys(ctx: &egui::Context, actions: &mut Vec<Action>, walking: bool, section: Section) {
     let shift = Modifiers::COMMAND | Modifiers::SHIFT;
     // Longer chords first: egui matches a chord even when more modifiers are held.
     let table = [
@@ -74,6 +74,14 @@ pub fn keys(ctx: &egui::Context, actions: &mut Vec<Action>, walking: bool) {
             if i.consume_key(Modifiers::COMMAND, key) {
                 actions.push(Action::Go(s));
             }
+        }
+        // The next and the one before, for the sections that have no number.
+        let at = Section::ALL.iter().position(|s| *s == section).unwrap_or(0);
+        let n = Section::ALL.len();
+        if i.consume_key(Modifiers::COMMAND, Key::PageDown) {
+            actions.push(Action::Go(Section::ALL[(at + 1) % n]));
+        } else if i.consume_key(Modifiers::COMMAND, Key::PageUp) {
+            actions.push(Action::Go(Section::ALL[(at + n - 1) % n]));
         }
     });
     // A text field keeps its own undo.
@@ -141,6 +149,22 @@ pub fn draw(app: &mut App, ui: &mut egui::Ui, dt: f32) {
         }
     });
     search::show(app, &ctx, body);
+    drop_target(&ctx, body, section);
     windows::show(app, &ctx);
     guide::show(app, &ctx);
+}
+
+/// Files held over the window: the body says what they would do, before they are let go.
+fn drop_target(ctx: &egui::Context, body: Rect, section: Section) {
+    if ctx.input(|i| i.raw.hovered_files.is_empty()) {
+        return;
+    }
+    let p = palette();
+    let painter = ctx.layer_painter(egui::LayerId::new(egui::Order::Foreground, egui::Id::unique("drop-target")));
+    let frame = body.shrink(ui::theme::space::M);
+    painter.rect_filled(body, 0.0, p.window.gamma_multiply(0.82));
+    painter.rect_stroke(frame, egui::CornerRadius::same(ui::theme::RADIUS), egui::Stroke::new(2.0, p.accent), egui::StrokeKind::Inside);
+    let text = ui::theme::Type::Strong.font();
+    painter.text(frame.center(), egui::Align2::CENTER_CENTER, section.drop_text(), text, p.text);
+    ctx.request_repaint();
 }

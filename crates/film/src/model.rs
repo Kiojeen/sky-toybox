@@ -317,13 +317,17 @@ pub struct SoundTrack {
     pub volume: f32,
     #[serde(default)]
     pub mute: bool,
+    /// How far this track gives way while the others sound, 0 to 1. 0 leaves it alone; a
+    /// track that ducks never makes the others duck.
+    #[serde(default)]
+    pub duck: f32,
     #[serde(default)]
     pub clips: Vec<SoundClip>,
 }
 
 impl SoundTrack {
     pub fn new(name: impl Into<String>) -> Self {
-        Self { name: name.into(), volume: 1.0, mute: false, clips: Vec::new() }
+        Self { name: name.into(), volume: 1.0, mute: false, duck: 0.0, clips: Vec::new() }
     }
 }
 
@@ -396,6 +400,46 @@ impl TitlePlace {
     }
 }
 
+/// How the letters of a title are set against the picture.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Default, Serialize, Deserialize)]
+pub enum TitleStyle {
+    /// A soft shadow under the letters; captions sit on a band instead.
+    #[default]
+    Shadow,
+    /// Letters alone, for pictures that are dark where the title goes.
+    Plain,
+    /// A dark edge round each letter, for busy pictures.
+    Outline,
+    /// The letters on a dark band across the frame, whatever the place.
+    Band,
+    /// Letters in a soft glow of their own colour.
+    Glow,
+}
+
+impl TitleStyle {
+    pub const ALL: [TitleStyle; 5] = [Self::Shadow, Self::Plain, Self::Outline, Self::Band, Self::Glow];
+
+    pub fn label(self) -> &'static str {
+        match self {
+            Self::Shadow => "Shadow",
+            Self::Plain => "Plain",
+            Self::Outline => "Outline",
+            Self::Band => "Band",
+            Self::Glow => "Glow",
+        }
+    }
+
+    pub fn hint(self) -> &'static str {
+        match self {
+            Self::Shadow => "A soft shadow under the letters",
+            Self::Plain => "Letters alone",
+            Self::Outline => "A dark edge round each letter, for busy pictures",
+            Self::Band => "On a dark band across the frame",
+            Self::Glow => "A glow in the colour of the letters",
+        }
+    }
+}
+
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct Title {
     pub id: u64,
@@ -408,6 +452,8 @@ pub struct Title {
     pub under: String,
     #[serde(default)]
     pub place: TitlePlace,
+    #[serde(default)]
+    pub style: TitleStyle,
     /// Letter height as a share of the frame's shorter side.
     pub size: f32,
     pub color: [f32; 3],
@@ -424,6 +470,7 @@ impl Title {
             text: "Title".into(),
             under: String::new(),
             place: TitlePlace::Centre,
+            style: TitleStyle::Shadow,
             size: 0.085,
             color: [1.0, 0.98, 0.94],
             fade: 0.5,

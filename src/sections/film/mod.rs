@@ -30,6 +30,7 @@ use crate::stage::{Stage, clips, film as staged};
 use egui::UiBuilder;
 use serde::{Deserialize, Serialize};
 use film::camera::Pose;
+use film::edit::Copied;
 use film::{Act, CameraTrack, ClipRef, Shot, ShotLook, Title};
 use ui::dock::{Dock, DockLayout, Edge, Panel, Side, Stack, panels_menu};
 use ui::icon::{Icon, icon_text_button, primary_button};
@@ -99,6 +100,11 @@ pub enum Sel {
 
 /// A new shot's length in seconds.
 const SHOT: f32 = 4.0;
+/// How fast marks are laid apart for a kid that walks, and with Shift for one that runs, in
+/// studio units a second. The kid's walk and run clips cover this much ground at their own
+/// pace, so the feet do not slide and the film does not look slowed down.
+pub(crate) const WALK_PACE: f32 = crate::stage::play::WALK_CLIP_SPEED;
+pub(crate) const RUN_PACE: f32 = crate::stage::play::RUN_CLIP_SPEED;
 
 pub struct Film {
     dock: Dock<P>,
@@ -125,6 +131,8 @@ pub struct Film {
     thumbs: HashMap<u64, thumbs::Thumb>,
     /// Brings the Details panel to the front after this frame.
     reveal: bool,
+    /// What Copy took, for Paste.
+    copied: Option<Copied>,
 }
 
 impl Film {
@@ -155,6 +163,7 @@ impl Film {
             picking_sound: None,
             thumbs: HashMap::new(),
             reveal: false,
+            copied: None,
         }
     }
 
@@ -392,6 +401,97 @@ impl Film {
         }
     }
 
+    /// What the selection would copy.
+    fn copyable(&self, cx: &Cx) -> Option<Copied> {
+        let film = &cx.session.project.film;
+        let (i, _) = self.now(film)?;
+        match self.sel {
+            Sel::Shot => film.shots.get(i).cloned().map(Copied::Shot),
+            Sel::Key(shot, _) => film.shot(shot).map(|s| Copied::Camera(s.camera.clone())),
+            Sel::Kid(kid) | Sel::Mark { kid, .. } => {
+                let shot = match self.sel {
+                    Sel::Mark { shot, .. } => film.shot(shot)?,
+                    _ => film.shots.get(i)?,
+                };
+                shot.role(kid).filter(|r| !r.acts.is_empty() || !r.path.is_empty()).cloned().map(Copied::Role)
+            }
+            Sel::Act { shot, kid, id } => film.shot(shot)?.role(kid)?.acts.iter().find(|a| a.id == id).cloned().map(Copied::Act),
+            Sel::Sound(id) => film.sound(id).cloned().map(Copied::Sound),
+            Sel::Title(id) => film.title(id).cloned().map(Copied::Title),
+        }
+    }
+
+    /// Keeps a copy of the selection; with `cut`, takes it out of the film as well.
+    fn copy(&mut self, cx: &mut Cx, cut: bool) {
+        let Some(c) = self.copyable(cx) else {
+            cx.notes.info("Select a shot, camera key, emote, kid, sound or title to copy it");
+            return;
+        };
+        let what = c.name();
+        self.copied = Some(c);
+        if cut {
+            self.delete(cx);
+            cx.notes.info(format!("Cut the {what}. Paste puts it back at the playhead"));
+        } else {
+            cx.notes.info(format!("Copied the {what}. Paste puts it at the playhead"));
+        }
+    }
+
+    /// Puts what was copied at the playhead: shots go after the one under it, sounds and titles
+    /// start there, and a kid's emotes, path or camera go into the shot under it.
+    fn paste(&mut self, cx: &mut Cx) {
+        let Some(c) = self.copied.clone() else {
+            cx.notes.info("Nothing is copied yet");
+            return;
+        };
+        let at = self.at;
+        let project = &mut cx.session.project;
+        let now = self.now(&project.film);
+        // The kid it goes to: the one selected, else the one it came from, else the active one.
+        let kid = match self.sel {
+            Sel::Kid(k) | Sel::Act { kid: k, .. } | Sel::Mark { kid: k, .. } => Some(k),
+            _ => None,
+        };
+        let kid = kid.or(match &c {
+            Copied::Role(r) => Some(r.kid).filter(|k| project.find_kid(*k).is_some()),
+            _ => None,
+        });
+        let kid = kid.or_else(|| project.kid().map(|k| k.id));
+        let film = &mut project.film;
+        match c {
+            Copied::Shot(shot) => {
+                let i = film.paste_shot(&shot, now.map(|n| n.0));
+                let start = film.starts()[i];
+                self.sel = Sel::Shot;
+                self.seek(start, cx);
+                return;
+            }
+            Copied::Sound(clip) => self.sel = Sel::Sound(film.paste_sound(&clip, at)),
+            Copied::Title(title) => {
+                self.sel = Sel::Title(film.paste_title(&title, at));
+                self.reveal = true;
+            }
+            Copied::Act(act) => {
+                let (Some((i, t)), Some(kid)) = (now, kid) else { return cx.notes.info("Put the playhead in a shot, with a kid to give the emote to") };
+                if let Some(id) = film.paste_act(i, kid, &act, t) {
+                    self.sel = Sel::Act { shot: film.shots[i].id, kid, id };
+                }
+            }
+            Copied::Role(role) => {
+                let (Some((i, _)), Some(kid)) = (now, kid) else { return cx.notes.info("Put the playhead in a shot, with a kid to give it to") };
+                film.paste_role(i, kid, &role);
+                self.sel = Sel::Kid(kid);
+            }
+            Copied::Camera(camera) => {
+                let Some((i, _)) = now else { return cx.notes.info("Put the playhead in a shot to give it the camera") };
+                film.shots[i].paste_camera(&camera);
+                self.sel = Sel::Shot;
+            }
+        }
+        self.loose = None;
+        cx.ctx.request_repaint();
+    }
+
     /// Gives `kid` an emote `t` seconds into shot `i`, as long as it naturally takes.
     fn add_act(&mut self, cx: &mut Cx, i: usize, kid: u64, t: f32, label: &str, clip: Vec<ClipRef>) {
         let round = clips::emote_secs(&clip, true, 1.0, cx.lib);
@@ -479,6 +579,24 @@ impl Film {
         }
         if !ctx.egui_wants_keyboard_input() && ctx.input_mut(|i| i.consume_key(egui::Modifiers::COMMAND, egui::Key::D)) {
             self.duplicate(cx);
+        }
+        // egui turns Ctrl+C, Ctrl+X and Ctrl+V into events of their own.
+        if !ctx.egui_wants_keyboard_input() {
+            let [copy, cut, paste] = ctx.input_mut(|i| {
+                let any = |i: &egui::InputState, f: fn(&egui::Event) -> bool| i.events.iter().any(f);
+                [
+                    any(i, |e| matches!(e, egui::Event::Copy)) | i.consume_key(egui::Modifiers::COMMAND, egui::Key::C),
+                    any(i, |e| matches!(e, egui::Event::Cut)) | i.consume_key(egui::Modifiers::COMMAND, egui::Key::X),
+                    any(i, |e| matches!(e, egui::Event::Paste(_))) | i.consume_key(egui::Modifiers::COMMAND, egui::Key::V),
+                ]
+            });
+            if copy {
+                self.copy(cx, false);
+            } else if cut {
+                self.copy(cx, true);
+            } else if paste {
+                self.paste(cx);
+            }
         }
     }
 
@@ -625,6 +743,7 @@ impl Pane for Film {
             (&k.key_frame, "Add a camera key"),
             (&k.cut, "Cut the shot or sound"),
             ("Ctrl+D", "Duplicate"),
+            ("Ctrl+C, Ctrl+X, Ctrl+V", "Copy, cut and paste at the playhead"),
             ("Delete", "Remove what is selected"),
             ("Alt", "Drag without snapping"),
             ("Ctrl+wheel", "Zoom the timeline"),
@@ -640,6 +759,9 @@ impl Pane for Film {
     fn hint(&self, cx: &Cx, _stage: &Stage) -> String {
         if self.walking {
             return "Click the ground where the kid should go, with Shift to run. Drag a mark to move it, Esc to finish".into();
+        }
+        if !cx.session.project.has_film() {
+            return "Press New film to start one".into();
         }
         if cx.session.project.film.is_empty() {
             return "Frame the view, then add it as the first shot".into();

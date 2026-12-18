@@ -3,8 +3,8 @@
 
 use crate::core::pixels::Canvas;
 use egui::text::LayoutJob;
-use egui::{Align, Color32, FontId, Galley, Pos2, Rect, pos2, vec2};
-use film::{Film, Title, TitlePlace};
+use egui::{Align, Color32, FontId, Galley, Pos2, Rect, Vec2, pos2, vec2};
+use film::{Film, Title, TitlePlace, TitleStyle};
 use std::sync::Arc;
 
 const BAND: f32 = 0.5;
@@ -18,6 +18,7 @@ struct Laid {
     /// How far the shadow falls.
     drop: f32,
     alpha: f32,
+    style: TitleStyle,
 }
 
 fn lay(ctx: &egui::Context, t: &Title, at: f32, w: f32, h: f32) -> Option<Laid> {
@@ -49,7 +50,12 @@ fn lay(ctx: &egui::Context, t: &Title, at: f32, w: f32, h: f32) -> Option<Laid> 
         TitlePlace::Top => h * 0.08,
     };
     let x = if left { w * 0.07 } else { w * 0.5 };
-    let band = (t.place == TitlePlace::Caption).then(|| Rect::from_center_size(pos2(w * 0.5, top + tall * 0.5), vec2(wide + size * 1.1, tall + size * 0.45)));
+    let band = match (t.style, t.place) {
+        (TitleStyle::Band, _) => Some(Rect::from_center_size(pos2(w * 0.5, top + tall * 0.5), vec2(w, tall + size * 0.7))),
+        // A caption has always sat on a band of its own.
+        (TitleStyle::Shadow, TitlePlace::Caption) => Some(Rect::from_center_size(pos2(w * 0.5, top + tall * 0.5), vec2(wide + size * 1.1, tall + size * 0.45))),
+        _ => None,
+    };
     let mut y = top;
     let lines = parts
         .into_iter()
@@ -60,11 +66,31 @@ fn lay(ctx: &egui::Context, t: &Title, at: f32, w: f32, h: f32) -> Option<Laid> 
         })
         .collect();
     let [r, g, b] = t.color.map(|v| (v.clamp(0.0, 1.0) * 255.0).round() as u8);
-    Some(Laid { lines, band, color: Color32::from_rgb(r, g, b), drop: size * 0.035, alpha })
+    Some(Laid { lines, band, color: Color32::from_rgb(r, g, b), drop: size * 0.035, alpha, style: t.style })
 }
 
 /// The shadow: where it falls, in drops, and how dark it is.
 const SHADOW: [(f32, f32, f32); 3] = [(0.0, 1.0, 0.45), (0.6, 1.6, 0.2), (-0.6, 1.6, 0.2)];
+
+/// What is drawn under the letters: offsets in drops, the colour and how strong (0 to 1).
+fn under(l: &Laid) -> Vec<(Vec2, Color32, f32)> {
+    let ring = |n: usize, r: f32, color: Color32, a: f32| {
+        (0..n).map(move |i| {
+            let t = i as f32 / n as f32 * std::f32::consts::TAU;
+            (vec2(t.cos(), t.sin()) * r, color, a)
+        })
+    };
+    // A band is its own backing.
+    if l.band.is_some() {
+        return Vec::new();
+    }
+    match l.style {
+        TitleStyle::Shadow => SHADOW.iter().map(|&(x, y, dark)| (vec2(x, y), Color32::BLACK, dark)).collect(),
+        TitleStyle::Plain | TitleStyle::Band => Vec::new(),
+        TitleStyle::Outline => ring(12, 0.9, Color32::BLACK, 0.8).chain(ring(12, 0.5, Color32::BLACK, 0.8)).collect(),
+        TitleStyle::Glow => ring(10, 3.2, l.color, 0.07).chain(ring(10, 1.9, l.color, 0.12)).chain(ring(8, 0.9, l.color, 0.18)).collect(),
+    }
+}
 
 /// Paints the titles showing at `at` over the picture in `frame`.
 pub fn paint(ui: &egui::Ui, frame: Rect, film: &Film, at: f32) {
@@ -73,12 +99,11 @@ pub fn paint(ui: &egui::Ui, frame: Rect, film: &Film, at: f32) {
         if let Some(b) = l.band {
             p.rect_filled(b.translate(frame.min.to_vec2()), 2.0, Color32::BLACK.gamma_multiply(BAND * l.alpha));
         }
+        let halo = under(&l);
         for (pos, g) in l.lines {
             let pos = frame.min + pos.to_vec2();
-            if l.band.is_none() {
-                for (x, y, dark) in SHADOW {
-                    p.galley(pos + vec2(x, y) * l.drop, Arc::clone(&g), Color32::BLACK.gamma_multiply(dark * l.alpha));
-                }
+            for (by, color, strength) in &halo {
+                p.galley(pos + *by * l.drop, Arc::clone(&g), color.gamma_multiply(strength * l.alpha));
             }
             p.galley(pos, g, l.color.gamma_multiply(l.alpha));
         }
@@ -97,12 +122,12 @@ pub fn burn(ctx: &egui::Context, film: &Film, at: f32, w: u32, h: u32, px: Vec<u
         if let Some(b) = l.band {
             c.fill_rect(b * k, dark(BAND));
         }
+        let halo = under(&l);
         for (pos, g) in &l.lines {
             let pos = (pos.to_vec2() * k).to_pos2();
-            if l.band.is_none() {
-                for (x, y, a) in SHADOW {
-                    c.draw_galley(ctx, pos + vec2(x, y) * l.drop * k, g, dark(a));
-                }
+            for (by, color, strength) in &halo {
+                let [r, gr, b, _] = color.to_array();
+                c.draw_galley(ctx, pos + *by * l.drop * k, g, Color32::from_rgba_unmultiplied(r, gr, b, (strength * l.alpha * 255.0).round() as u8));
             }
             let [r, gr, b, _] = l.color.to_array();
             c.draw_galley(ctx, pos, g, Color32::from_rgba_unmultiplied(r, gr, b, (l.alpha * 255.0).round() as u8));

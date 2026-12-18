@@ -252,3 +252,21 @@ fn a_region_lands_where_the_effects_put_it() {
     assert_eq!(span_after(&pcm, 0, 24_000, &fx), (0.75, 0.25));
     assert_eq!(span_after(&pcm, 500_000, 3, &fx).1, 0.0);
 }
+
+#[test]
+fn a_dip_turns_a_clip_down_and_back_up() {
+    let flat = Arc::new(Pcm::new(48_000, 1, vec![0.5; 48_000 * 6]));
+    let dip = Dip { from: 2.0, to: 3.0, gain: 0.25, attack: 0.5, release: 1.0 };
+    assert_eq!((dip.at(1.0), dip.at(2.0), dip.at(2.5), dip.at(3.0)), (1.0, 0.25, 0.25, 0.25));
+    assert!(dip.at(1.75) < 1.0 && dip.at(1.75) > 0.25, "easing in");
+    assert!(dip.at(3.5) > 0.25 && dip.at(3.5) < 1.0, "easing out");
+    assert_eq!(dip.at(4.5), 1.0);
+    let mix = Mix::new([Clip { dips: vec![dip], ..Clip::new(flat.clone(), 0.0) }]);
+    let level = |t: f64| whole(&mix, (t * 48_000.0) as i64, 1)[0][0];
+    assert!((level(0.5) - 0.5).abs() < 1e-4);
+    assert!((level(2.5) - 0.125).abs() < 1e-4);
+    assert!((level(5.5) - 0.5).abs() < 1e-4);
+    // Sounds that are not dipped keep their loudness beside it.
+    let both = Mix::new([Clip { dips: vec![dip], ..Clip::new(flat.clone(), 0.0) }, Clip::new(flat, 0.0)]);
+    assert!((whole(&both, 120_000, 1)[0][0] - 0.625).abs() < 1e-3);
+}

@@ -14,6 +14,7 @@ pub enum Gait {
     #[default]
     Idle,
     Walk,
+    Jog,
     Run,
     Jump,
     Flap,
@@ -61,6 +62,7 @@ impl Gaits {
         match gait {
             Gait::Idle => self.idle.as_ref(),
             Gait::Walk => self.walk.as_ref().or(self.run.as_ref()),
+            Gait::Jog => self.part(Key::Jog).or(self.walk.as_ref()),
             Gait::Run => self.run.as_ref().or(self.walk.as_ref()),
             Gait::Jump => self.jump.as_ref().or(self.glide.as_ref()),
             Gait::Flap => self.flap.as_ref().or(self.glide.as_ref()),
@@ -70,13 +72,37 @@ impl Gaits {
     }
 }
 
-/// Stroll speed, studio units per second.
-pub const WALK_SPEED: f32 = 4.2;
-pub const RUN_SPEED: f32 = 12.5;
 /// Ground the walk clip covers per second at its stored pace, measured from its planted foot.
+/// Studio units: a kid is about 15 tall, so this is a stroll of about a body height a second.
 pub const WALK_CLIP_SPEED: f32 = 15.8;
+/// The same for the jog clip.
+pub const JOG_CLIP_SPEED: f32 = 28.0;
 /// The same for the run clip, which bounds between steps.
 pub const RUN_CLIP_SPEED: f32 = 45.0;
+
+impl Gait {
+    /// The gait whose clip, played at its own pace, keeps up with a kid going `speed` studio
+    /// units a second: the nearest of walk, jog and run. A kid on a path is shown in it, so the
+    /// feet cover the ground as they step and the film does not look slowed down.
+    pub fn for_speed(speed: f32) -> Gait {
+        if speed > (JOG_CLIP_SPEED + RUN_CLIP_SPEED) * 0.5 {
+            Gait::Run
+        } else if speed > (WALK_CLIP_SPEED + JOG_CLIP_SPEED) * 0.5 {
+            Gait::Jog
+        } else {
+            Gait::Walk
+        }
+    }
+
+    /// Ground one second of the gait's clip covers at its own pace.
+    pub fn clip_speed(self) -> f32 {
+        match self {
+            Gait::Jog => JOG_CLIP_SPEED,
+            Gait::Run => RUN_CLIP_SPEED,
+            _ => WALK_CLIP_SPEED,
+        }
+    }
+}
 
 #[derive(Clone, Copy, Debug, Default)]
 pub struct Input {
@@ -114,6 +140,18 @@ fn keys(ctx: &egui::Context) -> Input {
             endless_flaps: false,
         }
     })
+}
+
+/// How far above the ground the view keeps while following a kid, in studio units.
+const CAMERA_CLEAR: f32 = 2.5;
+/// The highest the view may be raised to keep clear of the ground, in radians.
+const MOST_PITCH: f32 = 1.2;
+
+/// The pitch for a camera orbiting `target_y` at `distance` that keeps it `clear` above
+/// `ground`: the one it has, or higher when the ground is in the way.
+pub(super) fn pitch_above(pitch: f32, target_y: f32, distance: f32, ground: f32, clear: f32) -> f32 {
+    let need = ((ground + clear - target_y) / distance.max(1e-3)).clamp(-1.0, 1.0).asin();
+    pitch.max(need).min(MOST_PITCH.max(pitch))
 }
 
 impl Stage {
@@ -168,6 +206,12 @@ impl Stage {
         let keep_up = if w.flying() { 16.0 } else { 10.0 };
         self.camera.target += w.pos - before;
         self.camera.target = self.camera.target.lerp(w.pos + Vec3::Y * 7.2, (dt * keep_up).min(1.0));
+        // Behind a kid on a rise, the view would end up in the hill: it climbs over it instead.
+        let eye = self.camera.eye();
+        if let Some(ground) = self.floor(eye.x, eye.z, eye.y.max(w.pos.y) + 6.0) {
+            let want = pitch_above(self.camera.pitch, self.camera.target.y, self.camera.distance, ground, CAMERA_CLEAR);
+            self.camera.pitch += (want - self.camera.pitch) * (dt * 8.0).min(1.0);
+        }
         let clock = self.clock_mut(w.kid);
         clock.instead = None;
         clock.mix = w.parts(&lib.gaits);
@@ -189,5 +233,25 @@ impl Stage {
             self.camera.target += go.normalize() * speed * dt;
             ctx.request_repaint();
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_view_climbs_over_a_hill_and_never_sinks_for_nothing() {
+        // Level ground well below the kid's eyes: nothing to do.
+        assert_eq!(pitch_above(0.22, 7.2, 32.0, 0.0, CAMERA_CLEAR), 0.22);
+        // A rise behind the kid at the height of its eyes lifts the view a little.
+        let up = pitch_above(0.1, 7.2, 32.0, 12.0, CAMERA_CLEAR);
+        assert!(up > 0.2 && up < 0.3, "{up}");
+        let eye_y = 7.2 + 32.0 * up.sin();
+        assert!((eye_y - 14.5).abs() < 0.01, "the eye ends {} above the hill", eye_y - 12.0);
+        // A wall of ground does not send the view straight up, and a high view is left alone.
+        assert!(pitch_above(0.1, 7.2, 32.0, 200.0, CAMERA_CLEAR) <= MOST_PITCH);
+        assert_eq!(pitch_above(1.3, 7.2, 32.0, 0.0, CAMERA_CLEAR), 1.3);
+        assert!(pitch_above(0.1, 7.2, 0.0, 12.0, CAMERA_CLEAR).is_finite());
     }
 }

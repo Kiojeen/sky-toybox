@@ -49,9 +49,22 @@ struct Running {
     peek: Option<egui::TextureHandle>,
 }
 
+/// What a preview frame was made for: if any of it changes, the picture is no longer what the
+/// file would hold.
+#[derive(Clone, Copy, PartialEq)]
+pub(super) struct Made {
+    aspect: Aspect,
+    short: u32,
+    quality: Quality,
+    /// The playhead, in frames.
+    frame: u32,
+}
+
 #[derive(Default)]
 pub struct Export {
     pub open: bool,
+    /// One frame drawn as the file will have it, to look at before writing it all.
+    pub(super) preview: Option<(Made, egui::TextureHandle)>,
     formats: Formats,
     pick: Option<Pick>,
     /// Where to write, once that is chosen.
@@ -222,6 +235,11 @@ impl Film {
         self.export.formats.look(cx.ctx, cx.jobs);
         let mut go = false;
         let mut preset = None;
+        let mut show = false;
+        let made = {
+            let (film, s) = (&cx.session.project.film, &cx.prefs.film);
+            Made { aspect: film.aspect, short: s.short, quality: s.quality, frame: (self.at * film.fps.max(1) as f32).round() as u32 }
+        };
         let film = &cx.session.project.film;
         let s = &mut cx.prefs.film;
         let m = Modal::new(egui::Id::unique("export-film")).frame(dialog_frame()).show(cx.ctx, |ui| {
@@ -256,6 +274,20 @@ impl Film {
                 toggle_row(ui, "With sound", &mut s.sound);
             }
             ui.add_space(space::S);
+            match &self.export.preview {
+                Some((was, t)) if *was == made => {
+                    let k = 416.0 / t.size_vec2().x;
+                    ui.vertical_centered(|ui| ui.add(egui::Image::new(t).fit_to_exact_size(t.size_vec2() * k).corner_radius(3.0)));
+                    ui.add_space(space::XS);
+                    hint(ui, "The frame at the playhead, as the file will have it.");
+                }
+                _ => {
+                    if ui.button("Preview this frame").on_hover_text("Draws the frame at the playhead with these choices: the same size, quality, grade and titles as the file").clicked() {
+                        show = true;
+                    }
+                }
+            }
+            ui.add_space(space::S);
             property(ui, "Picture", format!("{w} \u{d7} {h}, {fps} frames a second"));
             property(ui, "Length", format!("{}, {} frames", super::timeline::timecode(film.secs(), film.fps), (film.secs() * fps as f32).round()));
             property(ui, "Made with", self.export.formats.made_by());
@@ -272,6 +304,9 @@ impl Film {
         });
         if m.should_close() {
             self.export.open = false;
+        }
+        if show {
+            self.preview_frame(cx, stage, made);
         }
         if let Some((aspect, format, short)) = preset {
             cx.session.project.film.aspect = aspect;
@@ -292,6 +327,36 @@ impl Film {
             };
             let file = if f.is_folder() { name } else { format!("{name}.{}", f.extension()) };
             self.export.pick = Some(Pick::save(cx.ctx, &dir.join(file), "Export the film", filter));
+        }
+    }
+
+    /// Draws the frame at the playhead the way an export would, small enough to look at.
+    fn preview_frame(&mut self, cx: &mut Cx, stage: &mut Stage, made: Made) {
+        let Cx { ctx, gpu, lib, jobs, session, .. } = cx;
+        let (ctx, gpu) = (*ctx, *gpu);
+        let film = session.project.film.clone();
+        let t = (made.frame as f32 / film.fps.max(1) as f32).min(film.secs());
+        if !stage.film_ready(gpu, lib, &mut session.project, &film, t, ctx, jobs) {
+            cx.notes.info("A level is still loading. Try again in a moment");
+            ctx.request_repaint();
+            return;
+        }
+        let size = film.aspect.pixels(made.short);
+        stage.film_rewind();
+        let layers = stage.film_at(gpu, lib, &session.project, &film, t, 0.0, None);
+        let metered = std::mem::replace(&mut stage.render.level.meter_captures, true);
+        let oversample = if made.quality == Quality::Draft { 1 } else { 2 };
+        let px = stage.film_picture(gpu, lib, &session.project, &layers, Picture { oversample, ..Picture::new(size[0], size[1]) });
+        stage.render.level.meter_captures = metered;
+        stage.film_rewind();
+        self.drawn = None;
+        match px {
+            Ok(px) => {
+                let image = small(&titles::burn(ctx, &film, t, size[0], size[1], px), size);
+                let texture = ctx.load_texture("export-preview", image, TextureOptions::LINEAR);
+                self.export.preview = Some((made, texture));
+            }
+            Err(e) => cx.notes.error(format!("The frame could not be drawn: {e:#}")),
         }
     }
 

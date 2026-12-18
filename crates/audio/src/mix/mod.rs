@@ -49,13 +49,44 @@ pub struct Clip {
     pub looping: bool,
     /// Source frames to go round when looping; the whole sound when `None`.
     pub loop_points: Option<(u32, u32)>,
+    /// Stretches of the film where the clip is turned down.
+    pub dips: Vec<Dip>,
+}
+
+/// A stretch of the film where a clip gives way to another sound: it eases down before `from`,
+/// stays down until `to` and eases back up over `release`. Times are film seconds.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Dip {
+    pub from: f64,
+    pub to: f64,
+    /// Loudness inside, as a share of the clip's own (0 to 1).
+    pub gain: f32,
+    pub attack: f64,
+    pub release: f64,
+}
+
+impl Dip {
+    /// How much of its loudness a clip keeps `t` seconds into the film.
+    pub fn at(&self, t: f64) -> f32 {
+        let down = if t < self.from {
+            if self.attack > 0.0 { ((t - (self.from - self.attack)) / self.attack).clamp(0.0, 1.0) } else { 0.0 }
+        } else if t <= self.to {
+            1.0
+        } else if self.release > 0.0 {
+            1.0 - ((t - self.to) / self.release).clamp(0.0, 1.0)
+        } else {
+            0.0
+        };
+        let eased = (down * down * (3.0 - 2.0 * down)) as f32;
+        1.0 - (1.0 - self.gain.clamp(0.0, 1.0)) * eased
+    }
 }
 
 impl Clip {
     /// The whole of `pcm`, once, starting at `start`.
     pub fn new(pcm: Arc<Pcm>, start: f64) -> Self {
         let secs = pcm.duration_secs();
-        Self { pcm, start, trim: 0.0, secs, gain: 1.0, fade_in: 0.0, fade_out: 0.0, looping: false, loop_points: None }
+        Self { pcm, start, trim: 0.0, secs, gain: 1.0, fade_in: 0.0, fade_out: 0.0, looping: false, loop_points: None, dips: Vec::new() }
     }
 }
 
@@ -75,6 +106,8 @@ struct Placed {
     fade_out: f64,
     /// `None` for sounds that are already at [`RATE`].
     kernel: Option<Arc<Kernel>>,
+    /// In film seconds, as given.
+    dips: Vec<Dip>,
 }
 
 /// Seconds to frames, safe for any number in a file.
@@ -106,6 +139,7 @@ impl Placed {
             fade_in: frames(c.fade_in).max(0) as f64,
             fade_out: frames(c.fade_out).max(0) as f64,
             kernel: (sr != RATE).then(|| Kernel::get(sr, RATE)),
+            dips: c.dips.into_iter().filter(|d| d.from.is_finite() && d.to.is_finite() && d.attack.is_finite() && d.release.is_finite()).collect(),
             pcm: c.pcm,
         })
     }
@@ -127,7 +161,12 @@ impl Placed {
         let up = if self.fade_in > 0.0 { (k / self.fade_in).min(1.0) } else { 1.0 };
         let down = if self.fade_out > 0.0 { ((self.frames as f64 - k) / self.fade_out).min(1.0) } else { 1.0 };
         let fade = up.min(down);
-        (if fade >= 1.0 { self.gain } else { self.gain * (fade * FRAC_PI_2).sin() }) as f32
+        let gain = (if fade >= 1.0 { self.gain } else { self.gain * (fade * FRAC_PI_2).sin() }) as f32;
+        if self.dips.is_empty() {
+            return gain;
+        }
+        let t = (self.start as f64 + k) / f64::from(RATE);
+        gain * self.dips.iter().map(|d| d.at(t)).fold(1.0, f32::min)
     }
 
     /// Adds the clip's part of `start..start + out.len()`. `scratch` has room for the source

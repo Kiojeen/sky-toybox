@@ -16,6 +16,8 @@ pub struct Window {
     pub size: Vec2,
     /// Whether the window has the keyboard. It has, unless a test says it has not.
     pub focused: bool,
+    /// Whether files are held over the window, as when dragging them in from a file manager.
+    pub hovering: bool,
     events: Vec<Event>,
     time: f64,
     freed: Vec<egui::TextureId>,
@@ -34,7 +36,7 @@ impl Window {
         let theme = std::env::var("TOYBOX_SHOT_THEME").map(|t| ui::UiThemeId::from_name(&t)).unwrap_or_default();
         let prefs = Prefs { game_path: Some(root), theme, ..Prefs::default() };
         let app = App::with(&ctx, gpu.clone(), prefs);
-        Some(Self { app, ctx, gpu, size: size.into(), focused: true, events: Vec::new(), time: 0.0, freed: Vec::new(), _alone: alone })
+        Some(Self { app, ctx, gpu, size: size.into(), focused: true, hovering: false, events: Vec::new(), time: 0.0, freed: Vec::new(), _alone: alone })
     }
 
     /// Draws a frame and returns what to put on screen.
@@ -45,6 +47,7 @@ impl Window {
             time: Some(self.time),
             events: std::mem::take(&mut self.events),
             focused: self.focused,
+            hovered_files: if self.hovering { vec![egui::HoveredFile::default()] } else { Vec::new() },
             max_texture_side: Some(8192),
             ..Default::default()
         };
@@ -101,10 +104,19 @@ impl Window {
     }
 
     pub fn press(&mut self, key: Key, modifiers: Modifiers) {
+        // A chord is the key with the modifiers down, so that shortcuts for the bare key stay out
+        // of it as they do on a real keyboard.
+        if modifiers != Modifiers::NONE {
+            self.events.push(Event::ModifiersChanged(modifiers));
+        }
         for pressed in [true, false] {
             self.events.push(Event::Key { key, physical_key: None, pressed, repeat: false, modifiers });
         }
         self.frames(2);
+        if modifiers != Modifiers::NONE {
+            self.events.push(Event::ModifiersChanged(Modifiers::NONE));
+            self.frame();
+        }
     }
 
     /// Keeps a key down for some frames.
@@ -329,6 +341,41 @@ fn the_shell_at_every_size() {
 }
 
 #[test]
+fn the_shell_finds_commands_cycles_sections_and_shows_a_drop_target() {
+    use crate::core::Section;
+    let Some(mut w) = Window::open("shell-ux", SIZES[1].1) else { return };
+    w.settle();
+    // Commands that have a menu entry or a key are found by name and by what people call them.
+    for (words, name) in [("save as", "Save as"), ("export", "Export"), ("redo", "Redo"), ("settings", "Preferences"), ("quit", "Quit")] {
+        w.press(Key::K, Modifiers::COMMAND);
+        w.text(words);
+        w.frames(2);
+        assert!(w.find(name).is_some(), "{words} did not find {name}");
+        w.press(Key::Escape, Modifiers::NONE);
+    }
+    // The sections go round with Ctrl+Page down and Page up.
+    assert_eq!(w.app.section, Section::Home);
+    w.press(Key::PageDown, Modifiers::COMMAND);
+    w.frames(2);
+    assert_eq!(w.app.section, Section::Avatar);
+    w.press(Key::PageUp, Modifiers::COMMAND);
+    w.press(Key::PageUp, Modifiers::COMMAND);
+    w.frames(2);
+    assert_eq!(w.app.section, Section::Print);
+    // Files held over the window say what they would do.
+    let drawn = |w: &mut Window| {
+        let out = w.frame();
+        out.shapes.iter().any(|s| matches!(&s.shape, egui::Shape::Text(t) if t.galley.text().starts_with("Drop a project")))
+    };
+    assert!(!drawn(&mut w));
+    w.hovering = true;
+    assert!(drawn(&mut w));
+    w.shot("drop-target");
+    w.hovering = false;
+    assert!(!drawn(&mut w));
+}
+
+#[test]
 fn avatar_at_every_size() {
     use crate::core::{Action, Section};
     for (tag, size) in SIZES {
@@ -469,6 +516,28 @@ fn names_on_screen() {
         }
         if w.tabs().is_empty() {
             println!("\n== {section:?}\n{}", w.names().join(" | "));
+        }
+    }
+}
+
+/// A picture of every section and each of its panels, for looking over the whole app.
+#[test]
+#[ignore = "writes pictures"]
+fn every_section_and_panel() {
+    use crate::core::{Action, Section};
+    let Some(mut w) = Window::open("tour", SIZES[1].1) else { return };
+    w.settle();
+    for section in Section::ALL {
+        w.app.actions.push(Action::Go(section));
+        w.frames(3);
+        w.settle();
+        w.frames(20);
+        let name = section.title().to_lowercase();
+        w.shot(&format!("tour-{name}"));
+        for (i, tab) in w.tabs().into_iter().enumerate() {
+            w.click(tab);
+            w.frames(20);
+            w.shot(&format!("tour-{name}-{i}"));
         }
     }
 }
