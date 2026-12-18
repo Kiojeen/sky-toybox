@@ -111,6 +111,19 @@ pub struct LevelSound {
     pub source: SoundSource,
     /// How many objects of the level use it this way.
     pub count: usize,
+    /// For music: a cue that starts by itself when the level opens, rather than waiting for a
+    /// script, a quest or a place to be reached.
+    pub auto: bool,
+    /// For music: the loudness the level asks for, 0 to 1.
+    pub volume: f32,
+    /// For music: seconds the level takes to fade it in.
+    pub fade: f32,
+}
+
+impl LevelSound {
+    pub fn new(event: &str, source: SoundSource, count: usize) -> Self {
+        Self { event: event.to_string(), source, count, auto: false, volume: 1.0, fade: 1.0 }
+    }
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord)]
@@ -120,6 +133,61 @@ pub enum SoundSource {
     Music,
     /// Started by a script or cut scene.
     Triggered,
+}
+
+/// What a music cue of a level is for, from where the game files it.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
+pub enum TrackKind {
+    /// The music of a place: it carries on for as long as you stay.
+    Theme,
+    /// Music of a quest, a gift or a race.
+    Quest,
+    /// A short sting when something happens.
+    Stinger,
+    /// Belongs to a cut scene.
+    CutScene,
+}
+
+impl TrackKind {
+    fn of(path: &str) -> Option<Self> {
+        let rest = path.strip_prefix("event:/")?;
+        let mut parts = rest.split('/');
+        if !parts.next()?.eq_ignore_ascii_case("music") {
+            return None;
+        }
+        Some(match parts.next()?.to_ascii_lowercase().as_str() {
+            "parameterized" => Self::Theme,
+            "stingers" => Self::Stinger,
+            "cinematics" => Self::CutScene,
+            "sheets" => return None,
+            _ => Self::Quest,
+        })
+    }
+
+    pub fn label(self) -> &'static str {
+        match self {
+            Self::Theme => "Theme",
+            Self::Quest => "Quest",
+            Self::Stinger => "Sting",
+            Self::CutScene => "Cut scene",
+        }
+    }
+}
+
+/// A piece of music a level asks for, resolved to an event of the sound banks.
+#[derive(Clone, Debug, PartialEq)]
+pub struct LevelTrack {
+    /// Full event path, as [`SoundInfo::path`].
+    pub path: String,
+    pub label: String,
+    pub kind: TrackKind,
+    /// The level starts it by itself when it opens.
+    pub auto: bool,
+    pub count: usize,
+    /// 0 to 1.
+    pub volume: f32,
+    /// Seconds to fade in.
+    pub fade: f32,
 }
 
 #[derive(Clone, Debug, Default)]
@@ -221,10 +289,53 @@ impl SoundNames {
         self.by_level.get(&level.to_ascii_lowercase()).map_or(&[], Vec::as_slice)
     }
 
+    /// The music a level asks for that the sound banks have an event for, best choice first: cues
+    /// that start by themselves, then other themes (most used first, those filed under the level's own
+    /// realm before the rest), then quest music, stings and cut scene music. Only a theme or an
+    /// automatic cue is something to leave playing: see [`LevelTrack::is_ambient`].
+    pub fn level_music(&self, level: &str) -> Vec<LevelTrack> {
+        // `Prairie_Cave` is of the Prairie, and the banks file its music under `Prairie`.
+        let realm = format!("/{}/", level.split('_').next().unwrap_or(level).to_ascii_lowercase());
+        let mut tracks: Vec<LevelTrack> = Vec::new();
+        for used in self.in_level(level).iter().filter(|u| u.source == SoundSource::Music) {
+            let Some(info) = self.find(&used.event) else { continue };
+            // `null` is how a level says that the music should stop.
+            if info.name().eq_ignore_ascii_case("null") {
+                continue;
+            }
+            let Some(kind) = TrackKind::of(&info.path) else { continue };
+            if tracks.iter().any(|t| t.path == info.path) {
+                continue;
+            }
+            tracks.push(LevelTrack {
+                path: info.path.clone(),
+                label: info.label.clone(),
+                kind,
+                auto: used.auto,
+                count: used.count,
+                volume: used.volume,
+                fade: used.fade,
+            });
+        }
+        let of_realm = |t: &LevelTrack| t.path.to_ascii_lowercase().contains(&realm);
+        tracks.sort_by(|a, b| {
+            let rank = |t: &LevelTrack| (!(t.auto && t.kind == TrackKind::Theme), t.kind);
+            rank(a).cmp(&rank(b)).then(b.count.cmp(&a.count)).then(of_realm(b).cmp(&of_realm(a))).then_with(|| a.path.cmp(&b.path))
+        });
+        tracks
+    }
+
     /// Clips that trigger an event.
     pub fn clips_using(&self, event: &str) -> Vec<&str> {
         let uses = self.by_clip.iter().filter(|(_, e)| e.iter().any(|e| e.eq_ignore_ascii_case(event)));
         uses.map(|(clip, _)| clip.as_str()).collect()
+    }
+}
+
+impl LevelTrack {
+    /// Music that goes with being in the level, rather than with one thing that happens in it.
+    pub fn is_ambient(&self) -> bool {
+        self.kind == TrackKind::Theme
     }
 }
 
@@ -254,12 +365,44 @@ mod tests {
     #[test]
     fn links_clips_and_levels() {
         let packs = anim_list::parse(&anim_list::tests::sample("P", "waveLoopLv1", "Wave_Swish")).unwrap();
-        let used = LevelSound { event: "crabWalkLP".into(), source: SoundSource::Placed, count: 3 };
+        let used = LevelSound::new("crabWalkLP", SoundSource::Placed, 3);
         let names = SoundNames::new(parse_listing(LIST), &packs, [("Hill".to_string(), vec![used])].into());
         assert_eq!(names.find("WAVE_swish").unwrap().label, "Wave swish");
         assert_eq!(names.in_clip("WaveLoopLv1"), ["Wave_Swish"]);
         assert_eq!(names.in_level("hill")[0].count, 3);
         assert!(names.in_level("nowhere").is_empty());
         assert_eq!(names.clips_using("wave_swish"), ["waveloopLv1".to_ascii_lowercase()]);
+    }
+
+    #[test]
+    fn a_level_picks_its_own_theme_first() {
+        let list = "event:/music/parameterized/Hill/hilltop, 0\nevent:/music/parameterized/Hill/valley, 0\n\
+            event:/music/parameterized/Hill/dawn, 0\nevent:/music/quests/chase, 0\nevent:/music/stingers/ping, 0\n\
+            event:/music/cinematics/intro, 0\nevent:/music/sheets/song, 0";
+        let music = |e: &str, count, auto| {
+            let mut m = LevelSound::new(e, SoundSource::Music, count);
+            m.auto = auto;
+            m
+        };
+        let used = vec![
+            music("intro", 1, false),
+            music("chase", 5, false),
+            music("ping", 9, false),
+            music("valley", 2, false),
+            music("hilltop", 2, false),
+            music("missing", 4, false),
+            music("song", 4, false),
+        ];
+        let names = SoundNames::new(parse_listing(list), &[], [("Hill".to_string(), used.clone())].into());
+        let tracks = names.level_music("hill");
+        let order: Vec<&str> = tracks.iter().map(|t| t.label.as_str()).collect();
+        assert_eq!(order, ["Hilltop", "Valley", "Chase", "Ping", "Intro"]);
+        let mut with_auto = used;
+        with_auto.push(music("dawn", 1, true));
+        let names = SoundNames::new(parse_listing(list), &[], [("Hill".to_string(), with_auto)].into());
+        let tracks = names.level_music("Hill");
+        assert_eq!((tracks[0].label.as_str(), tracks[0].auto), ("Dawn", true));
+        assert!(tracks[0].is_ambient() && !tracks.last().unwrap().is_ambient());
+        assert!(names.level_music("nowhere").is_empty());
     }
 }

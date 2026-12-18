@@ -10,6 +10,7 @@ use crate::dsp::{Engine, FxSettings};
 use crate::mix::{BLOCK, Mix, RATE, Reader};
 use crate::resample::Kernel;
 
+use super::bed::Bed;
 use super::live::Live;
 use super::shared::{Mark, Shared};
 
@@ -39,6 +40,13 @@ pub(super) enum Cmd {
     Live(Box<dyn Live>),
     /// A second live source, which does not take the place of the instrument.
     Extra(Box<dyn Live>),
+    /// The background track, silent and at its start.
+    BedLoad(Option<Arc<Pcm>>),
+    /// Play or pause it, fading over this many seconds.
+    BedPlay(bool, f32),
+    BedLevel(f32),
+    BedDuck(bool),
+    BedSeek(f64),
 }
 
 impl Cmd {
@@ -47,6 +55,7 @@ impl Cmd {
         match self {
             Self::Load(..) | Self::Replace(..) | Self::Bypass(_) | Self::Pause(..) | Self::Stop(_) | Self::Seek(..) | Self::MixPlay(..) | Self::MixPause(..) => true,
             Self::Fx(_) | Self::Region(_) | Self::Loop(_) | Self::Play(_) | Self::Mix(_) | Self::Live(_) | Self::Extra(_) => false,
+            Self::BedLoad(_) | Self::BedPlay(..) | Self::BedLevel(_) | Self::BedDuck(_) | Self::BedSeek(_) => false,
         }
     }
 }
@@ -179,6 +188,7 @@ pub(super) struct Desk {
     mix_serial: u32,
     live: Option<Box<dyn Live>>,
     extra: Option<Box<dyn Live>>,
+    bed: Bed,
     rate: f32,
     /// For the decks: 0 silent, 1 open.
     gate: f32,
@@ -200,6 +210,7 @@ impl Desk {
             mix_serial: 0,
             live: None,
             extra: None,
+            bed: Bed::new(),
             rate: RATE as f32,
             gate: 0.0,
             volume: shared.volume(),
@@ -212,6 +223,7 @@ impl Desk {
         self.rate = rate as f32;
         self.sound.set_rate(rate as f32);
         self.mix.set_rate(rate);
+        self.bed.set_rate(rate);
         for l in self.live.iter_mut().chain(&mut self.extra) {
             l.set_rate(rate);
         }
@@ -220,7 +232,7 @@ impl Desk {
 
     /// Anything to be heard, or about to be.
     pub fn sounding(&self) -> bool {
-        self.decks() || self.live.iter().chain(&self.extra).any(|l| l.sounding())
+        self.decks() || self.bed.sounding() || self.live.iter().chain(&self.extra).any(|l| l.sounding())
     }
 
     /// One of the decks is playing.
@@ -373,6 +385,14 @@ impl Desk {
                 let old = self.extra.replace(live);
                 self.retire(old.map(Old::Live));
             }
+            Cmd::BedLoad(pcm) => {
+                let old = self.bed.load(pcm);
+                self.retire(old.map(Old::Pcm));
+            }
+            Cmd::BedPlay(on, fade) => self.bed.play(on, fade),
+            Cmd::BedLevel(level) => self.bed.set_level(level),
+            Cmd::BedDuck(on) => self.bed.duck(on),
+            Cmd::BedSeek(secs) => self.bed.seek(secs),
         }
     }
 
@@ -401,6 +421,7 @@ impl Desk {
         }
         self.shared.sound.clock.write(Mark { serial: self.sound_serial, pos, heard, speed, lo: lo.min(pos), hi: hi.max(pos) });
         let secs = |f: f64| f / f64::from(RATE);
+        self.shared.bed.store(self.bed.seconds().to_bits(), Ordering::Relaxed);
         let m = &self.mix;
         self.shared.mix.clock.write(Mark {
             serial: self.mix_serial,
@@ -446,6 +467,9 @@ impl Desk {
             for l in self.live.iter_mut().chain(&mut self.extra) {
                 l.add(&mut live[..part.len()], heard + (done as f64 / f64::from(self.rate) * 1e9) as u64);
             }
+            // The background track is under the decks' own volume, but not under their gate: a
+            // seek or a pause of a deck does not stop it.
+            self.bed.add(&mut live[..part.len()]);
             for (f, l) in part.iter_mut().zip(live) {
                 self.gate = if shut { (self.gate - step).max(0.0) } else { (self.gate + step).min(1.0) };
                 // Volume changes glide over a few milliseconds.

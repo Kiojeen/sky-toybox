@@ -120,6 +120,8 @@ pub(super) struct Shared {
     pub hold: AtomicBool,
     /// Microseconds until what the callback makes is heard; 0 while there is no stream.
     pub ahead: AtomicU32,
+    /// Where the background track is, as seconds in `f64` bits.
+    pub bed: AtomicU64,
 }
 
 impl Default for Shared {
@@ -135,6 +137,7 @@ impl Default for Shared {
             broken: AtomicBool::new(false),
             hold: AtomicBool::new(false),
             ahead: AtomicU32::new(0),
+            bed: AtomicU64::new(0),
         }
     }
 }

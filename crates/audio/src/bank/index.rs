@@ -407,6 +407,16 @@ impl AudioIndex {
         (0..self.sounds.len()).filter(|&i| self.sounds[i].events.iter().any(|e| ids.contains(e))).collect()
     }
 
+    /// The sounds that play for an event, given by its path (`event:/music/...`, case does not
+    /// matter), longest first. Music events hold one long track, sometimes with a second take of
+    /// it; sounds that cannot be decoded are left out.
+    pub fn sounds_of(&self, event: &str) -> Vec<usize> {
+        let Some(e) = self.events.iter().position(|p| p.eq_ignore_ascii_case(event)) else { return Vec::new() };
+        let mut found: Vec<usize> = (0..self.sounds.len()).filter(|&i| self.sounds[i].playable() && self.sounds[i].events.contains(&(e as u32))).collect();
+        found.sort_by(|&a, &b| self.sounds[b].info.duration_secs().total_cmp(&self.sounds[a].info.duration_secs()).then(a.cmp(&b)));
+        found
+    }
+
     /// The sound's encoded bytes.
     pub fn read_data(&self, sound: usize) -> Result<Vec<u8>> {
         let s = self.sounds.get(sound).context("no such sound")?;
@@ -507,6 +517,8 @@ mod tests {
         assert_eq!((pcm.sample_rate, pcm.channels, pcm.frames()), (32000, 1, 256));
         assert!((pcm.samples[0] - 3.0 * 64.0 / 32768.0).abs() < 1e-6);
         assert!(index.find("nope", "x").is_none());
+        assert_eq!(index.sounds_of("Event:/music/test/RAINY"), [loud]);
+        assert!(index.sounds_of("event:/music/test/missing").is_empty());
         std::fs::remove_dir_all(&dir).ok();
     }
 }

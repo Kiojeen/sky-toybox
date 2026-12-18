@@ -82,8 +82,9 @@ pub enum Special {
     /// The ring of light around a candle.
     Aura,
     /// A window to another place: how bright it is, its edge, and where on its picture it looks
-    /// (left, top and size, as fractions; a size of 0 is the whole picture).
-    Portal { glow: f32, edge: f32, tile: [f32; 3] },
+    /// (left, top and size, as fractions, then the card's width over its height; a size of 0 is
+    /// the whole picture, as the game's own portal meshes show it).
+    Portal { glow: f32, edge: f32, tile: [f32; 4] },
     /// The light a star or a flying kid leaves behind.
     Trail,
     Ember,
@@ -326,6 +327,18 @@ fn owned(scan: &Scan, value: Val) -> Value {
     }
 }
 
+/// The card a portal is drawn on, made to fill its gate. The object's own size is the box the game
+/// tests for walking through; the picture is bigger than that where it meets the stones, and the
+/// stones in front of the card's edges hide the rest. The card grows to the sides and downwards,
+/// which is where the posts and the ground are, and a little upwards under the lintel.
+fn portal_fit(t: Mat4) -> Mat4 {
+    const WIDER: f32 = 1.4;
+    const TALLER: f32 = 1.25;
+    // Local units of the card: 1 is its whole height, and its middle is 0.
+    const LOWER: f32 = 0.12;
+    t * Mat4::from_translation(Vec3::new(0.0, -LOWER, 0.0)) * Mat4::from_scale(Vec3::new(WIDER, TALLER, 1.0))
+}
+
 /// Home's gates in the file are as an account starts: each doorway is a few rocks floating loose
 /// (`_02b`), and the arch (`_02a`) comes once the realm is unlocked. The app shows Home as a
 /// full account sees it, so the arches stand and the loose rocks are gone.
@@ -406,6 +419,12 @@ impl Level {
                         continue;
                     }
                     let at = (kind - 1) as f32;
+                    let transform = portal_fit(transform);
+                    let aspect = transform.x_axis.length() / transform.y_axis.length().max(1e-3);
+                    // The fields are the game's own dials: how bright the picture is, and how much the
+                    // rim shines (a gate that stands behind doors has none).
+                    let bright = f.f32("textureBrightness").unwrap_or(1.0).clamp(0.0, 4.0);
+                    let rim = f.f32("hightlightIntensity").unwrap_or(1.0).clamp(0.0, 4.0);
                     placed.push(PlacedObject {
                         guid: f.u32("bstGuid").unwrap_or(0),
                         mesh: PORTAL_CARD.to_string(),
@@ -413,7 +432,7 @@ impl Level {
                         family: ShaderFamily::Translucent,
                         transform,
                         params: MaterialParams {
-                            special: Some(Special::Portal { glow: 0.45, edge: 0.4, tile: [(at % 3.0) / 3.0, (at / 3.0).floor() / 3.0, 1.0 / 3.0] }),
+                            special: Some(Special::Portal { glow: 0.45 * bright, edge: 0.4 * rim, tile: [(at % 3.0) / 3.0, (at / 3.0).floor() / 3.0, 1.0 / 3.0, aspect] }),
                             blend: Some(Blend::Over),
                             diffuse1: Some(PORTAL_PICTURES.to_string()),
                             diffuse1_scale: 1.0,
@@ -678,5 +697,27 @@ mod tests {
         let arches: Vec<_> = level.objects.iter().filter(|o| o.mesh.starts_with("LevelGates") && o.mesh.ends_with("_02a")).collect();
         assert!(arches.len() >= 5 && arches.iter().all(|o| o.enabled));
         assert!(level.objects.iter().filter(|o| o.mesh.starts_with("LevelGates") && o.mesh.ends_with("_02b")).all(|o| !o.enabled));
+    }
+
+    #[test]
+    fn homes_portal_cards_are_upright_and_fitted() {
+        let Some(root) = crate::testing::game_root("homes_portal_cards_are_upright_and_fitted") else { return };
+        let install = crate::game::install::GameInstall::open(&root).expect("install opens");
+        let info = install.levels.iter().find(|i| i.id == "CandleSpace").expect("Home");
+        let level = Level::load(info).expect("loads");
+        let cards: Vec<_> = level.objects.iter().filter(|o| o.mesh == PORTAL_CARD).collect();
+        assert_eq!(cards.len(), 7);
+        for o in cards {
+            let Some(Special::Portal { glow, tile, .. }) = o.params.special else { panic!("a portal card without portal data") };
+            assert!(glow > 0.0, "a portal that shines");
+            assert!(tile[3] > 0.2 && tile[3] < 1.5, "a card taller than it is wide, as a gate is: {}", tile[3]);
+        }
+    }
+
+    #[test]
+    fn portal_fit_widens_and_lowers_the_card() {
+        let t = portal_fit(Mat4::IDENTITY);
+        assert!(t.x_axis.length() > 1.0 && t.y_axis.length() > 1.0);
+        assert!(t.w_axis.y < 0.0, "extends to the ground");
     }
 }

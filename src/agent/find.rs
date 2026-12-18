@@ -32,6 +32,7 @@ pub struct Find {
 #[serde(rename_all = "snake_case")]
 enum What {
     Levels,
+    Music,
     Emotes,
     Clips,
     Clothes,
@@ -104,6 +105,29 @@ impl Director {
         let q = f.query.trim();
         let lines = match f.what {
             What::Levels => self.lib.levels.iter().filter(|l| fits(q, &[&l.id, &l.title, l.realm])).map(|l| format!("{}: {}, {}", l.id, l.title, l.realm)).collect(),
+            What::Music => {
+                let world = self.lib.world.as_ref().context("the game's levels are not read yet")?;
+                let index = self.lib.sounds.as_deref();
+                let levels = self.lib.levels.iter().filter(|l| fits(q, &[&l.id, &l.title, l.realm]));
+                levels
+                    .map(|l| {
+                        let tracks = world.sounds.level_music(&l.id);
+                        let list: Vec<String> = tracks
+                            .iter()
+                            .map(|t| {
+                                let how = if t.auto { format!("{}, starts by itself", t.kind.label().to_lowercase()) } else { t.kind.label().to_lowercase() };
+                                // As `set_sound` takes it, so that a film can have the level's own music.
+                                let sound = index.and_then(|i| i.sounds_of(&t.path).first().map(|&s| (s, i)));
+                                let sound = sound.map_or(String::new(), |(s, i)| format!("; {}/{}, {:.0} s", i.groups[i.sounds[s].group].name, i.sounds[s].info.name, i.sounds[s].info.duration_secs()));
+                                format!("{} ({how}{sound})", t.label)
+                            })
+                            .collect();
+                        let none = if list.is_empty() { "no music of its own".to_owned() } else { list.join(", ") };
+                        let plays = tracks.first().filter(|t| t.is_ambient()).map_or("", |_| " [the first plays while the level is open in the app]");
+                        format!("{}: {none}{plays}", l.id)
+                    })
+                    .collect()
+            }
             What::Emotes => {
                 let items = self.lib.anims.as_ref().map(|a| a.browser_items.clone()).unwrap_or_default();
                 let families = Families::build(&self.lib);

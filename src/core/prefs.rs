@@ -1,5 +1,6 @@
 //! Preferences: what the app remembers about the user, not about a project.
 
+use super::level_music::LevelMusicPrefs;
 use super::{DIRS, Section};
 use crate::sections::audio::prefs::AudioPrefs;
 use crate::sections::film::FilmOutput;
@@ -55,6 +56,9 @@ pub struct Prefs {
     pub textures: TexturePrefs,
     pub print: Printing,
     pub spaces: SpacesPrefs,
+
+    // The music of the level on the stage.
+    pub level_music: LevelMusicPrefs,
 }
 
 impl Default for Prefs {
@@ -86,6 +90,8 @@ impl Default for Prefs {
             textures: TexturePrefs::default(),
             print: Printing::default(),
             spaces: SpacesPrefs::default(),
+
+            level_music: LevelMusicPrefs::default(),
         }
     }
 }

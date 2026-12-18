@@ -17,13 +17,15 @@ pub struct Audio {
     pub pool: Arc<Pool>,
     /// The player's mix is the sounds of an emote in the Avatar section, not the film's.
     pub emote_mix: std::sync::atomic::AtomicBool,
+    /// What the panel of levels and the agent see of the level's music, and ask of it.
+    pub level_music: super::level_music::Link,
 }
 
 impl Default for Audio {
     fn default() -> Self {
         // Tests keep time but never open a sound card.
         let player = if cfg!(test) { Player::silent() } else { Player::new() };
-        Self { player, pool: Arc::default(), emote_mix: Default::default() }
+        Self { player, pool: Arc::default(), emote_mix: Default::default(), level_music: Default::default() }
     }
 }
 

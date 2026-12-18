@@ -144,3 +144,15 @@ Leaving the section lets the sound play to its end but not go round again; comin
 loop. "Add to film" sends the selection with the current effects. A sound that had effects applied
 is no longer the game's, so it is written to a WAV in the app's data folder (`sounds/`) and the film
 refers to that file.
+
+## The background lane
+
+`player.bed` is a third source, for one track that goes round behind the others (the music of the
+open level, `docs/level-music.md`). Unlike the single sound and the mix it is not one of the
+decks: starting, pausing or seeking a deck neither cuts it nor is cut by it, and it is added under
+the same volume and meter. It is `player/bed.rs`'s `Bed`: a track in frames of its own rate, read with
+a cubic interpolation to the device's rate, its end blended into its start over two seconds, and a
+gain that moves at the pace of the last order (a fade, or 0.4 s when it is ducked). A paused bed
+keeps its place and does not count as sounding, so the output can close. Its position is told to
+the control thread by one atomic. Like everything in the callback, it does not allocate: the old
+track goes to the trash with the others.
