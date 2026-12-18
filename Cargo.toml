@@ -76,7 +76,7 @@ input = { path = "crates/input" }
 anyhow = "1"
 ash = { version = "0.38", default-features = false }
 arboard = { version = "3.7", default-features = false, features = ["image-data"] }
-base64 = "0.22"
+base64 = "0.23"
 bcn-decode = "0.1"
 bytemuck = { version = "1.25", features = ["derive"] }
 cpal = "0.18"
