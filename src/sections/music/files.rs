@@ -158,8 +158,6 @@ fn read(paths: Vec<PathBuf>) -> Vec<Read> {
 }
 
 impl Room {
-    // ---- in ----
-
     pub fn ask_import(&mut self, cx: &Cx) {
         if self.files.open.is_none() {
             let dir = data::paths::home_dir().unwrap_or_default();
@@ -354,8 +352,6 @@ impl Room {
             None => cx.ctx.request_repaint_after_secs(0.5),
         }
     }
-
-    // ---- out ----
 
     fn filter_of(&self, cx: &Cx, f: Format) -> Filter {
         if f == Format::Notation { cx.prefs.music.score_file.filter() } else { f.filter() }

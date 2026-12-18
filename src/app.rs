@@ -197,8 +197,6 @@ impl App {
         }
     }
 
-    // ---- files ----
-
     /// Does `then` at once, or after asking what to do with unsaved work.
     fn leave_project(&mut self, ctx: &egui::Context, then: Then) {
         self.session.record();
@@ -354,8 +352,6 @@ impl App {
         self.keep_prefs(true);
         self.session.close();
     }
-
-    // ---- actions ----
 
     pub fn go(&mut self, ctx: &egui::Context, to: Section) {
         let from = self.section;

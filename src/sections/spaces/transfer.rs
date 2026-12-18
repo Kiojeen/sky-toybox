@@ -124,8 +124,6 @@ fn items_text(n: usize) -> String {
     if n == 1 { "1 item".into() } else { format!("{n} items") }
 }
 
-// ---- copies of what was there ----
-
 /// Copies of a place, newest first.
 fn copies(dir: &Path, place: &Place) -> Vec<(SystemTime, PathBuf)> {
     let begins = format!("{}-", key(place));
@@ -170,8 +168,6 @@ fn send(service: &Service, s: &Session, dir: &Path, place: &Place, before: Layou
     };
     Ok(Sent { differs, before })
 }
-
-// ---- what a design needs before it can be posted ----
 
 /// A shrine that waits for an event or a quest. The app leaves those alone.
 fn closed(p: &Place) -> bool {

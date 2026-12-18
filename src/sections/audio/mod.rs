@@ -225,8 +225,6 @@ impl Room {
         }
     }
 
-    // ---- the middle ----
-
     fn centre(&mut self, ui: &mut egui::Ui, cx: &mut Cx, game: Option<&Game>) {
         let p = palette();
         let rect = ui.max_rect();

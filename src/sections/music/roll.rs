@@ -291,8 +291,6 @@ impl Room {
         self.pad.flash(key);
     }
 
-    // ---- the tools above ----
-
     fn roll_tools(&mut self, ui: &mut egui::Ui, cx: &mut Cx) {
         let rect = ui.max_rect().shrink2(vec2(space::S, 0.0));
         let wide = rect.width();

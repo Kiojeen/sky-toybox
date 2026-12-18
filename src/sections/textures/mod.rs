@@ -216,8 +216,6 @@ impl Textures {
         self.mode == Mode::Viewer && self.selected.is_some()
     }
 
-    // ---- the game's textures ----
-
     /// Work that goes on whichever section is open: exports, repaints and the files they are
     /// in. Called every frame; `shown` is whether the section is on screen.
     pub fn background(&mut self, cx: &mut Cx, stage: &mut Stage, shown: bool) {

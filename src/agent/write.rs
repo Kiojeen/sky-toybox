@@ -154,8 +154,6 @@ impl Director {
         self.outline()
     }
 
-    // ---- the video ----
-
     pub fn is_writing(&self) -> bool {
         self.writing.is_some()
     }

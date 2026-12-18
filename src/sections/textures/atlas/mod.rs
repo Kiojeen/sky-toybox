@@ -319,8 +319,6 @@ impl Editor {
         self.unused.as_ref()
     }
 
-    // ---- what the app asks of the open section ----
-
     pub fn can_export(&self) -> bool {
         self.has_image() && self.project.sheet().is_some_and(|s| !s.regions().is_empty())
     }
@@ -385,8 +383,6 @@ impl Editor {
         crate::sections::dock_menu(ui, &mut self.dock, home, || Dock::new(layout()));
         self.display_toggles(ui, cx);
     }
-
-    // ---- editing ----
 
     /// Changes the selected regions as one undo step.
     fn edit_selected(&mut self, label: &'static str, merge: Merge, mut f: impl FnMut(&mut Region, (u32, u32))) {
@@ -500,8 +496,6 @@ impl Editor {
         });
     }
 
-    // ---- keys ----
-
     /// Returns true when Escape had nothing left to close: the editor may be left.
     pub fn keys(&mut self, cx: &mut Cx) -> bool {
         let typing = cx.ctx.egui_wants_keyboard_input();
@@ -583,8 +577,6 @@ impl Editor {
         }
         false
     }
-
-    // ---- drawing ----
 
     pub fn show(&mut self, ui: &mut egui::Ui, cx: &mut Cx, tiles: &mut Tiles) {
         let area = ui.max_rect();

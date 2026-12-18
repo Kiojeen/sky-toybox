@@ -160,8 +160,6 @@ impl Stage {
         }
     }
 
-    // ---- several props ----
-
     /// The selected props, the one with the handles first.
     pub fn chosen(&self) -> Vec<usize> {
         let Selection::Prop(first) = self.selection else { return Vec::new() };
@@ -245,8 +243,6 @@ impl Stage {
         by[i] = right[i].signum() * ((hi - lo).max(STEP) / STEP).ceil() * STEP;
         by
     }
-
-    // ---- floors and walls ----
 
     /// Highest ground under a point, as if the props in `skip` were not there.
     pub fn floor_without(&self, x: f32, z: f32, max_y: f32, skip: &[usize]) -> Option<f32> {

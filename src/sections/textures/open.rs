@@ -14,8 +14,6 @@ impl Textures {
         }
     }
 
-    // ---- the picture in the viewer ----
-
     pub(super) fn select(&mut self, i: usize, cx: &mut Cx) {
         if self.selected == Some(i) && (self.mode != Mode::Viewer || self.current.as_ref().is_some_and(|c| c.item == i)) {
             return;
