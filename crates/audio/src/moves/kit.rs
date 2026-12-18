@@ -28,6 +28,10 @@ const LIFT_EVENTS: [&str; 1] = ["bigjump"];
 const BOOST_EVENTS: [&str; 1] = ["AirBoost"];
 const DIVE_DOWN_EVENTS: [&str; 1] = ["DiveDown"];
 const DIVE_UP_EVENTS: [&str; 1] = ["DiveUp"];
+/// The loops a slide plays, named `SlideBase_<ground>_lp01`; the glacier's is the ice's.
+const SLIDE_EVENTS: [&str; 2] = ["SlideBase2Local", "SlideBase2GlacierLocal"];
+const SLIDE_START_EVENTS: [&str; 1] = ["SlideBase2LocalInitial"];
+const SLIDE_CURVE_EVENTS: [&str; 1] = ["SlideCurve"];
 /// The rush of air: the boost's own wind, which the game plays over a few seconds.
 const WIND_EVENTS: [&str; 1] = ["AirBoost"];
 
@@ -49,6 +53,10 @@ pub struct Kit {
     pub boosts: Vec<Arc<Pcm>>,
     pub dives_down: Vec<Arc<Pcm>>,
     pub dives_up: Vec<Arc<Pcm>>,
+    /// The dry loops of a slide on each ground.
+    slides: HashMap<Surface, Vec<Arc<Pcm>>>,
+    pub slide_starts: Vec<Arc<Pcm>>,
+    pub slide_curves: Vec<Arc<Pcm>>,
     pub winds: Vec<Arc<Pcm>>,
     pub report: Vec<Report>,
     /// Recordings that could not be decoded.
@@ -91,7 +99,7 @@ impl Kit {
                 })
                 .clone()
         };
-        let all: Vec<&str> = FOOT_EVENTS.iter().chain(&FLAP_EVENTS).chain(&LIFT_EVENTS).chain(&BOOST_EVENTS).chain(&DIVE_DOWN_EVENTS).chain(&DIVE_UP_EVENTS).copied().collect();
+        let all: Vec<&str> = FOOT_EVENTS.iter().chain(&FLAP_EVENTS).chain(&LIFT_EVENTS).chain(&BOOST_EVENTS).chain(&DIVE_DOWN_EVENTS).chain(&DIVE_UP_EVENTS).chain(&SLIDE_EVENTS).chain(&SLIDE_START_EVENTS).chain(&SLIDE_CURVE_EVENTS).copied().collect();
         progress.set_stage("Reading movement sounds", all.len());
         for event in all {
             progress.check_cancelled()?;
@@ -122,6 +130,14 @@ impl Kit {
                     }
                     kit.add_foot(surface, step, &pcm);
                     kept += 1;
+                } else if SLIDE_EVENTS.contains(&event) {
+                    // Only dry loops named for a ground: the event also holds others, such as the
+                    // sound of sliding on a surfboard.
+                    let Some((surface, false)) = Surface::of_slide_sound(&name) else { continue };
+                    if let Some(pcm) = get(&mut kit, i, 0.8) {
+                        push_new(kit.slides.entry(surface).or_default(), pcm);
+                        kept += 1;
+                    }
                 } else if FLAP_EVENTS.contains(&event) {
                     if lower.starts_with("fs_") {
                         continue;
@@ -133,6 +149,10 @@ impl Kit {
                 } else if let Some(pcm) = get(&mut kit, i, 0.8) {
                     let into = if LIFT_EVENTS.contains(&event) {
                         &mut kit.lifts
+                    } else if SLIDE_START_EVENTS.contains(&event) {
+                        &mut kit.slide_starts
+                    } else if SLIDE_CURVE_EVENTS.contains(&event) {
+                        &mut kit.slide_curves
                     } else if BOOST_EVENTS.contains(&event) {
                         &mut kit.boosts
                     } else if DIVE_DOWN_EVENTS.contains(&event) {
@@ -145,6 +165,17 @@ impl Kit {
                 }
             }
             kit.report.push(Report { event: event.to_owned(), found: found.len(), kept });
+        }
+        // The slide loops are named for their ground, and the game plays them from several
+        // events, so every recording of that name counts, not only those of the events above.
+        for i in 0..index.sounds.len() {
+            if !index.sounds[i].playable() {
+                continue;
+            }
+            let Some((surface, false)) = Surface::of_slide_sound(&index.sounds[i].info.name) else { continue };
+            if let Some(pcm) = get(&mut kit, i, 0.8) {
+                push_new(kit.slides.entry(surface).or_default(), pcm);
+            }
         }
         // Wind: the short rushes of air that the boost plays, which are the right length to be
         // overlapped into a bed. The long recordings are the boost itself.
@@ -187,6 +218,19 @@ impl Kit {
         (0, &[])
     }
 
+    /// The loop of a slide on a ground, the ground's own when the game has one and plain earth's
+    /// when not.
+    pub fn slide_loop(&self, on: Surface) -> Option<&Arc<Pcm>> {
+        [on, Surface::Earth].into_iter().find_map(|s| self.slides.get(&s).and_then(|v| v.first()))
+    }
+
+    /// The grounds the kit has a slide loop for.
+    pub fn slide_surfaces(&self) -> Vec<Surface> {
+        let mut v: Vec<Surface> = self.slides.keys().copied().collect();
+        v.sort();
+        v
+    }
+
     /// How many recordings of feet the kit has, for tests and the report.
     pub fn feet_count(&self) -> usize {
         self.feet.values().map(Vec::len).sum()
@@ -203,6 +247,7 @@ impl Kit {
     /// A kit made of given recordings, for tests.
     pub fn of(feet: Vec<((Surface, Step), Vec<Pcm>)>, winds: Vec<Pcm>) -> Kit {
         let mut kit = Kit::default();
+        kit.slides.insert(Surface::Ice, vec![level(Pcm::new(32_000, 1, vec![0.3; 6_400]), 0.8)]);
         for (key, set) in feet {
             kit.feet.insert(key, set.into_iter().map(|p| level(p, 0.8)).collect());
         }

@@ -37,6 +37,9 @@ pub enum Sound {
     Boost { loud: f32 },
     /// A dive begins, or ends in a climb.
     Dive { down: bool, loud: f32 },
+    /// A slide begins, and a sharp turn in one.
+    SlideStart { loud: f32 },
+    SlideCurve { loud: f32 },
 }
 
 /// The app's side: plays a [`Kit`].
@@ -109,6 +112,8 @@ impl Hands {
                 let set = if down { &kit.dives_down[..] } else { &kit.dives_up[..] };
                 (103 + u32::from(down), set, 0.4 + 0.6 * loud.clamp(0.0, 1.0), 1.0)
             }
+            Sound::SlideStart { loud } => (105, &kit.slide_starts[..], 0.3 + 0.5 * loud.clamp(0.0, 1.0), 0.98 + 0.04 * self.rand()),
+            Sound::SlideCurve { loud } => (106, &kit.slide_curves[..], 0.3 + 0.6 * loud.clamp(0.0, 1.0), 0.97 + 0.06 * self.rand()),
         };
         if let Some(pcm) = self.pick(group, set) {
             // A little to one side, so that two feet are not on the same spot.
@@ -122,6 +127,17 @@ impl Hands {
     /// Call it every frame; it eases, and 0 lets the wind die away.
     pub fn wind(&self, level: f32, bright: f32) {
         let _ = self.tx.try_send(Ask::Wind { level: level.clamp(0.0, 1.0), bright: bright.clamp(0.0, 1.0) });
+        if level > 0.0 {
+            self.player.wake();
+        }
+    }
+
+    /// The sound of a slide on ground `on`: `level` 0 to about 1 by pace, which also sets how
+    /// high it is. Call it every frame; 0 lets it die away.
+    pub fn slide(&self, on: Surface, level: f32) {
+        let pcm = self.kit.slide_loop(on).cloned();
+        let level = level.clamp(0.0, 1.3);
+        let _ = self.tx.try_send(Ask::Slide { pcm, level, pitch: 0.85 + 0.3 * level.min(1.0) });
         if level > 0.0 {
             self.player.wake();
         }

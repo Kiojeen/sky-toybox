@@ -23,6 +23,10 @@ pub enum Beat {
     Boost,
     /// A dive begins (`down`), or the kid climbs out of one.
     Dive { down: bool },
+    /// A slide begins.
+    SlideStart,
+    /// A sharp turn in a slide.
+    SlideCurve,
 }
 
 /// Where in a cycle of the walk or the run a foot comes down, 0 to 1.

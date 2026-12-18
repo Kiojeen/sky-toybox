@@ -347,11 +347,15 @@ pub struct LevelRef {
     /// Studio, which did not note the origin.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub keep_places: bool,
+    /// All the ground slides when walking as the kid, for trying the slide where the game has no
+    /// ice. The game's ice is found by itself.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub icy: bool,
 }
 
 impl LevelRef {
     pub fn new(id: impl Into<String>) -> Self {
-        Self { id: id.into(), origin: None, hidden: BTreeSet::new(), keep_places: false }
+        Self { id: id.into(), origin: None, hidden: BTreeSet::new(), keep_places: false, icy: false }
     }
 }
 
@@ -512,6 +516,7 @@ pub fn import_old_scene(text: &str, project: &mut Project) -> anyhow::Result<Sce
             origin: f.level_origin,
             hidden: f.hidden_level_meshes.into_iter().collect(),
             keep_places: f.level_origin.is_none(),
+            icy: false,
         }),
         stage: f.map_id,
         style: f.render_style.as_deref().and_then(RenderStyle::from_name).unwrap_or_default(),

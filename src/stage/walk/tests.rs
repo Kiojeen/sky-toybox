@@ -36,7 +36,7 @@ fn go(w: &mut Walk, input: Input, secs: f32) {
     go_in(w, &Flat(0.0), input, secs);
 }
 
-const FORWARD: Input = Input { forward: 1.0, right: 0.0, sprint: false, jump_just_pressed: false, jump_held: false, glide_toggle_just_pressed: false, dive_held: false, endless_flaps: false };
+const FORWARD: Input = Input { forward: 1.0, right: 0.0, sprint: false, jump_just_pressed: false, jump_held: false, glide_toggle_just_pressed: false, dive_held: false, endless_flaps: false, icy_ground: false };
 const TAP: Input = Input { jump_just_pressed: true, jump_held: true, ..FORWARD };
 
 #[test]

@@ -55,6 +55,9 @@ pub struct Motion {
     pub boosting: bool,
     /// How much light the cape has left, 0 to 1.
     pub light: f32,
+    /// Sliding along the ground, which is of kind `on`, with the feet at `at - 7` below.
+    pub sliding: bool,
+    pub on: Surface,
 }
 
 #[derive(Clone, Copy)]
@@ -123,12 +126,12 @@ pub struct MoveFx {
     bursts: Vec<Burst>,
     rng: std::cell::Cell<u64>,
     /// Fractions of a particle owed by each continuous kind.
-    owed: [f32; 5],
+    owed: [f32; 8],
 }
 
 impl Default for MoveFx {
     fn default() -> Self {
-        Self { parts: Vec::with_capacity(MOST), last: None, motion: None, bursts: Vec::new(), rng: std::cell::Cell::new(0x853c_49e6_748f_ea9b), owed: [0.0; 5] }
+        Self { parts: Vec::with_capacity(MOST), last: None, motion: None, bursts: Vec::new(), rng: std::cell::Cell::new(0x853c_49e6_748f_ea9b), owed: [0.0; 8] }
     }
 }
 
@@ -334,7 +337,7 @@ impl MoveFx {
         let speed = m.vel.length();
         let fast = (speed / CRUISE).clamp(0.0, 1.6);
         if !m.flying || speed < 8.0 {
-            self.owed = [0.0; 5];
+            self.owed[..5].fill(0.0);
             return;
         }
         let dir = m.vel / speed;
@@ -432,6 +435,102 @@ impl MoveFx {
         }
     }
 
+    /// What goes on while the kid slides: a pale glow on the ground under it that spreads as it
+    /// passes, a ring now and then, flecks of ice thrown out behind the feet and a dotted line of
+    /// them left on the ground. Off the ice the glow is warm, as the dust is.
+    fn slide(&mut self, m: &Motion, dt: f32, joints: &HashMap<String, Vec3>) {
+        let speed = Vec3::new(m.vel.x, 0.0, m.vel.z).length();
+        if !m.sliding || m.flying || speed < 3.0 {
+            self.owed[5..].fill(0.0);
+            return;
+        }
+        let dir = Vec3::new(m.vel.x, 0.0, m.vel.z) / speed;
+        let pace = (speed / 34.0).clamp(0.15, 1.6);
+        let feet = [joints.get("L_foot"), joints.get("R_foot")].into_iter().flatten().copied().next();
+        let at = Vec3::new(m.at.x, m.at.y - 7.0, m.at.z);
+        let ground = feet.map_or(at.y, |f| f.y.min(at.y + 0.5)) + 0.12;
+        let icy = m.on == Surface::Ice;
+        let tint = if icy { [0.88, 0.95, 1.0] } else { [1.0, 0.82, 0.62] };
+        // The glow: a disc a little wider than the kid, as bright as the cape's light.
+        self.owed[5] += dt * 24.0;
+        while self.owed[5] >= 1.0 {
+            self.owed[5] -= 1.0;
+            self.add(P {
+                pos: Vec3::new(at.x, ground, at.z) - dir * 0.8,
+                vel: Vec3::ZERO,
+                keep: 1.0,
+                gravity: 0.0,
+                age: 0.0,
+                life: 0.42,
+                size: [4.4, 6.6],
+                color: tint,
+                alpha: 0.30 * (0.5 + 0.5 * pace.min(1.0)),
+                uv: atlas::GLOW,
+                add: true,
+                shape: Shape::Flat,
+            });
+        }
+        // Rings of frost spreading out from where the kid has been, a few a second.
+        self.owed[6] += dt * 3.5;
+        while self.owed[6] >= 1.0 {
+            self.owed[6] -= 1.0;
+            self.add(P {
+                pos: Vec3::new(at.x, ground, at.z) - dir * 1.5,
+                vel: Vec3::ZERO,
+                keep: 1.0,
+                gravity: 0.0,
+                age: 0.0,
+                life: 0.9,
+                size: [3.0, 10.0],
+                color: [0.85, 0.94, 1.0],
+                alpha: if icy { 0.34 } else { 0.12 },
+                uv: atlas::RING,
+                add: true,
+                shape: Shape::Flat,
+            });
+        }
+        // Flecks flung back and a trail of dots left lying where they came down.
+        self.owed[7] += dt * 38.0 * pace;
+        while self.owed[7] >= 1.0 {
+            self.owed[7] -= 1.0;
+            let s = self.spread();
+            let side = dir.cross(Vec3::Y);
+            let from = Vec3::new(at.x, ground + 0.3, at.z) + side * s.x * 1.6;
+            let lies = self.rand() < 0.5;
+            if lies {
+                self.add(P {
+                    pos: from - dir * (0.5 + 2.0 * self.rand()),
+                    vel: Vec3::ZERO,
+                    keep: 1.0,
+                    gravity: 0.0,
+                    age: 0.0,
+                    life: 0.8 + 0.5 * self.rand(),
+                    size: [0.34, 0.22],
+                    color: [1.0, 0.98, 0.94],
+                    alpha: 0.85,
+                    uv: atlas::DOT,
+                    add: true,
+                    shape: Shape::Card,
+                });
+            } else {
+                self.add(P {
+                    pos: from,
+                    vel: -dir * (4.0 + 7.0 * self.rand()) * pace + Vec3::new(s.x * 1.5, 2.0 + 3.0 * self.rand(), s.z * 1.5),
+                    keep: 0.35,
+                    gravity: 10.0,
+                    age: 0.0,
+                    life: 0.35 + 0.25 * self.rand(),
+                    size: [1.3, 0.2],
+                    color: [0.96, 0.99, 1.0],
+                    alpha: 0.8,
+                    uv: atlas::GLOW,
+                    add: true,
+                    shape: Shape::Streak { dir: -dir, width: 0.07 },
+                });
+            }
+        }
+    }
+
     /// Moves what is in the air and makes this frame's quads: faded ones first, then bright
     /// ones. `joints` are the posed joints of the kid, by name.
     #[allow(clippy::type_complexity)]
@@ -453,6 +552,7 @@ impl MoveFx {
         }
         if let Some(m) = self.motion {
             self.flight(&m, dt, joints);
+            self.slide(&m, dt, joints);
         }
         let (mut av, mut ai, mut xv, mut xi) = (Vec::new(), Vec::new(), Vec::new(), Vec::new());
         for p in &self.parts {
@@ -518,6 +618,40 @@ mod tests {
     }
 
     #[test]
+    fn a_slide_glows_and_throws_ice_and_a_stopped_kid_leaves_none() {
+        let slide = |speed: f32, on: Surface| {
+            let mut fx = MoveFx::default();
+            let mut seen = 0;
+            let mut warm = 0;
+            for i in 0..90 {
+                let at = Vec3::new(0.0, 7.0, -speed * i as f32 / 60.0);
+                fx.set(Some(Motion { at, vel: Vec3::new(0.0, 0.0, -speed), sliding: speed > 0.0, on, ..Default::default() }), &[]);
+                fx.build(1.0 + i as f32 / 60.0, Vec3::new(0.0, 8.0, 40.0), Vec3::X, Vec3::Y, &HashMap::new());
+                seen = seen.max(fx.count());
+                warm = fx.parts.iter().filter(|p| p.color[0] > p.color[2] + 0.1).count();
+            }
+            (seen, warm)
+        };
+        let (still, _) = slide(0.0, Surface::Ice);
+        let (slow, _) = slide(10.0, Surface::Ice);
+        let (fast, _) = slide(40.0, Surface::Ice);
+        assert_eq!(still, 0);
+        assert!(slow > 10 && fast > slow, "slow {slow} fast {fast}");
+        // Off the ice the glow turns warm, as in the game.
+        let (_, ice_warm) = slide(30.0, Surface::Ice);
+        let (_, snow_warm) = slide(30.0, Surface::Snow);
+        assert!(snow_warm > ice_warm, "snow {snow_warm} ice {ice_warm}");
+        // The glow lies on the ground, under the kid's feet.
+        let mut fx = MoveFx::default();
+        fx.set(Some(Motion { at: Vec3::new(0.0, 7.0, 0.0), vel: Vec3::new(0.0, 0.0, -30.0), sliding: true, on: Surface::Ice, ..Default::default() }), &[]);
+        for i in 0..30 {
+            fx.build(1.0 + i as f32 / 60.0, Vec3::new(0.0, 8.0, 40.0), Vec3::X, Vec3::Y, &HashMap::new());
+        }
+        let flat = fx.parts.iter().filter(|p| matches!(p.shape, Shape::Flat)).count();
+        assert!(flat > 3 && fx.parts.iter().filter(|p| matches!(p.shape, Shape::Flat)).all(|p| p.pos.y < 1.0), "{flat}");
+    }
+
+    #[test]
     fn a_hard_landing_makes_more_than_a_soft_one() {
         let count = |s| {
             let mut fx = MoveFx::default();
@@ -552,7 +686,7 @@ mod tests {
         let mut fx = MoveFx::default();
         let big = vec![Burst::Lift { at: Vec3::ZERO }; 60];
         for _ in 0..4 {
-            fx.set(Some(Motion { at: Vec3::ZERO, vel: Vec3::new(0.0, -80.0, -80.0), flying: true, diving: true, boosting: true, light: 0.5 }), &big);
+            fx.set(Some(Motion { at: Vec3::ZERO, vel: Vec3::new(0.0, -80.0, -80.0), flying: true, diving: true, boosting: true, light: 0.5, ..Default::default() }), &big);
             let (av, ai, xv, xi) = fx.build(1.0, Vec3::Z * 30.0, Vec3::X, Vec3::Y, &HashMap::new());
             assert!(fx.count() <= MOST);
             assert!(ai.iter().all(|&i| (i as usize) < av.len()) && xi.iter().all(|&i| (i as usize) < xv.len()));

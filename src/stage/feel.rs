@@ -62,7 +62,7 @@ impl Feel {
     /// One frame: tells the picture and the sound what the kid does.
     pub fn step(&mut self, render: &mut AvatarRenderState, w: &mut Walk, level_surface: Surface, sounds_on: bool, dt: f32) {
         let beats = w.take_beats();
-        let on = w.surface.unwrap_or(level_surface);
+        let on = if w.icy() { Surface::Ice } else { w.surface.unwrap_or(level_surface) };
         let pos = w.pos;
         let joint = |render: &AvatarRenderState, name: &str| render.posed_joints.get(name).copied();
         let mut bursts = Vec::new();
@@ -82,7 +82,7 @@ impl Feel {
                 }
                 Beat::Lift => bursts.push(Burst::Lift { at: pos + Vec3::Y * 8.0 }),
                 Beat::Boost => bursts.push(Burst::Boost { at: pos + Vec3::Y * 7.0, back: -m.vel.normalize_or(Vec3::Z) }),
-                Beat::Dive { .. } => {}
+                Beat::Dive { .. } | Beat::SlideStart | Beat::SlideCurve => {}
             }
             if let (true, Some(h)) = (sounds_on, &mut self.hands) {
                 let sound = match *b {
@@ -93,6 +93,8 @@ impl Feel {
                     Beat::Lift => Some(Sound::Lift { loud: 0.8 }),
                     Beat::Boost => Some(Sound::Boost { loud: 0.8 }),
                     Beat::Dive { down } => Some(Sound::Dive { down, loud: 0.8 }),
+                    Beat::SlideStart => Some(Sound::SlideStart { loud: (m.vel.length() / 40.0).clamp(0.3, 1.0) }),
+                    Beat::SlideCurve => Some(Sound::SlideCurve { loud: (m.vel.length() / 40.0).clamp(0.3, 1.0) }),
                 };
                 if let Some(s) = sound {
                     h.play(s);
@@ -101,13 +103,16 @@ impl Feel {
         }
         // The kid in the air makes streaks and trails; its middle is where they are measured from.
         let flying = m.flying;
-        render.movement.set(Some(Motion { at: pos + Vec3::Y * 7.0, vel: m.vel, flying, diving: m.diving, boosting: m.boosting, light: m.light }), &bursts);
+        render.movement.set(Some(Motion { at: pos + Vec3::Y * 7.0, vel: m.vel, flying, diving: m.diving, boosting: m.boosting, light: m.light, sliding: m.sliding, on }), &bursts);
         // Wind rises with speed, a little when falling, and eases both ways so it never jumps.
         let speed = m.vel.length();
         let want = if sounds_on && (flying || m.vel.y < -35.0) { ((speed - 8.0) / (LOUDEST - 8.0)).clamp(0.0, 1.0) } else { 0.0 };
         self.wind += (want - self.wind) * (dt * 3.0).min(1.0);
         if let Some(h) = &self.hands {
             h.wind(self.wind, (speed / LOUDEST).clamp(0.0, 1.0));
+            // The slide's own sound, which follows the pace and the ground.
+            let slide = if sounds_on && m.sliding { (m.vel.length() / 34.0).clamp(0.0, 1.2) } else { 0.0 };
+            h.slide(on, slide);
         }
     }
 }

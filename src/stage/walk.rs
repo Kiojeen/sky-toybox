@@ -6,12 +6,16 @@
 //! ground. In between the walk turns into a jog and the jog into a run as the speed rises, each
 //! clip taking its share of the picture ([`Mix`]).
 //!
+//! On ice the kid slides instead (`slide.rs`): it keeps its speed, steers a little and takes
+//! about a second to stop once it is off the ice.
+//!
 //! The kid in flight has no clip of its own: the game keeps single poses for gliding forward,
 //! banking, climbing, falling and diving, and mixes them by how the kid is moving. `docs/movement.md`
 //! has the numbers and what they were measured against.
 
 mod beats;
 mod mix;
+mod slide;
 mod terrain;
 
 pub use beats::{Beat, Feet, crossed};
@@ -23,7 +27,7 @@ pub use terrain::{HEIGHT, RADIUS, STEP, Terrain};
 use super::clips::Part;
 use super::play::{Gaits, Input, JOG_CLIP_SPEED, RUN_CLIP_SPEED, WALK_CLIP_SPEED};
 use data::world::surface::Surface;
-use glam::Vec3;
+use glam::{Vec2, Vec3};
 use mix::smooth;
 use render::camera::OrbitCamera;
 use std::f32::consts::{PI, TAU};
@@ -77,6 +81,7 @@ const STEP_SMOOTHED: f32 = 0.8;
 const FLARE_GAP: f32 = 16.0;
 
 /// Length of the clips that are played once, at their own pace.
+const LEAP_SECS: f32 = 0.12;
 const RISE_SECS: f32 = 0.48;
 const DROP_SECS: f32 = 0.28;
 const STOP_SECS: [f32; 3] = [0.484, 0.62, 0.45];
@@ -113,6 +118,8 @@ pub struct Motion {
     pub boosting: bool,
     /// How much light the cape has left, 0 to 1.
     pub light: f32,
+    /// Sliding along the ground.
+    pub sliding: bool,
 }
 
 /// The kid while the user walks it.
@@ -163,6 +170,20 @@ pub struct Walk {
     gap: f32,
     /// The ground last stood on.
     pub surface: Option<Surface>,
+    /// What the ground under the kid is this frame, when the scene says; and whether the kid
+    /// slides on it, for it is ice or the user asked for ice everywhere.
+    underfoot: Option<Surface>,
+    icy: bool,
+    /// Sliding: the kid is shown crouched and keeps its speed. With the foot that is forward, the
+    /// time since it left the ice, how long the clip that took it into the slide has left, and
+    /// time until a sharp turn may sound again.
+    sliding: bool,
+    slide_left: bool,
+    slide_off: f32,
+    slide_enter: f32,
+    curve_wait: f32,
+    /// A jump or a fall that began in a slide carries its speed through the air.
+    air_carry: bool,
     /// How far the view has been drawn back and widened for speed, which is given back as the
     /// speed falls. The user's own zoom is kept: only changes are applied.
     pull: [f32; 2],
@@ -208,6 +229,14 @@ impl Walk {
             was_boosting: false,
             gap: 0.0,
             surface: None,
+            underfoot: None,
+            icy: false,
+            sliding: false,
+            slide_left: true,
+            slide_off: 0.0,
+            slide_enter: 0.0,
+            curve_wait: 0.0,
+            air_carry: false,
             pull: [0.0; 2],
             beats: Vec::new(),
             mix: Mix::default(),
@@ -228,6 +257,16 @@ impl Walk {
         self.vel
     }
 
+    /// Whether the kid is on ice, or the scene asks for ice everywhere.
+    pub fn icy(&self) -> bool {
+        self.icy
+    }
+
+    /// Whether the kid is shown sliding.
+    pub fn sliding(&self) -> bool {
+        self.sliding && self.grounded
+    }
+
     /// Where the kid is drawn: on the ground it follows, a step at a time, what it climbs.
     pub fn shown(&self) -> Vec3 {
         self.pos - Vec3::Y * self.lag
@@ -241,6 +280,7 @@ impl Walk {
             diving: self.was_diving,
             boosting: self.was_boosting,
             light: (self.wing_energy / self.max_wing_energy.max(1.0)).clamp(0.0, 1.0),
+            sliding: self.sliding(),
         }
     }
 
@@ -249,8 +289,10 @@ impl Walk {
     /// degrees at a dive.
     pub fn camera_pull(&mut self, dt: f32) -> (f32, f32) {
         let speed = self.vel.length();
-        let fast = if self.flying && !self.grounded { smooth((speed - 25.0) / 85.0) } else { 0.25 * smooth((speed - 20.0) / 30.0) };
-        let want = [fast * 10.0, fast * 8.0];
+        let in_flight = self.flying && !self.grounded;
+        let fast = if in_flight { smooth((speed - 25.0) / 85.0) } else { 0.25 * smooth((speed - 20.0) / 30.0) };
+        // The recording has the view two to three times as far back in flight as on foot.
+        let want = [fast * if in_flight { 22.0 } else { 10.0 }, fast * 8.0];
         let by = (dt * 2.5).min(1.0);
         let step = [(want[0] - self.pull[0]) * by, (want[1] - self.pull[1]) * by];
         self.pull = [self.pull[0] + step[0], self.pull[1] + step[1]];
@@ -277,6 +319,9 @@ impl Walk {
         self.flap_cooldown = (self.flap_cooldown - dt).max(0.0);
         self.crouch = (self.crouch - dt).max(0.0);
         self.skid = (self.skid - dt).max(0.0);
+        self.slide_enter = (self.slide_enter - dt).max(0.0);
+        self.curve_wait = (self.curve_wait - dt).max(0.0);
+        self.icy = input.icy_ground || self.underfoot.is_some_and(Surface::slippery);
         self.jump_queue = (self.jump_queue - dt).max(0.0);
         self.coyote_timer = if self.grounded { COYOTE } else { (self.coyote_timer - dt).max(0.0) };
 
@@ -303,8 +348,11 @@ impl Walk {
         }
         let ground = world.ground(self.pos.x, self.pos.z, self.pos.y + STEP);
         let floor_y = ground.map_or(0.0, |g| g.0);
-        if let Some((_, Some(s))) = ground {
-            self.surface = Some(s);
+        if let Some((_, s)) = ground {
+            self.underfoot = s;
+            if s.is_some() {
+                self.surface = s;
+            }
         }
         let before_y = self.pos.y;
         self.land(floor_y);
@@ -347,6 +395,16 @@ impl Walk {
     fn touch_down(&mut self, fall: f32, from_flight: bool, input: &Input) {
         let fall = fall.max(0.0);
         self.beats.push(Beat::Land { speed: fall, loud: (fall / 70.0).clamp(0.15, 1.0) });
+        self.air_carry = false;
+        if self.icy {
+            // Ice does not bend the knees or take the speed: the kid lands into a slide.
+            self.vel.x *= 0.95;
+            self.vel.z *= 0.95;
+            if self.horizontal() > slide::BEGIN {
+                self.begin_slide(true);
+            }
+            return;
+        }
         if fall > HARD_LANDING && !input.sprint {
             self.crouch = CROUCH_SECS;
             let keep = 0.55;
@@ -362,6 +420,7 @@ impl Walk {
     fn jump(&mut self) {
         self.vel.y = JUMP;
         self.grounded = false;
+        self.air_carry = self.sliding;
         self.coyote_timer = 0.0;
         self.jump_queue = 0.0;
         self.flying = false;
@@ -428,6 +487,9 @@ impl Walk {
     fn run(&mut self, dt: f32, input: &Input, moving: bool, want_dir: Vec3) -> Vec3 {
         let speed = self.horizontal();
         let along = if speed > 0.5 { Vec3::new(self.vel.x, 0.0, self.vel.z) / speed } else { want_dir };
+        if self.grounded && (self.icy || self.sliding) {
+            return self.slide(dt, input, moving, want_dir, along);
+        }
         if self.grounded {
             // A kid that is let go of in full stride takes a few steps to stand.
             if moving {
@@ -465,10 +527,12 @@ impl Walk {
             self.vel.y = 0.0;
             self.moved = new_speed > 1.0;
         } else {
-            // In the air the push of the stick is small beside what the kid carries.
+            // In the air the push of the stick is small beside what the kid carries, and a kid that
+            // jumped out of a slide carries all of it.
             let top = if input.sprint { RUN_CLIP_SPEED * 0.8 } else { WALK_CLIP_SPEED };
+            let top = if self.air_carry { top.max(speed) } else { top };
             let goal = if moving { want_dir * top } else { along * speed };
-            let pull = if moving { 3.2 } else { 0.4 };
+            let pull = if self.air_carry { 0.5 } else if moving { 3.2 } else { 0.4 };
             self.vel.x += (goal.x - self.vel.x) * (dt * pull).min(1.0);
             self.vel.z += (goal.z - self.vel.z) * (dt * pull).min(1.0);
             // The key held up keeps the rise going a little longer; gravity is back for the fall.
@@ -476,6 +540,66 @@ impl Walk {
             self.rise_held += if input.jump_held && self.vel.y > 0.0 { dt } else { HOLD_SECS };
             self.vel.y -= GRAVITY * (1.0 - lift) * dt;
             self.vel.y = self.vel.y.max(-110.0);
+        }
+        if moving { want_dir } else { along }
+    }
+
+    /// Starts the slide pose, from a landing or from ice under a walking kid.
+    fn begin_slide(&mut self, from_air: bool) {
+        if !self.sliding {
+            self.sliding = true;
+            self.slide_left = self.step < 0.5;
+            self.slide_off = 0.0;
+            self.stop = None;
+            self.beats.push(Beat::SlideStart);
+        }
+        if from_air {
+            self.slide_enter = slide::ENTER_SECS;
+        }
+    }
+
+    /// One frame on ice, or sliding on past it: the speed is kept, steering is slow, and off the
+    /// ice the speed bleeds away until the kid stops with the game's own clip.
+    fn slide(&mut self, dt: f32, input: &Input, moving: bool, want_dir: Vec3, along: Vec3) -> Vec3 {
+        let vel = Vec2::new(self.vel.x, self.vel.z);
+        let want = if moving { Vec2::new(want_dir.x, want_dir.z) } else { Vec2::ZERO };
+        let top = if input.sprint { slide::TOP } else { slide::CRUISE };
+        let was = vel.length();
+        let vel = if self.icy {
+            self.slide_off = 0.0;
+            slide::on_ice(vel, want, top, dt)
+        } else {
+            // A stick held lets the kid fall to a walk or a run and no lower.
+            let keep = if moving { if input.sprint { RUN_CLIP_SPEED } else { WALK_CLIP_SPEED } } else { 0.0 };
+            self.slide_off += dt;
+            slide::off_ice(vel, want, keep, dt)
+        };
+        let speed = vel.length();
+        self.vel = Vec3::new(vel.x, 0.0, vel.y);
+        self.moved = speed > 1.0;
+        if self.icy {
+            if !self.sliding && speed > slide::BEGIN {
+                self.begin_slide(false);
+            } else if self.sliding && speed < slide::REST && !moving {
+                self.sliding = false;
+            }
+        } else if self.sliding {
+            let held_at_pace = moving && speed <= if input.sprint { RUN_CLIP_SPEED } else { WALK_CLIP_SPEED } * 1.02;
+            if held_at_pace {
+                // Back on foot at the pace of the stick, with no clip to wait for.
+                self.sliding = false;
+            } else if speed < slide::END_SPEED {
+                self.sliding = false;
+                if !moving {
+                    let key = if self.slide_left { Key::SlideStopL } else { Key::SlideStopR };
+                    self.stop = Some(Stop { key, secs: 0.0, length: slide::STOP_SECS });
+                }
+            }
+        }
+        // A sharp turn at pace has a sound of its own.
+        if self.sliding && self.curve_wait <= 0.0 && self.turning.abs() > slide::CURVE_RATE && speed > 15.0 && was > 15.0 {
+            self.curve_wait = slide::CURVE_GAP;
+            self.beats.push(Beat::SlideCurve);
         }
         if moving { want_dir } else { along }
     }
@@ -550,13 +674,16 @@ impl Walk {
         if aim.length_squared() > 0.01 && (moving || speed > 2.0) {
             let target = (-aim.x).atan2(-aim.z);
             let diff = (target - self.yaw + PI).rem_euclid(TAU) - PI;
-            let rate = if self.flying { 5.5 } else if speed > 2.0 { 10.0 } else { 14.0 };
+            let rate = if self.flying { 5.5 } else if self.sliding && self.grounded { slide::BODY_TURN } else if speed > 2.0 { 10.0 } else { 14.0 };
             self.yaw += diff * (dt * rate).min(1.0);
             self.turning += (diff * rate - self.turning) * (dt * 10.0).min(1.0);
         } else {
             self.turning += (0.0 - self.turning) * (dt * 10.0).min(1.0);
         }
-        let (pitch, roll) = if self.grounded {
+        let (pitch, roll) = if self.grounded && self.sliding {
+            // Leaning into the turn, which is slower and so deeper than on foot.
+            (0.0, (self.turning * 6.0).clamp(-14.0, 14.0))
+        } else if self.grounded {
             (0.0, (self.turning * 1.6).clamp(-7.0, 7.0))
         } else if self.flying {
             // The body lies forward the faster it goes, more again in a dive, and comes upright to
@@ -590,7 +717,7 @@ impl Walk {
 
     /// Moves the legs on by the ground covered, and says where a foot came down.
     fn advance(&mut self, dt: f32, feet: &Feet) {
-        if !self.grounded {
+        if !self.grounded || self.sliding {
             return;
         }
         let speed = self.horizontal();
@@ -620,7 +747,10 @@ impl Walk {
         let left = self.step < 0.5;
         let speed = self.horizontal();
         if self.grounded {
-            if self.crouch > 0.0 {
+            if self.sliding {
+                self.slide_poses(&mut want);
+                rate = 14.0;
+            } else if self.crouch > 0.0 {
                 // Knees bent after a hard landing.
                 want.push((if left { Key::LandL } else { Key::LandR }, 1.0));
                 rate = 20.0;
@@ -643,6 +773,10 @@ impl Walk {
         } else if self.flying {
             self.flight_poses(&mut want, input, moving);
             rate = 9.0;
+        } else if self.air_carry && self.airborne < LEAP_SECS && self.vel.y > 0.0 {
+            // Leaping out of a slide.
+            want.push((if self.slide_left { Key::SlideLeapL } else { Key::SlideLeapR }, 1.0));
+            rate = 20.0;
         } else {
             let (rise, rise_hold, drop, drop_hold) = if left { (Key::RiseL, Key::RiseHoldL, Key::DropL, Key::DropHoldL) } else { (Key::RiseR, Key::RiseHoldR, Key::DropR, Key::DropHoldR) };
             if self.vel.y > 0.0 && self.airborne < RISE_SECS {
@@ -658,6 +792,31 @@ impl Walk {
         }
         self.mix.aim(&want, rate, dt);
         self.shown = want;
+    }
+
+    /// The poses of a slide: the crouch of `slideLoop`, bent toward where the kid is going
+    /// relative to where it faces (forward, back, left, right).
+    fn slide_poses(&self, want: &mut Vec<(Key, f32)>) {
+        let left = self.slide_left;
+        if self.slide_enter > 0.0 {
+            want.push((if left { Key::SlideLandL } else { Key::SlideLandR }, 1.0));
+            return;
+        }
+        let v = Vec2::new(self.vel.x, self.vel.z);
+        let face = Vec2::new(-self.yaw.sin(), -self.yaw.cos());
+        let (fwd, side) = if v.length() > 1.0 { (v.normalize().dot(face), v.normalize().perp_dot(face)) } else { (1.0, 0.0) };
+        // How far from straight on the body is to its way: none when it faces where it goes.
+        let off = (1.0 - fwd.max(0.0)).clamp(0.0, 1.0);
+        let lean = smooth(v.length() / 20.0);
+        let share = |x: f32| x.max(0.0) * off * lean;
+        let (back, to_left, to_right) = (share(-fwd), share(side), share(-side));
+        let ahead = (1.0 - back - to_left - to_right).max(0.0) * lean;
+        let key = |l: Key, r: Key| if left { l } else { r };
+        want.push((key(Key::SlideLoopL, Key::SlideLoopR), 0.55 + 0.45 * (1.0 - lean)));
+        want.push((key(Key::SlideFL, Key::SlideFR), ahead * 0.9));
+        want.push((key(Key::SlideBL, Key::SlideBR), back));
+        want.push((key(Key::SlideLL, Key::SlideLR), to_left));
+        want.push((key(Key::SlideRL, Key::SlideRR), to_right));
     }
 
     /// The poses of a flight: one in the middle, and the others as the kid moves away from it.
@@ -694,5 +853,7 @@ impl Walk {
     }
 }
 
+#[cfg(test)]
+mod slide_tests;
 #[cfg(test)]
 mod tests;

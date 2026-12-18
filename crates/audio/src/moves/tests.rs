@@ -124,6 +124,33 @@ fn damaged_input_cannot_panic() {
 }
 
 #[test]
+fn a_slide_loops_while_it_is_asked_for_and_dies_away() {
+    let (mut engine, tx, _spent) = Engine::new(Vec::new());
+    engine.set_rate(48_000);
+    let pcm = Arc::new(tone(32_000, 0.25, 300.0));
+    tx.send(Ask::Slide { pcm: Some(Arc::clone(&pcm)), level: 1.0, pitch: 1.0 }).unwrap();
+    // A second is four times the recording: it goes round, and stays at its loudness.
+    let first = run(&mut engine, 48_000);
+    assert!(peak(&first[36_000..]) > 0.25, "{}", peak(&first[36_000..]));
+    assert!(engine.sounding());
+    // Asked for no more, it fades within a second or two and the engine goes quiet.
+    tx.send(Ask::Slide { pcm: Some(pcm), level: 0.0, pitch: 1.0 }).unwrap();
+    let later = run(&mut engine, 96_000);
+    assert_eq!(peak(&later[90_000..]), 0.0);
+    assert!(!engine.sounding());
+    // Bad numbers make no noise.
+    tx.send(Ask::Slide { pcm: None, level: f32::NAN, pitch: f32::NAN }).unwrap();
+    assert!(run(&mut engine, 1_000).iter().flatten().all(|s| s.is_finite()));
+}
+
+#[test]
+fn a_slide_is_found_by_its_ground() {
+    let k = kit();
+    assert!(k.slide_loop(Surface::Ice).is_some());
+    assert!(k.slide_loop(Surface::Snow).is_none(), "the test kit has an ice loop and nothing else");
+}
+
+#[test]
 fn the_games_events_are_found_and_decoded() {
     let Some(root) = data::testing::game_root("the_games_events_are_found_and_decoded") else { return };
     let index = AudioIndex::build(&data::game::install::assets_dir(&root), &Default::default()).unwrap();
@@ -139,4 +166,11 @@ fn the_games_events_are_found_and_decoded() {
         assert!(!kit.steps(s, Step::Land).1.is_empty(), "{s:?}");
     }
     assert!(kit.flaps.len() >= 8 && kit.winds.len() >= 2 && !kit.dives_down.is_empty());
+    // The glacier's slide is the ice's; sand and snow have theirs.
+    eprintln!("slides on {:?}; {} starts, {} turns", kit.slide_surfaces(), kit.slide_starts.len(), kit.slide_curves.len());
+    for s in [Surface::Ice, Surface::Snow, Surface::Sand, Surface::Grass, Surface::Rock] {
+        assert!(kit.slide_surfaces().contains(&s), "{s:?} in {:?}", kit.slide_surfaces());
+        assert!(kit.slide_loop(s).is_some_and(|p| p.duration_secs() > 0.5), "{s:?}");
+    }
+    assert!(!kit.slide_curves.is_empty() && !kit.slide_starts.is_empty());
 }

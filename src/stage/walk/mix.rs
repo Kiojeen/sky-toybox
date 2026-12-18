@@ -44,15 +44,37 @@ pub enum Key {
     LandR,
     /// The cape and the legs set for touching down from flight.
     Flare,
+    /// The crouch of a slide, with the left foot or the right forward.
+    SlideLoopL,
+    SlideLoopR,
+    /// The same crouch bent toward where the kid goes, relative to where it faces: forward,
+    /// back, left and right, with each foot forward.
+    SlideFL,
+    SlideFR,
+    SlideBL,
+    SlideBR,
+    SlideLL,
+    SlideLR,
+    SlideRL,
+    SlideRR,
+    /// Landing into a slide, leaping out of one and coming to a stop from one.
+    SlideLandL,
+    SlideLandR,
+    SlideLeapL,
+    SlideLeapR,
+    SlideStopL,
+    SlideStopR,
 }
 
 impl Key {
-    pub const ALL: [Key; 35] = [
+    pub const ALL: [Key; 51] = [
         Key::Walk, Key::Jog, Key::Run, Key::WalkLeft, Key::WalkRight, Key::JogLeft, Key::JogRight,
         Key::StopWalkL, Key::StopWalkR, Key::StopJogL, Key::StopJogR, Key::StopRunL, Key::StopRunR,
         Key::RiseL, Key::RiseR, Key::RiseHoldL, Key::RiseHoldR, Key::DropL, Key::DropR, Key::DropHoldL, Key::DropHoldR,
         Key::Hover, Key::Forward, Key::BankLeft, Key::BankRight, Key::Climb, Key::Sink, Key::Dive, Key::Boost, Key::Brake,
         Key::Flap, Key::Idle, Key::LandL, Key::LandR, Key::Flare,
+        Key::SlideLoopL, Key::SlideLoopR, Key::SlideFL, Key::SlideFR, Key::SlideBL, Key::SlideBR, Key::SlideLL, Key::SlideLR,
+        Key::SlideRL, Key::SlideRR, Key::SlideLandL, Key::SlideLandR, Key::SlideLeapL, Key::SlideLeapR, Key::SlideStopL, Key::SlideStopR,
     ];
 
     /// The game's clips for it, best first: pack and name.
@@ -95,6 +117,22 @@ impl Key {
             Key::LandL => &[(NAV, "jumpLandDownSmlL1"), (NAV, "jumpLandDownSmlL2")],
             Key::LandR => &[(NAV, "jumpLandDownSmlR1"), (NAV, "jumpLandDownSmlR2")],
             Key::Flare => &[(FLY, "landF")],
+            Key::SlideLoopL => &[(NAV, "slideLoopL"), (NAV, "slideLowFL")],
+            Key::SlideLoopR => &[(NAV, "slideLoopR"), (NAV, "slideLowFR")],
+            Key::SlideFL => &[(NAV, "slideLowFL"), (NAV, "slideLoopL")],
+            Key::SlideFR => &[(NAV, "slideLowFR"), (NAV, "slideLoopR")],
+            Key::SlideBL => &[(NAV, "slideLowBL")],
+            Key::SlideBR => &[(NAV, "slideLowBR")],
+            Key::SlideLL => &[(NAV, "slideLowLL")],
+            Key::SlideLR => &[(NAV, "slideLowLR")],
+            Key::SlideRL => &[(NAV, "slideLowRL")],
+            Key::SlideRR => &[(NAV, "slideLowRR")],
+            Key::SlideLandL => &[(NAV, "jumpToSlideL"), (NAV, "jumpSmlToSlideL")],
+            Key::SlideLandR => &[(NAV, "jumpToSlideR"), (NAV, "jumpSmlToSlideR")],
+            Key::SlideLeapL => &[(NAV, "leapFromSlideL1")],
+            Key::SlideLeapR => &[(NAV, "leapFromSlideR1")],
+            Key::SlideStopL => &[(NAV, "slideToStopSlowL")],
+            Key::SlideStopR => &[(NAV, "slideToStopSlowR")],
         }
     }
 
