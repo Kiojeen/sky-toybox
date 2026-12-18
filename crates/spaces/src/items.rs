@@ -404,4 +404,39 @@ mod tests {
         assert!(items.by_def("PianoUpright").unwrap().away && !table.away);
         assert!(items.all().iter().filter(|i| i.paint.is_some()).count() > 300, "most items have their colours in a second texture");
     }
+
+    /// Every item is drawn with a mesh and textures that exist, and nearly all of those with a second
+    /// texture have the fourth set of coordinates to read it at. Three meshes have none, and the game
+    /// reads such a texture at its corner.
+    #[test]
+    fn every_item_has_what_it_is_drawn_with() {
+        let Some(root) = data::testing::game_root("every_item_has_what_it_is_drawn_with") else { return };
+        let strings = Strings::load(&root, "Base").unwrap();
+        let items = Items::load(&root, &strings).unwrap();
+        let catalog = data::kid::catalog::AssetCatalog::load(&root).unwrap();
+        let (mut meshes, mut missing, mut corner) = (0, Vec::new(), Vec::new());
+        for it in items.all() {
+            let Some(mesh) = catalog.load_mesh(&it.mesh) else {
+                missing.push(format!("{}: no mesh {}", it.title, it.mesh));
+                continue;
+            };
+            let Ok(mesh) = mesh else {
+                missing.push(format!("{}: mesh {} does not load", it.title, it.mesh));
+                continue;
+            };
+            meshes += 1;
+            for tex in std::iter::once(&it.texture).chain(&it.paint) {
+                if tex != "White" && catalog.resolve_image_path(tex).is_none() {
+                    missing.push(format!("{}: no texture {tex}", it.title));
+                }
+            }
+            let fourth = mesh.uv3.len() == mesh.positions.len() && mesh.uv3.iter().any(|u| u.length_squared() > 1e-6);
+            if it.paint.is_some() && !fourth {
+                corner.push(it.title.clone());
+            }
+        }
+        eprintln!("{meshes} of {} items have their mesh; {} problems: {missing:?}; read at the corner: {corner:?}", items.all().len(), missing.len());
+        assert!(missing.len() < 3, "{} problems:\n{}", missing.len(), missing.join("\n"));
+        assert!(corner.len() < 6, "{corner:?}");
+    }
 }

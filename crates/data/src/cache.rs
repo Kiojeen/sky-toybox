@@ -9,7 +9,7 @@ use serde::de::DeserializeOwned;
 use std::path::{Path, PathBuf};
 
 /// Raise when the meaning of any cached table changes.
-const VERSION: u64 = 1;
+const VERSION: u64 = 2;
 
 #[derive(Clone, Debug)]
 pub struct Cache {

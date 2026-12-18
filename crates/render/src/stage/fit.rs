@@ -594,6 +594,15 @@ pub(super) fn scale_about_pivot(pivot: Vec3, scale: Vec3, offset: Vec3) -> Mat4 
         * Mat4::from_translation(-pivot)
 }
 
+/// The mesh with the coordinates of its second colour texture, the fourth set, where the shaders
+/// look for the dye mask's, the second. A mesh without a fourth set reads that texture at its corner,
+/// as the game's shader does with the zeros it gets.
+pub(super) fn paint_on_second_uvs(mesh: &GameMesh) -> GameMesh {
+    let mut out = mesh.clone();
+    out.uv1 = if out.uv3.len() == out.positions.len() { out.uv3.clone() } else { vec![Vec2::ZERO; out.positions.len()] };
+    out
+}
+
 pub(super) fn build_gpu_vertices(mesh: &GameMesh, positions: &[Vec3], normals: &[Vec3]) -> Vec<VertexGpu> {
     let n = positions.len();
     // On StripUv13 meshes, uv1/uv2 are empty/zeroed; fall back to uv0 so Mask/Attrib still map cleanly.

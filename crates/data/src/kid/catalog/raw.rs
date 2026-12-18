@@ -126,6 +126,10 @@ pub struct RawOutfitDef {
     pub attrib_tex: String,
     #[serde(default, rename = "maskTex")]
     pub mask_tex: String,
+    /// A second colour texture that multiplies the first, read at the mesh's fourth set of
+    /// texture coordinates. Only worn props with a placeable have one: see [`Self::paint`].
+    #[serde(skip)]
+    pub paint_tex: String,
     #[serde(default, rename = "normTex")]
     pub norm_tex: String,
     #[serde(default)]
@@ -250,7 +254,12 @@ struct RawPlaceableDef {
 }
 
 /// Props flagged `usePlaceableMesh` list a placeholder sack as their mesh. Swap in the mesh and
-/// color ramp of the matching placeable, which is what Sky draws on the back.
+/// textures of the matching placeable, which is what Sky draws on the back.
+///
+/// A placeable has two colour textures and its shader multiplies them: `diffuse1Tex` at the first
+/// set of texture coordinates and `diffuse2Tex` at the fourth. The second is a colour ramp or a
+/// tint (`StoneRamp`, `CharRampLNY`, a grunge map); it is not a picture of the object and has to
+/// be read where the mesh says. Either of them can be plain white.
 pub(super) fn apply_placeable_meshes(raw_outfits: &mut [RawOutfitDef], placeables_path: &Path) {
     let Ok(text) = std::fs::read_to_string(placeables_path) else {
         return;
@@ -271,18 +280,33 @@ pub(super) fn apply_placeable_meshes(raw_outfits: &mut [RawOutfitDef], placeable
             continue;
         };
         raw.mesh = def.mesh.clone();
-        let ramp = &def.diffuse2_tex;
-        raw.diffuse_tex = if ramp.is_empty() || ramp == "White" || ramp == "None" {
-            def.diffuse1_tex.clone()
-        } else {
-            ramp.clone()
-        };
+        let named = |t: &str| !matches!(t, "" | "White" | "None");
+        raw.diffuse_tex = if def.diffuse1_tex.is_empty() { "White".to_string() } else { def.diffuse1_tex.clone() };
+        raw.paint_tex = if named(&def.diffuse2_tex) { def.diffuse2_tex.clone() } else { String::new() };
         raw.attrib_tex = def.attrib_tex.clone().unwrap_or_else(|| "None".to_string());
         raw.mask_tex = "None".to_string();
     }
 }
 
 impl RawOutfitDef {
+    /// The texture that colours the first one, if the piece has one. See [`Self::paint_tex`].
+    pub fn paint(&self) -> Option<&str> {
+        Some(self.paint_tex.as_str()).filter(|t| !t.is_empty())
+    }
+
+    /// The texture that holds the piece's colours: the second one when there is one, as the
+    /// first of such a piece is a stone or wood grain, else the first.
+    pub fn colour_tex(&self) -> &str {
+        self.paint().unwrap_or(&self.diffuse_tex)
+    }
+
+    /// Whether the piece's own tint (`baseHsv` and the dye colours) is multiplied in. Pre-coloured
+    /// ramps store neutral values that a tint would darken, so only plain white and mono ramps
+    /// and explicit colour overrides take it.
+    pub fn takes_base_tint(&self) -> bool {
+        self.color_override || matches!(self.colour_tex(), "White" | "CharRampMono")
+    }
+
     /// Returns true if a prop is actually worn/mounted on the avatar's back.
     /// Held-only brushes, NPC hand props, Moonlight murals, and the Snowman spell
     /// omit `propOffset` (or `isSkyKid`) and do not attach to the back.
@@ -343,5 +367,97 @@ mod cape_star_tests {
         assert_eq!(cape(r#","wingStar":"None""#).cape_star(), "Diamond");
         assert_eq!(cape(r#","wingStar":"""#).cape_star(), "Diamond");
         assert_eq!(cape(r#","wingStar":"Bat""#).cape_star(), "Bat");
+    }
+}
+
+#[cfg(test)]
+mod placeable_tests {
+    use super::*;
+
+    fn prop(name: &str) -> RawOutfitDef {
+        serde_json::from_str(&format!(
+            r#"{{"name":"{name}","type":"prop","mesh":"Prop_Backpack","diffuseTex":"PropRampStoneBlue","attribTex":"Attrib_General","maskTex":"Mask_X","usePlaceableMesh":true}}"#
+        ))
+        .unwrap()
+    }
+
+    fn placed(defs: &str, mut props: Vec<RawOutfitDef>) -> Vec<RawOutfitDef> {
+        let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../target/tests");
+        std::fs::create_dir_all(&dir).unwrap();
+        let path = dir.join(format!("placeable_defs_{}.json", std::process::id()));
+        std::fs::write(&path, defs).unwrap();
+        apply_placeable_meshes(&mut props, &path);
+        let _ = std::fs::remove_file(&path);
+        props
+    }
+
+    /// The two textures of a placeable stay apart: the first is read at the first set of texture
+    /// coordinates, the second at the fourth and multiplied in. Mixing them up showed a colour ramp
+    /// as the picture of a stone brazier.
+    #[test]
+    fn a_placeable_keeps_both_of_its_textures() {
+        let out = placed(
+            r#"[
+              {"outfit_name":"Stone","mesh":"Prop_Brazier2","diffuse1Tex":"StoneBase","diffuse2Tex":"StoneRamp"},
+              {"outfit_name":"Ramped","mesh":"Prop_Rose","diffuse1Tex":"White","diffuse2Tex":"CharRampLNY","attribTex":"Attrib_General"},
+              {"outfit_name":"Plain","mesh":"UnitCube","diffuse1Tex":"White","diffuse2Tex":"White"},
+              {"outfit_name":"Painted","mesh":"Prop_Cake","diffuse1Tex":"CharRampEvents","diffuse2Tex":"White"},
+              {"outfit_name":"Bare","mesh":"Rainbow"}
+            ]"#,
+            ["Stone", "Ramped", "Plain", "Painted", "Bare", "Absent"].map(prop).to_vec(),
+        );
+        let by = |n: &str| out.iter().find(|r| r.name == n).unwrap();
+        let stone = by("Stone");
+        assert_eq!((stone.mesh.as_str(), stone.diffuse_tex.as_str(), stone.paint()), ("Prop_Brazier2", "StoneBase", Some("StoneRamp")));
+        assert_eq!((stone.attrib_tex.as_str(), stone.mask_tex.as_str()), ("None", "None"));
+        assert_eq!(stone.colour_tex(), "StoneRamp");
+        assert!(!stone.takes_base_tint());
+        let ramped = by("Ramped");
+        assert_eq!((ramped.diffuse_tex.as_str(), ramped.paint(), ramped.attrib_tex.as_str()), ("White", Some("CharRampLNY"), "Attrib_General"));
+        let plain = by("Plain");
+        assert_eq!((plain.diffuse_tex.as_str(), plain.paint()), ("White", None));
+        assert!(plain.takes_base_tint(), "a white piece takes its tint");
+        let painted = by("Painted");
+        assert_eq!((painted.diffuse_tex.as_str(), painted.paint()), ("CharRampEvents", None));
+        assert_eq!(by("Bare").diffuse_tex, "White", "a placeable with no texture is white");
+        // Not in the list: left as the outfit file has it.
+        let absent = by("Absent");
+        assert_eq!((absent.mesh.as_str(), absent.diffuse_tex.as_str(), absent.paint()), ("Prop_Backpack", "PropRampStoneBlue", None));
+    }
+
+    /// Every prop worn as a placeable names textures that exist, and the ones with a second texture
+    /// have the fourth set of coordinates to read it at. Before the second texture was kept apart,
+    /// reading it as the only one at the first set coloured the piece with a strip of the ramp for
+    /// every prop whose first texture is a stone or wood grain, or whose two sets differ.
+    #[test]
+    fn every_placeable_prop_of_the_game_can_be_coloured() {
+        let Some(root) = crate::testing::game_root("every_placeable_prop_of_the_game_can_be_coloured") else { return };
+        let catalog = super::super::AssetCatalog::load(&root).unwrap();
+        let (mut placeables, mut painted, mut misread, mut no_fourth) = (0, 0, 0, Vec::new());
+        for item in catalog.items.iter().filter(|it| it.raw.use_placeable_mesh && it.raw.kind == "prop") {
+            placeables += 1;
+            for tex in [item.raw.diffuse_tex.as_str(), item.raw.paint().unwrap_or("White")] {
+                assert!(tex == "White" || catalog.resolve_image_path(tex).is_some(), "{}: texture {tex} is not in the install", item.name);
+            }
+            if item.raw.paint().is_none() {
+                continue;
+            }
+            painted += 1;
+            let Some(Ok(mesh)) = catalog.load_mesh(&item.raw.mesh) else {
+                panic!("{}: mesh {} does not load", item.name, item.raw.mesh);
+            };
+            let fourth = mesh.uv3.len() == mesh.positions.len() && mesh.uv3.iter().any(|u| u.length_squared() > 1e-6);
+            if !fourth {
+                no_fourth.push(item.name.clone());
+            }
+            let same_sets = fourth && mesh.uv0.iter().zip(&mesh.uv3).all(|(a, b)| (*a - *b).length() < 1e-3);
+            // What the ramp alone at the first set showed wrongly.
+            if item.raw.diffuse_tex != "White" || !same_sets {
+                misread += 1;
+            }
+        }
+        eprintln!("{placeables} placeable props, {painted} with a second texture, {misread} of them coloured wrongly before, {} without a fourth UV set", no_fourth.len());
+        assert!(placeables > 150 && painted > 100 && misread > 100);
+        assert!(no_fourth.len() < 5, "{no_fourth:?}");
     }
 }

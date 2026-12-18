@@ -35,7 +35,7 @@ pub fn closet_swatches(catalog: &AssetCatalog) -> Swatches {
     let mut by_tex: HashMap<&str, Vec<usize>> = HashMap::new();
     for (i, item) in catalog.items.iter().enumerate() {
         if item.raw.in_closet && !item.slot.is_none_item(item) {
-            by_tex.entry(&item.raw.diffuse_tex).or_default().push(i);
+            by_tex.entry(item.raw.colour_tex()).or_default().push(i);
         }
     }
     // Big groups are cut up so one popular ramp does not hold a thread to the end.
@@ -64,17 +64,19 @@ pub fn apply_swatches(catalog: &mut AssetCatalog, swatches: &Swatches) {
 
 fn item_swatch(catalog: &AssetCatalog, idx: usize, img: Option<&DecodedImage>) -> Option<([f32; 3], [f32; 3])> {
     let item = &catalog.items[idx];
-    let applies_base =
-        item.raw.color_override || item.raw.diffuse_tex == "White" || item.raw.diffuse_tex == "CharRampMono";
     let tint = item
         .raw
         .base_hsv
-        .filter(|_| applies_base)
+        .filter(|_| item.raw.takes_base_tint())
         .map(|h| data::kid::catalog::hsv_deg_pct_to_rgb(h[0], h[1], h[2]));
     let alpha_mode = classify_shader_alpha(&item.raw.shader);
     let mesh = catalog.load_mesh(&item.raw.mesh).and_then(Result::ok);
     let samples = match (img, mesh) {
-        (Some(img), Some(mesh)) if !mesh.uv0.is_empty() => sample_mesh_colors(img, &mesh, alpha_mode, tint),
+        (Some(img), Some(mesh)) if !mesh.uv0.is_empty() => {
+            // A placeable's colours are in its second texture, at the mesh's fourth set of coordinates.
+            let painted = item.raw.paint().is_some() && mesh.uv3.len() == mesh.uv0.len();
+            sample_mesh_colors(img, &mesh, painted, alpha_mode, tint)
+        }
         _ => Vec::new(),
     };
     if samples.is_empty() {
@@ -87,13 +89,15 @@ fn item_swatch(catalog: &AssetCatalog, idx: usize, img: Option<&DecodedImage>) -
 fn sample_mesh_colors(
     img: &DecodedImage,
     mesh: &data::game::mesh::GameMesh,
+    painted: bool,
     alpha_mode: ShaderAlphaMode,
     tint: Option<[f32; 3]>,
 ) -> Vec<(Lab, f32)> {
+    let uvs = if painted { &mesh.uv3 } else { &mesh.uv0 };
     let tris = mesh.indices.len() / 3;
     let mut out = Vec::new();
     if tris == 0 {
-        for uv in mesh.uv0.iter().step_by((mesh.uv0.len() / 64).max(1)) {
+        for uv in uvs.iter().step_by((uvs.len() / 64).max(1)) {
             let c = img.sample_rgba(uv.x, uv.y);
             out.push((tinted(c, tint), 1.0));
         }
@@ -102,7 +106,7 @@ fn sample_mesh_colors(
     let step = (tris / 480).max(1);
     for t in (0..tris).step_by(step) {
         let i = [0, 1, 2].map(|k| mesh.indices[t * 3 + k] as usize);
-        if i.iter().any(|&v| v >= mesh.uv0.len() || v >= mesh.positions.len()) {
+        if i.iter().any(|&v| v >= uvs.len() || v >= mesh.positions.len()) {
             continue;
         }
         let p = i.map(|v| mesh.positions[v]);
@@ -110,7 +114,7 @@ fn sample_mesh_colors(
         if area <= 0.0 || !area.is_finite() {
             continue;
         }
-        let uv = (mesh.uv0[i[0]] + mesh.uv0[i[1]] + mesh.uv0[i[2]]) / 3.0;
+        let uv = (uvs[i[0]] + uvs[i[1]] + uvs[i[2]]) / 3.0;
         let c = img.sample_rgba(uv.x, uv.y);
         let w = match alpha_mode {
             ShaderAlphaMode::AlphaTest if c[3] < 0.42 => continue,

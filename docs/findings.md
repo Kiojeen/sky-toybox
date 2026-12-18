@@ -30,6 +30,28 @@ Not done: the renderer keeps instruments on the back, whatever the kid does. A k
 therefore holds nothing. The prop would have to follow a hand bone, as the umbrella does when it is
 held open.
 
+## Placeables worn on the back
+
+197 props in `OutfitDefs.json` carry `usePlaceableMesh`: the outfit row only names a placeholder sack
+(`Prop_Backpack`) and a ramp for it, and the real mesh and textures are in the `PlaceableDefs.json` row
+of the same `outfit_name`. That row has two colour textures, and the game's mesh shader (the one the
+level renderer follows) multiplies them: `diffuse1Tex` read at the first set of texture coordinates,
+`diffuse2Tex` at the fourth. Either can be `White`.
+
+* The second texture is never a picture of the object: it is a ramp (`StoneRamp`, `CharRampLNY`,
+  `PropRamp...`), a block of colour columns lit from top to bottom, or a grunge map. A mesh picks its
+  column with a constant `u` in the fourth set and its shade with `v`, so the fourth set of a brazier
+  is a thin vertical strip of the ramp. The first set is the stone or wood grain, tiling well past 0..1
+  (the broken pipe runs from -2 to 4 across and from -7 to 8 up).
+* 170 of the 197 have a second texture. In 162 of those the app read it as the only texture, at the
+  first set: stone and wood props came out in stripes and blocks of the ramp's blue and orange, and
+  ramps of colour props were read at the wrong place. The remaining eight are white under the ramp
+  with equal first and fourth sets.
+* Every one of the 170 meshes has a fourth set. The 27 without a second texture need nothing.
+* Not settled: the ramp column some meshes choose is dark (the sunlight sandcastles read the grey end
+  of `CharRampEvents2`), so they come out nearly black. The game may add something the tables do not
+  show.
+
 ## Emotes
 
 * `CollectibleDefs.emote_category` groups the 118 emotes as the game's menu does: gesture, somber,

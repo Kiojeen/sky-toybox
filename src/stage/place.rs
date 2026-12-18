@@ -105,6 +105,7 @@ pub fn closet_prop(name: &str, catalog: &AssetCatalog, at: [f32; 3]) -> Option<M
     Some(MapMeshPlacement {
         mesh_name: format!("outfit:{}", item.name),
         diffuse_tex: item.raw.diffuse_tex.clone(),
+        paint_tex: item.raw.paint().map(str::to_string),
         tint: [1.0; 3],
         target_height: height,
         offset: at,

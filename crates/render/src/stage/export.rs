@@ -130,9 +130,13 @@ impl AvatarRenderState {
                     .iter()
                     .map(|&n| normal_mat.transform_vector3(n).normalize_or_zero().to_array())
                     .collect();
-                let uvs: Vec<[f32; 2]> = part
-                    .mesh
-                    .uv0
+                // A placeable prop that is white but for its second texture goes out with that one,
+                // read at the coordinates the part keeps for it.
+                let paint = (part.flags[0] > 1.5 && part.diffuse_tex_name == "White")
+                    .then(|| catalog.items.iter().find(|it| it.raw.name == part.item_name))
+                    .flatten()
+                    .and_then(|it| it.raw.paint());
+                let uvs: Vec<[f32; 2]> = if paint.is_some() { &part.mesh.uv1 } else { &part.mesh.uv0 }
                     .iter()
                     .map(|uv| [uv.x, uv.y])
                     .collect();
@@ -140,10 +144,11 @@ impl AvatarRenderState {
                     Some(r) => r.part_weights(pi, part, positions.len()),
                     None => (Vec::new(), Vec::new()),
                 };
-                let diffuse_rgba = decode_tex(&part.diffuse_tex_name);
+                let diffuse_name = paint.unwrap_or(&part.diffuse_tex_name);
+                let diffuse_rgba = decode_tex(diffuse_name);
                 let col = [part.tint_color[0], part.tint_color[1], part.tint_color[2], 1.0];
                 // Dyes go through the item's mask (second UV set), as in the shader.
-                let dyed = part.flags[0] > 0.5 && (part.primary_dye[3] > 0.5 || part.secondary_dye[3] > 0.5);
+                let dyed = part.flags[0] > 0.5 && part.flags[0] < 1.5 && (part.primary_dye[3] > 0.5 || part.secondary_dye[3] > 0.5);
                 let dye = dyed
                     .then(|| catalog.items.iter().find(|it| it.raw.name == part.item_name))
                     .flatten()
@@ -194,7 +199,7 @@ impl AvatarRenderState {
                     uvs,
                     indices: oriented_indices(&part.mesh.indices, part.world_model),
                     base_color_rgba: col,
-                    diffuse_tex_name: part.diffuse_tex_name.clone(),
+                    diffuse_tex_name: diffuse_name.to_string(),
                     diffuse_rgba,
                     skeleton: if joints.is_empty() { None } else { skel_idx },
                     joints,
