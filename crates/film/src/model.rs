@@ -257,6 +257,10 @@ pub struct Role {
     /// Play walking, running and standing clips from the path's speed when no emote does.
     #[serde(default = "yes")]
     pub walk: bool,
+    /// Studio units a second that marks added to the path are laid apart at; `None` takes the
+    /// pace the Film section is set to.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub pace: Option<f32>,
 }
 
 fn yes() -> bool {
@@ -265,7 +269,7 @@ fn yes() -> bool {
 
 impl Role {
     pub fn new(kid: u64) -> Self {
-        Self { kid, hidden: false, acts: Vec::new(), path: Vec::new(), walk: true }
+        Self { kid, hidden: false, acts: Vec::new(), path: Vec::new(), walk: true, pace: None }
     }
 }
 

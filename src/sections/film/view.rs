@@ -12,7 +12,7 @@ use film::Mark;
 use render::stage::ray_box;
 use ui::icon::{Icon, icon_text_button, icon_toggle};
 use ui::theme::{Type, space};
-use ui::widgets::{centered_card, floating_frame, hint, progress_bar};
+use ui::widgets::{centered_card, floating_frame, hint, progress_bar, segmented};
 use ui::palette;
 
 #[derive(Default)]
@@ -89,6 +89,7 @@ impl Film {
         if stage.set().is_ready() {
             cx.session.record();
             if stage.settle_level(&mut cx.session.project) {
+                self.carry_waiting(&mut cx.session.project);
                 cx.session.absorb();
                 cx.ctx.request_repaint();
             }
@@ -103,6 +104,7 @@ impl Film {
         {
             cx.session.record();
             stage.film_ahead(cx.gpu, cx.lib, &mut cx.session.project, scene, cx.ctx, cx.jobs);
+            self.carry_waiting(&mut cx.session.project);
             cx.session.absorb();
         }
     }
@@ -224,7 +226,7 @@ impl Film {
                 }
                 let last = role.path[role.path.len() - 1];
                 let far = (Vec3::from(to) - Vec3::from(last.pos)).length();
-                let pace = if ui.input(|i| i.modifiers.shift) { super::RUN_PACE } else { super::WALK_PACE };
+                let pace = if ui.input(|i| i.modifiers.shift) { super::RUN_PACE } else { role.pace.unwrap_or(self.pace) };
                 let mark = Mark { t: last.t + (far / pace).max(0.2), pos: to, yaw_deg: None };
                 role.path.push(mark);
                 self.sel = Sel::Mark { shot: shot_id, kid: kid_id, i: role.path.len() - 1 };
@@ -266,6 +268,19 @@ impl Film {
                         if icon_toggle(ui, self.walking, Icon::Walk, &format!("Walk a path: click the ground where {name} should go")).clicked() {
                             self.walking = !self.walking;
                             self.pause(cx);
+                        }
+                        if self.walking
+                            && let Some((i, _)) = self.now(&cx.session.project.film)
+                            && let Some(kid) = cx.session.project.kid().map(|k| k.id)
+                        {
+                            let shot = &mut cx.session.project.film.shots[i];
+                            let pace = super::edit::pace_of(shot.role(kid), self.pace);
+                            let mut at = super::PACES.iter().position(|p| (p.1 - pace).abs() < 0.05).unwrap_or(usize::MAX);
+                            let ways: Vec<(usize, &str)> = super::PACES.iter().enumerate().map(|(i, p)| (i, p.0)).collect();
+                            if segmented(ui, &mut at, &ways) {
+                                self.pace = super::PACES[at].1;
+                                super::edit::walk_at(shot, kid, self.pace);
+                            }
                         }
                         if icon_toggle(ui, self.thirds, Icon::Grid, "Guide lines at thirds").clicked() {
                             self.thirds = !self.thirds;

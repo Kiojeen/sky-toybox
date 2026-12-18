@@ -70,7 +70,55 @@ impl Act {
     }
 }
 
+/// Slowest and fastest pace a path can be set to, studio units a second.
+pub const PACES: std::ops::RangeInclusive<f32> = 2.0..=80.0;
+/// Least time between two marks, so a mark on top of the last still takes a moment.
+const LEAST_LEG: f32 = 0.2;
+
 impl Role {
+    /// How far apart marks `i - 1` and `i` are, straight, in studio units.
+    fn leg(&self, i: usize) -> f32 {
+        (glam::Vec3::from(self.path[i].pos) - glam::Vec3::from(self.path[i - 1].pos)).length()
+    }
+
+    /// The pace of the whole path: its length over its time. `None` without two marks.
+    pub fn pace_now(&self) -> Option<f32> {
+        let (a, b) = (self.path.first()?, self.path.last()?);
+        if self.path.len() < 2 || b.t - a.t < 1e-3 {
+            return None;
+        }
+        Some((1..self.path.len()).map(|i| self.leg(i)).sum::<f32>() / (b.t - a.t))
+    }
+
+    /// The pace of the leg that ends at mark `i`.
+    pub fn pace_to(&self, i: usize) -> Option<f32> {
+        (i > 0 && i < self.path.len()).then(|| self.leg(i) / (self.path[i].t - self.path[i - 1].t).max(1e-3))
+    }
+
+    /// Walks the whole path at `speed` units a second from where it starts, so its time follows
+    /// from its length. Later marks are added at that pace too. Returns when it ends.
+    pub fn set_pace(&mut self, speed: f32) -> f32 {
+        let speed = speed.clamp(*PACES.start(), *PACES.end());
+        self.pace = Some(speed);
+        for i in 1..self.path.len() {
+            self.path[i].t = self.path[i - 1].t + (self.leg(i) / speed).max(LEAST_LEG);
+        }
+        self.path.last().map_or(0.0, |m| m.t)
+    }
+
+    /// Walks the leg to mark `i` at `speed`; the marks after it keep their own paces and move
+    /// with it. Returns when the path ends.
+    pub fn set_pace_to(&mut self, i: usize, speed: f32) -> f32 {
+        if i > 0 && i < self.path.len() {
+            let speed = speed.clamp(*PACES.start(), *PACES.end());
+            let by = self.path[i - 1].t + (self.leg(i) / speed).max(LEAST_LEG) - self.path[i].t;
+            for m in &mut self.path[i..] {
+                m.t += by;
+            }
+        }
+        self.path.last().map_or(0.0, |m| m.t)
+    }
+
     fn split(&self, t: f32) -> (Self, Self) {
         let (mut a, mut b) = (self.clone(), self.clone());
         a.acts.retain(|x| x.start < t - MIN_CLIP);
@@ -586,5 +634,23 @@ mod tests {
         acts.dedup();
         assert_eq!(acts.len(), 3);
         assert_eq!(f.edges(0), [0.0, 0.0, 4.0, 4.0, 8.0, 8.0, 12.0]);
+    }
+
+    #[test]
+    fn a_path_takes_as_long_as_its_pace_needs() {
+        let mark = |t, z| Mark { t, pos: [0.0, 0.0, z], yaw_deg: None };
+        let mut r = Role { path: vec![mark(1.0, 0.0), mark(2.0, -10.0), mark(9.0, -40.0)], ..Role::new(1) };
+        assert!((r.pace_now().unwrap() - 5.0).abs() < 1e-4);
+        // Twice as fast: half the time, from the same start.
+        assert!((r.set_pace(10.0) - 5.0).abs() < 1e-4);
+        assert_eq!(r.path[0].t, 1.0);
+        assert!((r.pace_to(1).unwrap() - 10.0).abs() < 1e-4 && (r.pace_to(2).unwrap() - 10.0).abs() < 1e-4);
+        assert_eq!(r.pace, Some(10.0));
+        // One leg at a run; the next keeps its walk and comes sooner.
+        let end = r.set_pace_to(1, 40.0);
+        assert!((r.pace_to(1).unwrap() - 40.0).abs() < 1e-3 && (r.pace_to(2).unwrap() - 10.0).abs() < 1e-3);
+        assert!((end - 4.25).abs() < 1e-4);
+        // Nothing to pace without two marks.
+        assert_eq!(Role { path: vec![mark(0.0, 0.0)], ..Role::new(2) }.pace_now(), None);
     }
 }

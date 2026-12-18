@@ -72,6 +72,8 @@ fn camera() -> Value {
             "move": one_of(&["Push in", "Pull out", "Orbit left", "Orbit right", "Crane up", "Crane down", "Truck left", "Truck right", "Pan across", "Tilt up", "Dolly zoom", "Rack focus"], "A ready move from `from`, instead of `to`"),
             "keys": list_of(pose(true), "Places over time, instead of `from`, `to` and `move`. What a key leaves out stays as in the one before"),
             "follow": named("A kid the camera travels along with"),
+            "turns_with": yes("While following, turn as the kid turns, to stay behind or beside it"),
+            "lag": num("Seconds a following camera takes to catch up with the kid; 0 is fixed to it, 0.4 when left out"),
             "look_at": named("A kid it keeps turning to"),
             "shake": num("A hand's movement: 0 none, 0.2 gentle, 1 strong"),
         }),

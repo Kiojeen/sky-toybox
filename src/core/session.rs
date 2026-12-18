@@ -217,6 +217,8 @@ fn describe(a: &Project, b: &Project) -> &'static str {
         let (x, y) = (&a.film, &b.film);
         return if x.shots.len() != y.shots.len() {
             if y.shots.len() > x.shots.len() { "add shot" } else { "delete shot" }
+        } else if x.shots.iter().zip(&y.shots).any(|(p, q)| p.scene != q.scene) {
+            "shot place"
         } else if x.sounds != y.sounds {
             "sound edit"
         } else if x.titles != y.titles {

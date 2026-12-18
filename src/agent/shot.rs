@@ -80,6 +80,8 @@ pub struct Camera {
     #[serde(rename = "move")]
     moves: Option<String>,
     follow: Option<Ref>,
+    turns_with: Option<bool>,
+    lag: Option<f32>,
     look_at: Option<Ref>,
     shake: Option<f32>,
 }
@@ -301,7 +303,16 @@ impl Director {
             }
         }
         let kid = |r: &Option<Ref>| r.as_ref().map(|r| self.kid_id(shot.scene, r)).transpose();
-        Ok(CameraTrack { keys, shake: Shake { amount: c.shake.unwrap_or(0.0).clamp(0.0, 3.0), seed: shot.id as u32, ..Shake::default() }, follow: kid(&c.follow)?, look_at: kid(&c.look_at)?, focus_on: Default::default() })
+        let follow = kid(&c.follow)?;
+        Ok(CameraTrack {
+            keys,
+            shake: Shake { amount: c.shake.unwrap_or(0.0).clamp(0.0, 3.0), seed: shot.id as u32, ..Shake::default() },
+            follow,
+            turns_with: follow.is_some() && c.turns_with.unwrap_or(false),
+            lag: if follow.is_some() { c.lag.unwrap_or(film::camera::FOLLOW_LAG).clamp(0.0, film::camera::MOST_LAG) } else { 0.0 },
+            look_at: kid(&c.look_at)?,
+            focus_on: Default::default(),
+        })
     }
 
     fn part(&mut self, shot: &Shot, p: Part) -> Result<Role> {

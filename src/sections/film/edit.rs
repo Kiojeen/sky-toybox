@@ -41,10 +41,8 @@ impl Film {
         let Some((scene, mut pose)) = self.pose_now(cx) else { return };
         let Some((i, t)) = self.now(&cx.session.project.film) else { return };
         let project = &mut cx.session.project;
-        if let Some(s) = project.scenes.iter().find(|s| s.id == scene) {
-            let by = staged::following(&project.film.shots[i], s, t);
-            pose.eye = (glam::Vec3::from(pose.eye) - by).to_array();
-            pose.target = (glam::Vec3::from(pose.target) - by).to_array();
+        if let Some(c) = project.scenes.iter().find(|s| s.id == scene).and_then(|s| staged::carry(&project.film.shots[i], s, t)) {
+            pose = c.undo(pose);
         }
         let shot = &mut project.film.shots[i];
         let k = shot.camera.set_key(t, pose);
@@ -276,5 +274,22 @@ impl Film {
         self.sel = Sel::Title(t.id);
         film.titles.push(t);
         self.reveal = true;
+    }
+}
+
+/// The pace a kid walks its path at in a shot, or will once it has one.
+pub(super) fn pace_of(role: Option<&film::Role>, usual: f32) -> f32 {
+    role.and_then(|r| if r.path.len() > 1 { r.pace_now() } else { r.pace }).unwrap_or(usual)
+}
+
+/// Has a kid walk its path at `pace`, so the walk takes as long as that needs; a path still to
+/// be laid is laid at it. The shot waits for the kid to arrive.
+pub(super) fn walk_at(shot: &mut Shot, kid: u64, pace: f32) {
+    let role = shot.role_mut(kid);
+    if role.path.len() > 1 {
+        let end = role.set_pace(pace);
+        shot.secs = shot.secs.max(end + 0.5);
+    } else {
+        role.pace = Some(pace.clamp(*film::edit::PACES.start(), *film::edit::PACES.end()));
     }
 }

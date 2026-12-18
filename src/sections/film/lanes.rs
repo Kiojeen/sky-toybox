@@ -297,7 +297,12 @@ impl Sheet<'_> {
             }
             let (up, down) = rect.split_top_bottom_at_fraction(0.5);
             self.words(ui, up.with_min_y(up.top() + 6.0), inset, &s.name, ink.text);
-            self.words(ui, down.with_max_y(down.bottom() - 6.0), inset, &format!("{:.1} s", s.secs), ink.text_weak);
+            // Where it is filmed, once the film goes to more than one scene.
+            let under = match self.project.scene_by_id(s.scene).filter(|_| film.shots.iter().any(|o| o.scene != s.scene)) {
+                Some(c) => format!("{:.1} s  {}", s.secs, c.name),
+                None => format!("{:.1} s", s.secs),
+            };
+            self.words(ui, down.with_max_y(down.bottom() - 6.0), inset, &under, ink.text_weak);
             let tip = if film.shots.len() > 1 { "Drag to reorder, drag its ends to trim" } else { "Drag its ends to trim" };
             self.serve(&r, if on { None } else { Some(self.axis.t(r.interact_pointer_pos().map_or(0.0, |p| p.x)).clamp(starts[i], starts[i] + s.secs - 0.01)) }, Sel::Shot, asks);
             r.context_menu(|ui| self.shot_menu(ui, i, s, asks));

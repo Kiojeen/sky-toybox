@@ -274,6 +274,11 @@ pub struct CameraTrack {
     pub shake: Shake,
     /// Travels along with this kid.
     pub follow: Option<u64>,
+    /// While following, the camera also turns as the kid turns, so it stays behind or beside
+    /// it; otherwise it keeps looking from the same side of the world.
+    pub turns_with: bool,
+    /// Seconds the camera takes to catch up with the kid it follows; 0 is fixed to it.
+    pub lag: f32,
     /// Keeps turning toward this kid.
     pub look_at: Option<u64>,
     /// Who is kept sharp while a key focuses on kids rather than at a distance.
@@ -290,6 +295,12 @@ pub enum FocusOn {
     /// Every kid in the picture; only what is nearer or farther than all of them blurs.
     Everyone,
 }
+
+/// Lag a camera starts with when it is told to follow, in seconds: enough to take the jolt out
+/// of each step and short enough that the kid stays where it was framed.
+pub const FOLLOW_LAG: f32 = 0.4;
+/// Most lag the shot panel offers.
+pub const MOST_LAG: f32 = 2.0;
 
 impl CameraTrack {
     pub fn still(pose: Pose) -> Self {
