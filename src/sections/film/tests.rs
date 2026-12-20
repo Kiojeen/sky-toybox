@@ -497,6 +497,56 @@ fn a_new_shot_can_start_in_another_map_and_the_top_bar_goes_there() {
     assert_eq!(w.app.sections.film.now(&w.app.session.project.film).map(|n| n.0), Some(1));
 }
 
+/// The way most people try first: choosing another map in World while the film is open.
+#[test]
+fn a_map_chosen_in_world_leaves_the_shots_where_they_were() {
+    let Some(mut w) = Window::open("film-world-map", SIZES[1].1) else { return };
+    w.settle();
+    sample_film(&mut w);
+    if w.app.lib.level(FIELDS).is_none() {
+        return;
+    }
+    let before = w.app.session.project.clone();
+    let studio = before.film.shots[0].scene;
+    w.app.actions.push(Action::Go(Section::World));
+    w.frames(4);
+    w.app.actions.push(Action::UseLevel(FIELDS.into()));
+    w.frames(4);
+    let p = &w.app.session.project;
+    assert_eq!(p.film, before.film, "the shots keep their scene");
+    assert_eq!(p.scene_by_id(studio).unwrap().level, None, "and their scene keeps its map");
+    let fields = p.open;
+    assert_ne!(fields, studio, "the map opens as a scene of its own");
+    assert_eq!(p.scene().level.as_ref().map(|l| l.id.as_str()), Some(FIELDS));
+    let said = w.app.notes.message.as_ref().map_or(String::new(), |m| m.text.clone());
+    assert!(said.contains("keeps its map"), "{said}");
+    w.shot("film-world-map");
+
+    // Back in Film, the new scene is offered over the picture.
+    w.app.actions.push(Action::Go(Section::Film));
+    w.frames(6);
+    assert_eq!(w.app.sections.film.unfilmed, Some(fields));
+    assert_eq!(w.app.session.project.open, studio, "the film still shows its own shot");
+    w.shot("film-unfilmed");
+    w.hit("Add a shot there");
+    w.frames(4);
+    let p = &w.app.session.project;
+    assert_eq!(p.film.shots.len(), before.film.shots.len() + 1);
+    let n = w.app.sections.film.now(&p.film).map(|n| n.0).unwrap();
+    assert_eq!(p.film.shots[n].scene, fields, "the new shot is filmed there");
+    assert!(p.film.shots.iter().filter(|s| s.id != p.film.shots[n].id).all(|s| s.scene == studio));
+    assert_eq!(w.app.sections.film.unfilmed, None);
+    // The map of a scene with no shot changes as before.
+    w.app.actions.push(Action::NewScene);
+    w.frames(2);
+    let fresh = w.app.session.project.open;
+    w.app.actions.push(Action::UseLevel(FIELDS.into()));
+    w.frames(2);
+    let p = &w.app.session.project;
+    assert_eq!(p.open, fresh);
+    assert_eq!(p.scene().level.as_ref().map(|l| l.id.as_str()), Some(FIELDS));
+}
+
 /// A kid that walks across the studio in the first shot, with the camera following it.
 fn walker(w: &mut Window) -> u64 {
     sample_film(w);

@@ -428,8 +428,14 @@ impl App {
                 self.pick = Some((Asking::GameFolder, Some(Pick::folder(ctx, &start, "Choose the folder Sky is installed in"))));
             }
             Action::UseLevel(id) => {
-                project.scene_mut().level = Some(crate::core::project::LevelRef::new(id));
-                project.scene_mut().pedestal = false;
+                // Shots already filmed in the open scene keep their map.
+                if let Some(said) = crate::sections::film::keep_filmed(project, &self.lib, &Some(id.clone())) {
+                    self.stage.stop_walk(project);
+                    self.notes.info(said);
+                } else {
+                    project.scene_mut().level = Some(crate::core::project::LevelRef::new(id));
+                    project.scene_mut().pedestal = false;
+                }
             }
             Action::Wear(name) => {
                 let slot = self.lib.outfits.as_ref().and_then(|c| c.items.get(*c.by_name.get(&name)?).map(|i| i.slot));

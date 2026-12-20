@@ -1,7 +1,8 @@
 //! Films that come with the app, for playing and taking apart.
 //!
-//! "The One Who Carried Me" was made in the app and is kept as it was saved, in `carried.json`: names
-//! of levels, clothes, emotes and sounds, and where everything stands.
+//! "The One Who Carried Me" and "Without a word" were made in the app and are kept as they were saved,
+//! in `carried.json` and `wordless.json`: names of levels, clothes, emotes and sounds, and where
+//! everything stands.
 //!
 //! "Two travellers" is made from what the user's game has: a piece that is missing leaves its starter piece,
 //! a missing emote the idle stance, and without the music the film is silent.
@@ -47,7 +48,8 @@ fn role(kid: u64, acts: impl IntoIterator<Item = Option<Act>>, path: Vec<Mark>) 
 pub fn open(e: Example, lib: &Library) -> Project {
     match e {
         Example::Travellers => travellers(lib),
-        Example::Carried => carried(),
+        Example::Carried => saved(include_str!("carried.json")),
+        Example::Wordless => saved(include_str!("wordless.json")),
     }
 }
 
@@ -67,9 +69,11 @@ pub fn entries(ui: &mut egui::Ui, act: &mut dyn FnMut(Action)) {
     }
 }
 
-/// Two kids find each other, and one carries the other until it cannot.
-fn carried() -> Project {
-    let mut p: Project = serde_json::from_str(include_str!("carried.json")).unwrap_or_default();
+/// A film kept as the app saved it. "The One Who Carried Me": two kids find each other, and one
+/// carries the other until it cannot. "Without a word": two kids meet, travel together, lose each
+/// other in the wasteland and find each other under the stars.
+fn saved(json: &str) -> Project {
+    let mut p: Project = serde_json::from_str(json).unwrap_or_default();
     p.repair();
     p
 }
@@ -260,6 +264,67 @@ mod tests {
             }
             w.frames(30);
             w.shot(&format!("carried-{i:02}"));
+            looked += 1;
+        }
+        assert!(looked > 5 && !w.app.session.is_dirty(), "looking is not a change");
+    }
+
+    /// The five-minute film names only levels, clothes, clips and sounds the game has. Shots from all
+    /// over it are looked at in the middle, every one of them when `TOYBOX_SHOT_DIR` is set.
+    #[test]
+    fn the_five_minute_example_names_only_what_the_game_has() {
+        let Some(mut w) = Window::open("five minute example film", SIZES[1].1) else { return };
+        w.settle();
+        w.app.actions.push(Action::ExampleFilm(Example::Wordless));
+        w.frames(3);
+        w.settle();
+        assert_eq!(w.app.session.project.name, Example::Wordless.title());
+        assert!(!w.app.session.is_dirty(), "opening it is not a change");
+        let p = w.app.session.project.clone();
+        assert_eq!((p.film.shots.len(), p.scenes.len()), (43, 7));
+        assert!((270.0..=330.0).contains(&p.film.secs()), "{} s", p.film.secs());
+        for s in &p.scenes {
+            let level = s.level.as_ref().expect("a level");
+            assert!(level.origin.is_some(), "{}: the cameras were framed from its start", s.name);
+            assert!(w.app.lib.levels.iter().any(|l| l.id == level.id), "{}", level.id);
+        }
+        let outfits = w.app.lib.outfits.as_ref().expect("clothes");
+        for k in p.scenes.iter().flat_map(|s| &s.kids) {
+            for piece in k.outfit.items.values() {
+                assert!(outfits.by_name.contains_key(piece), "{} wears {piece}", k.name);
+            }
+        }
+        let anims = w.app.lib.anims.as_ref().expect("animations");
+        for s in &p.film.shots {
+            for a in s.roles.iter().flat_map(|r| &r.acts) {
+                assert!(!a.clips.is_empty(), "{}: {}", s.name, a.label);
+                for c in &a.clips {
+                    assert!(anims.all_entries.iter().any(|e| e.pack_name == c.pack && e.name == c.name), "{}: {} plays {}/{}", s.name, a.label, c.pack, c.name);
+                }
+            }
+        }
+        let sounds = w.app.lib.sounds.as_ref().expect("sounds");
+        let clips: Vec<_> = p.film.sounds.iter().flat_map(|t| &t.clips).collect();
+        assert!(clips.len() >= 3, "music and sound");
+        for c in clips {
+            let film::SoundSource::Game { bank, name } = &c.source else { panic!("{} is not the game's", c.label) };
+            assert!(sounds.find(bank, name).is_some(), "{bank}/{name}");
+        }
+        let mut looked = 0;
+        for (i, (s, start)) in p.film.shots.iter().zip(p.film.starts()).enumerate() {
+            // Levels load one after the other; a few shots from all over the film will do.
+            if i % 6 != 2 && std::env::var_os("TOYBOX_SHOT_DIR").is_none() {
+                continue;
+            }
+            w.app.with_cx(&w.ctx.clone(), 0.0, |cx, _, f, _| f.film.seek(start + s.secs * 0.5, cx));
+            let start = std::time::Instant::now();
+            let scene = p.scene_by_id(s.scene).expect("its scene").clone();
+            while !w.app.stage.has_level(&scene) {
+                assert!(start.elapsed().as_secs() < 90, "{} loads", s.name);
+                w.frames(2);
+            }
+            w.frames(30);
+            w.shot(&format!("wordless-{i:02}"));
             looked += 1;
         }
         assert!(looked > 5 && !w.app.session.is_dirty(), "looking is not a change");

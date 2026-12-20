@@ -199,6 +199,7 @@ fn find(text: &str, lib: &Library, session: &Session, music: &Music) -> Vec<Hit>
         cmd(Icon::Help, "Tutorials", "Help", "", Action::Tutorials),
         cmd(Icon::Film, "Example film: Two travellers", "Film", "", Action::ExampleFilm(Example::Travellers)),
         cmd(Icon::Film, "Example film: The One Who Carried Me", "Film", "", Action::ExampleFilm(Example::Carried)),
+        cmd(Icon::Film, "Example film: Without a word", "Film", "", Action::ExampleFilm(Example::Wordless)),
         cmd(Icon::Key, "Shortcuts", "F1", "keys keyboard", Action::Shortcuts),
         cmd(Icon::Help, "About Sky Toybox", "Help", "version licence credits", Action::About),
         cmd(Icon::Eye, "Hide the interface", "", "clean view full screen", Action::HideUi),

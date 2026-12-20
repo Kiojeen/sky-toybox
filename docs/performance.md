@@ -20,7 +20,7 @@ link); CPU times in the plain test profile say nothing.
 | The stage (kid) by style: CPU, GPU, allocations | `... stage_frame_timings` |
 | Posing one kid (a clip, and a clip faded into another), with a checksum of the matrices | `cargo test --profile quick -p data -- --ignored --nocapture sampling_costs` |
 | Every section of the app: CPU per frame, and whether it asks for the next frame at once | `cargo test --profile quick --lib -- --ignored --nocapture section_frame_costs` |
-| What the undo history costs on the longest example film | `cargo test --profile quick --lib -- --ignored --nocapture session_costs` |
+| What the undo history costs on the 27-shot example film | `cargo test --profile quick --lib -- --ignored --nocapture session_costs` |
 
 `TOYBOX_LEVELS=Dawn,MainStreet` picks levels and `TOYBOX_SIZE=1280x800` the size. Pass times use
 timestamp queries that only test builds switch on (`crates/render/src/timing.rs`), so a pass

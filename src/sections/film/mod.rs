@@ -11,6 +11,7 @@ mod export;
 mod lanes;
 mod look;
 mod places;
+pub(crate) use places::keep_filmed;
 #[cfg(test)]
 mod tests;
 mod thumbs;
@@ -128,6 +129,8 @@ pub struct Film {
     opened: u64,
     /// Shots whose camera moves with their kids once their level has loaded.
     waiting: Vec<places::Waiting>,
+    /// A scene opened elsewhere, as by choosing a map in World, that no shot is filmed in yet.
+    unfilmed: Option<u64>,
     thirds: bool,
     /// The film time drawn last, to tell running on from jumping.
     drawn: Option<f32>,
@@ -166,6 +169,7 @@ impl Film {
             pace: WALK_PACE,
             opened: 0,
             waiting: Vec::new(),
+            unfilmed: None,
             thirds: false,
             drawn: None,
             line: Default::default(),
@@ -364,32 +368,40 @@ impl Film {
     }
 
     /// Opens the scene of the shot under the playhead, for the panels here and in Avatar. When
-    /// the top bar opens another scene, the playhead goes to the first shot filmed in it.
+    /// the top bar opens another scene, the playhead goes to the first shot filmed in it. A scene
+    /// opened here or elsewhere that has no shot yet, as one made by choosing a map in World, is
+    /// offered over the picture.
     fn open_scene(&mut self, cx: &mut Cx) {
         let project = &cx.session.project;
         let Some((i, _)) = self.now(&project.film) else {
-            self.opened = project.open;
+            (self.opened, self.unfilmed) = (project.open, None);
             return;
         };
         let (here, want) = (project.film.shots[i].scene, project.open);
-        if self.opened != 0 && want != self.opened && want != here {
+        if want != here && want != self.opened {
             let film = &project.film;
-            if let Some(n) = film.shots.iter().position(|s| s.scene == want) {
-                // Past a dissolve into it, where the shot is the one shown.
-                let s = &film.shots[n];
-                let at = film.starts()[n] + (s.join.secs() * 0.5 + 0.05).min(s.secs * 0.5);
-                (self.sel, self.opened) = (Sel::Shot, want);
-                self.seek(at, cx);
-                return;
+            match film.shots.iter().position(|s| s.scene == want) {
+                Some(n) if self.opened != 0 => {
+                    // Past a dissolve into it, where the shot is the one shown.
+                    let s = &film.shots[n];
+                    let at = film.starts()[n] + (s.join.secs() * 0.5 + 0.05).min(s.secs * 0.5);
+                    (self.sel, self.opened) = (Sel::Shot, want);
+                    self.seek(at, cx);
+                    return;
+                }
+                Some(_) => {}
+                // The film goes on showing what it shows.
+                None => self.unfilmed = project.scene_by_id(want).map(|s| s.id),
             }
-            let name = project.scene_by_id(want).map_or(String::new(), |s| s.name.clone());
-            cx.notes.info(format!("No shot is filmed in {name} yet. Choose it for a shot under Filmed in, in Details"));
         }
         let project = &mut cx.session.project;
         if project.scene_by_id(here).is_some() {
             project.open = here;
         }
         self.opened = project.open;
+        if self.unfilmed.is_some_and(|u| project.scene_by_id(u).is_none() || project.film.shots.iter().any(|s| s.scene == u)) {
+            self.unfilmed = None;
+        }
     }
 
     fn panel(&mut self, ui: &mut egui::Ui, p: P, cx: &mut Cx, stage: &mut Stage) {

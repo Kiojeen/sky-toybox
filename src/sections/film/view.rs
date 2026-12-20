@@ -81,6 +81,7 @@ impl Film {
         self.drop_on_picture(ui, cx, &r);
         self.strip(ui, cx, area);
         self.loose_bar(ui, cx, area);
+        self.unfilmed_bar(ui, cx, area);
         loading(ui, cx, stage, frame);
     }
 
@@ -317,6 +318,40 @@ impl Film {
                         }
                         if ui.button("Put it back").clicked() {
                             self.loose = None;
+                        }
+                    });
+                });
+            });
+    }
+}
+
+impl Film {
+    /// A scene with no shot yet, as one made by choosing a map in World: a shot there is one click.
+    fn unfilmed_bar(&mut self, ui: &mut egui::Ui, cx: &mut Cx, area: Rect) {
+        let Some(id) = self.unfilmed else { return };
+        let project = &cx.session.project;
+        let Some(scene) = project.scene_by_id(id) else { return };
+        if self.playing {
+            return;
+        }
+        let place = super::places::place_name(cx.lib, &super::places::place_of(scene));
+        let name = if scene.name == place { place } else { format!("{} in {place}", scene.name) };
+        egui::Area::new(egui::Id::unique("unfilmed-scene"))
+            .order(egui::Order::Middle)
+            .pivot(Align2::CENTER_TOP)
+            .fixed_pos(area.center_top() + vec2(0.0, space::L))
+            .constrain_to(area)
+            .show(ui.ctx(), |ui| {
+                floating_frame().show(ui, |ui| {
+                    ui.horizontal(|ui| {
+                        ui.label(Type::Body.weak(format!("{name} has no shot yet")));
+                        let add = icon_text_button(ui, Icon::Plus, "Add a shot there");
+                        if add.on_hover_text("A new shot after this one, filmed in that scene. The shots before keep their map").clicked() {
+                            self.pause(cx);
+                            self.add_shot_in(cx, id);
+                        }
+                        if ui.button("Not now").clicked() {
+                            self.unfilmed = None;
                         }
                     });
                 });

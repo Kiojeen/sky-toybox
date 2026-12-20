@@ -286,13 +286,20 @@ fn about(ui: &mut egui::Ui, cx: &Cx, l: &LevelInfo) {
 }
 
 /// Leaves the level for the studio: the kid on the floor again, the view where the kid is.
+/// Shots already filmed in the scene keep their level: the studio is then a scene of its own.
 pub fn to_studio(cx: &mut Cx, stage: &mut Stage) {
-    let scene = cx.session.project.scene_mut();
-    scene.level = None;
-    scene.pedestal = true;
-    for k in &mut scene.kids {
-        k.at.offset[1] = 0.0;
+    if let Some(said) = crate::sections::film::keep_filmed(&mut cx.session.project, cx.lib, &None) {
+        stage.stop_walk(&mut cx.session.project);
+        cx.notes.info(said);
+    } else {
+        let scene = cx.session.project.scene_mut();
+        scene.level = None;
+        scene.pedestal = true;
+        for k in &mut scene.kids {
+            k.at.offset[1] = 0.0;
+        }
     }
+    let scene = cx.session.project.scene();
     stage.camera = Default::default();
     if let Some(k) = scene.active_kid() {
         stage.camera.target += glam::Vec3::from(k.at.offset);

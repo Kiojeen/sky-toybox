@@ -72,6 +72,23 @@ pub(super) fn scene_at(project: &mut Project, lib: &Library, place: &Place, own:
     id
 }
 
+/// Takes the open scene to `place`, unless shots of the film are filmed in it. Those shots keep
+/// where they are, and the place goes to a scene of its own there, which is opened. Returns what
+/// was done then, for the user; `None` when the open scene itself may move.
+pub(crate) fn keep_filmed(project: &mut Project, lib: &Library, place: &Place) -> Option<String> {
+    let open = project.scene();
+    let shots = project.film.shots.iter().filter(|s| s.scene == open.id).count();
+    if shots == 0 || !plain(open) || place_of(open) == *place {
+        return None;
+    }
+    let (from, was) = (open.id, open.name.clone());
+    let to = scene_at(project, lib, place, from);
+    project.open = to;
+    let name = project.scene_by_id(to).map_or_else(String::new, |s| s.name.clone());
+    let these = if shots == 1 { "its shot is".to_owned() } else { format!("its {shots} shots are") };
+    Some(format!("{was} keeps its map, as {these} in the film. {name} opens as a scene of its own, and Film can add a shot there"))
+}
+
 /// A camera in front of the kids of a scene, as they stand there.
 pub(super) fn framing(scene: &Scene) -> Pose {
     let shown: Vec<_> = scene.kids.iter().filter(|k| k.visible).collect();
@@ -166,13 +183,20 @@ impl Film {
         let project = &mut cx.session.project;
         let own = self.now(&project.film).map_or(project.open, |(i, _)| project.film.shots[i].scene);
         let to = scene_at(project, cx.lib, place, own);
-        let Some(scene) = project.scene_by_id(to) else { return };
+        self.add_shot_in(cx, to);
+    }
+
+    /// A new shot after the one under the playhead, filmed in scene `to` from in front of its
+    /// kids.
+    pub(super) fn add_shot_in(&mut self, cx: &mut Cx, to: u64) {
+        let Some(scene) = cx.session.project.scene_by_id(to) else { return };
         let (pose, lead) = (framing(scene), scene.active_kid().map(|k| (k.id, k.at.offset)));
         let loads = scene.level.as_ref().is_some_and(|l| l.origin.is_none());
         self.add_shot(cx, to, pose, false);
         if let (Some((i, _)), Some((kid, at)), true) = (self.now(&cx.session.project.film), lead, loads) {
             self.waiting.push(Waiting { shot: cx.session.project.film.shots[i].id, kid, at });
         }
+        self.unfilmed = None;
     }
 
     /// Takes the cameras of shots framed before their level loaded along with their kids, now
