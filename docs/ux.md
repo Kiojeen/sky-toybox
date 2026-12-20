@@ -57,6 +57,13 @@ wrong and what was done. The last part lists what was found and left alone.
   its start. "Filmed in" beside it picks any scene of the project, for two scenes in one level.
   The globe button next to "Shot" on the timeline adds a new shot in another place the same way.
   Undo takes each of these back in one step.
+- **Choosing a map in World no longer moves the film's shots.** A scene holds the map, so picking
+  another level in World (or "No level", the search, a drag onto the view) used to move every shot
+  filmed in the open scene. When shots are filmed in it, the map now goes to a scene of its own
+  (the same one "Place" would use, with copies of the kids), which is opened, and a note says so.
+  A scene with no shots changes as before. Back in Film, a bar over the picture says the new scene
+  has no shot yet and offers "Add a shot there" or "Not now". The tutorial "Film in more than one
+  place" walks through the globe button, "Place", World and playing it through.
 - **Switching scenes in Film works.** The Film section opens the scene of the shot under the
   playhead, so the top bar's scene menu used to snap back. Choosing a scene there now moves the
   playhead to the first shot filmed in it, or says that none is yet. Shot blocks on the timeline

@@ -79,6 +79,10 @@ fn every_step_finds_its_control() {
                     w.app.actions.push(Action::ShowTexture(name));
                     w.settle();
                 }
+                if (g.id, i) == ("film-places", 1) && w.app.session.project.film.is_empty() {
+                    w.hit("Add this view as a shot");
+                    w.settle();
+                }
                 // A film is there from the step after the one that starts it.
                 if g.id == "film" {
                     w.app.session.project.film_open = i > 0;
@@ -147,4 +151,39 @@ fn the_film_guide_can_be_followed() {
     w.hit("Finish");
     assert_eq!(at(&w), None);
     assert!(w.app.prefs.seen.contains("guide:film"));
+}
+
+/// The tutorial on places, doing what it says: a shot in another level, then playing.
+#[test]
+fn the_places_guide_can_be_followed() {
+    let Some(mut w) = Window::open("guide-film-places", SIZES[1].1) else { return };
+    w.settle();
+    let Some(title) = w.app.lib.level("Prairie_ButterflyFields").map(|l| l.title.clone()) else { return };
+    w.app.actions.push(Action::Guide("film-places"));
+    w.settle();
+    assert_eq!((w.app.section, at(&w)), (Section::Film, Some(0)));
+    w.hit("New film");
+    w.frames(4);
+    w.hit("Add this view as a shot");
+    w.frames(90);
+    assert_eq!(at(&w), Some(1), "a finished step goes on by itself");
+    w.hit("A new shot in another place, with the same kids");
+    w.frames(4);
+    w.text(&title[..6]);
+    w.frames(4);
+    w.hit(&title);
+    w.frames(90);
+    assert_eq!(at(&w), Some(2));
+    let p = &w.app.session.project;
+    let maps: Vec<_> = p.film.shots.iter().map(|s| p.scene_by_id(s.scene).and_then(|s| s.level.as_ref()).map(|l| l.id.clone())).collect();
+    assert_eq!(maps, [None, Some("Prairie_ButterflyFields".to_owned())]);
+    w.hit("Next");
+    w.hit("Skip");
+    w.hit("Next");
+    assert_eq!(at(&w), Some(5));
+    w.press(egui::Key::Space, egui::Modifiers::NONE);
+    w.frames(90);
+    w.hit("Finish");
+    assert_eq!(at(&w), None);
+    assert!(w.app.prefs.seen.contains("guide:film-places"));
 }

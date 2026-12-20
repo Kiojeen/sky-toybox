@@ -65,6 +65,11 @@ fn sounds(app: &App) -> usize {
     app.session.project.film.sounds.iter().map(|t| t.clips.len()).sum()
 }
 
+/// The scene each shot is filmed in.
+fn filmed_in(app: &App) -> u64 {
+    mark(&app.session.project.film.shots.iter().map(|s| s.scene).collect::<Vec<_>>())
+}
+
 fn cameras(app: &App) -> u64 {
     mark(&app.session.project.film.shots.iter().map(|s| &s.camera).collect::<Vec<_>>())
 }
@@ -229,6 +234,50 @@ pub const GUIDES: &[Guide] = &[
                 text: "Click anything on the timeline to change it in Details. Look sets the light, colour and drawing style of each shot, so one film can go from a painting to a comic.",
                 at: &[At::Tab("Look")],
                 done: Done::Read,
+            },
+        ],
+    },
+    Guide {
+        id: "film-places",
+        title: "Film in more than one place",
+        about: "Shots in different levels, each keeping its own map.",
+        section: Section::Film,
+        steps: &[
+            Step {
+                title: "Start from a shot",
+                text: "Start a film and keep a view as a shot, if there is none yet. A shot is filmed in a scene, and the scene holds the map, so the shots of one scene share it.",
+                at: &[At::Named("New film"), At::Named("Add this view as a shot"), At::Named("Shot")],
+                done: Done::When(|app| !app.session.project.film.is_empty()),
+            },
+            Step {
+                title: "A shot in another map",
+                text: "This button adds a shot after the playhead in another level, with copies of your kids dressed the same. Search for a level and click it. The shots before keep their own map.",
+                at: &[At::Named("A new shot in another place, with the same kids")],
+                done: Done::More(shots),
+            },
+            Step {
+                title: "Let the level come",
+                text: "The level loads in the picture and puts the kids at its start, and the camera goes with them. Drag the picture to frame the shot, or pick a move in Cameras.",
+                at: &[],
+                done: Done::Read,
+            },
+            Step {
+                title: "Move one shot elsewhere",
+                text: "Click a shot on the timeline and choose its Place in Details. Only that shot moves: its walks stay behind and the camera starts again in front of the kids. Filmed in picks one of your scenes.",
+                at: &[At::Named("Place"), At::Tab("Details")],
+                done: Done::Changed(filmed_in),
+            },
+            Step {
+                title: "Or choose the map in World",
+                text: "A level picked in World while its scene is in the film opens as a scene of its own, so the shots you have keep their map. Back in Film, press Add a shot there, above the picture.",
+                at: &[At::Rail(Section::World)],
+                done: Done::Read,
+            },
+            Step {
+                title: "Watch it go from place to place",
+                text: "Press {play}. Starts with, in the Details of a shot, sets how one place gives way to the next: a cut, a crossfade or a fade through black.",
+                at: &[At::Starts("Play  ")],
+                done: Done::When(|app| app.sections.film.is_playing()),
             },
         ],
     },
