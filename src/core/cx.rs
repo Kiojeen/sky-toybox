@@ -108,15 +108,17 @@ impl Section {
 pub enum Example {
     Travellers,
     Carried,
+    Wordless,
 }
 
 impl Example {
-    pub const ALL: [Self; 2] = [Self::Travellers, Self::Carried];
+    pub const ALL: [Self; 3] = [Self::Travellers, Self::Carried, Self::Wordless];
 
     pub fn title(self) -> &'static str {
         match self {
             Self::Travellers => "Two travellers",
             Self::Carried => "The One Who Carried Me",
+            Self::Wordless => "Without a word",
         }
     }
 
@@ -124,6 +126,7 @@ impl Example {
         match self {
             Self::Travellers => "18 seconds, four shots: a first look at shots, paths, emotes and titles",
             Self::Carried => "Two and a half minutes, 27 shots in seven levels: a whole story with music and sound",
+            Self::Wordless => "Five minutes, 43 shots in seven levels: two kids meet, lose each other and find each other again",
         }
     }
 }
