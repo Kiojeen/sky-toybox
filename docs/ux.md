@@ -64,6 +64,16 @@ wrong and what was done. The last part lists what was found and left alone.
   A scene with no shots changes as before. Back in Film, a bar over the picture says the new scene
   has no shot yet and offers "Add a shot there" or "Not now". The tutorial "Film in more than one
   place" walks through the globe button, "Place", World and playing it through.
+- **The pieces of a level come in groups, and each one can be gone to, moved and hidden.** Scene
+  used to list a level's pieces one after another, hundreds of rows with many of the same name.
+  Things of one kind (the variants of one mesh) are now one row with their number, which opens;
+  the level's terrain and cloud banks come first, and repeated names are numbered. A piece clicked
+  in the picture opens its group and is scrolled to. Selected has Look at, Take the kid there
+  (the kid stands beside it, facing it), Hide, and Position, Turn, Tilt, Roll and Size, and the
+  Move, Turn and Size handles work on placed objects of the level as on props. A move is kept with
+  the scene as an offset from where the level has it; Put back and Put all back undo it. Terrain
+  and cloud banks are part of the ground and can only be hidden. The game's files are not
+  changed. The tutorial "Find, move and hide things in a level" walks through it.
 - **Switching scenes in Film works.** The Film section opens the scene of the shot under the
   playhead, so the top bar's scene menu used to snap back. Choosing a scene there now moves the
   playhead to the first shot filmed in it, or says that none is yet. Shot blocks on the timeline

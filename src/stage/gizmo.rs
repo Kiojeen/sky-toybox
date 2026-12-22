@@ -1,8 +1,9 @@
 //! Picking things on the stage and moving, turning and sizing them with handles.
 
-use super::level::is_backdrop;
+use super::level::{is_backdrop, movable};
 use super::{Selection, Stage, Tool};
-use crate::core::project::{Project, Scene};
+use crate::core::project::{PieceMove, Project, Scene};
+use data::scene::MapMeshPlacement;
 use egui::{Color32, FontId, Painter, Pos2, Rect, Stroke, Vec2, pos2};
 use glam::{EulerRot, Mat4, Quat, Vec3};
 use render::camera::OrbitCamera;
@@ -129,7 +130,8 @@ pub(super) struct Spot {
     size: f32,
 }
 
-fn spot(scene: &Scene, s: Selection) -> Option<Spot> {
+/// `pieces` are the level's, where the level has them.
+fn spot(scene: &Scene, pieces: &[MapMeshPlacement], s: Selection) -> Option<Spot> {
     let q = |y: f32, x: f32, z: f32| Quat::from_euler(EulerRot::YXZ, y.to_radians(), x.to_radians(), z.to_radians());
     match s {
         Selection::Kid => scene.active_kid().map(|k| Spot {
@@ -138,12 +140,16 @@ fn spot(scene: &Scene, s: Selection) -> Option<Spot> {
             size: k.at.scale,
         }),
         Selection::Prop(i) => scene.props.get(i).filter(|p| !p.locked).map(|p| Spot { at: p.offset.into(), rot: q(p.rot_y_deg, p.rot_x_deg, p.rot_z_deg), size: p.scale }),
-        // Pieces belong to the level: they can be hidden or copied, not moved.
-        Selection::Piece(_) => None,
+        // Placed objects of the level move from where the level has them; its ground does not.
+        Selection::Piece(i) => {
+            let p = pieces.get(i).filter(|p| movable(p))?;
+            let m = scene.level.as_ref()?.moved.get(&i).copied().unwrap_or_default();
+            Some(Spot { at: Vec3::from(m.apply(p).offset), rot: q(m.yaw_deg, m.pitch_deg, m.roll_deg), size: m.scale })
+        }
     }
 }
 
-fn put(scene: &mut Scene, s: Selection, v: Spot) {
+fn put(scene: &mut Scene, pieces: &[MapMeshPlacement], s: Selection, v: Spot) {
     let (y, x, z) = v.rot.to_euler(EulerRot::YXZ);
     let (y, x, z) = (tidy(y), tidy(x), tidy(z));
     match s {
@@ -157,7 +163,16 @@ fn put(scene: &mut Scene, s: Selection, v: Spot) {
                 (p.offset, p.rot_y_deg, p.rot_x_deg, p.rot_z_deg, p.scale) = (v.at.to_array(), y, x, z, v.size);
             }
         }
-        Selection::Piece(_) => {}
+        Selection::Piece(i) => {
+            let (Some(p), Some(level)) = (pieces.get(i), &mut scene.level) else { return };
+            let by = (v.at - Vec3::from(p.offset)).to_array().map(|d| (d * 1000.0).round() / 1000.0);
+            let m = PieceMove { by, yaw_deg: y, pitch_deg: x, roll_deg: z, scale: v.size };
+            if m.is_none() {
+                level.moved.remove(&i);
+            } else {
+                level.moved.insert(i, m);
+            }
+        }
     }
 }
 
@@ -179,7 +194,7 @@ impl Stage {
         if !lens.down && self.view.drag.take().is_some() {
             return true;
         }
-        let Some(now) = spot(project.scene(), self.selection) else { return false };
+        let Some(now) = spot(project.scene(), self.set.pieces(), self.selection) else { return false };
         // A kid's handles sit at its middle, a prop's at its base.
         let lift = if self.selection == Selection::Kid { Vec3::Y * 5.0 * now.size } else { Vec3::ZERO };
         let at = now.at + lift;
@@ -257,7 +272,7 @@ impl Stage {
                 let grab = lens.on_ground(p, at.y).map_or(Vec3::ZERO, |h| h - at);
                 self.view.drag = Some(Drag { grip: g, start: now, from, grab });
                 let rest = self.chosen().into_iter().skip(1);
-                self.view.others = rest.filter_map(|i| Some((i, spot(project.scene(), Selection::Prop(i))?))).collect();
+                self.view.others = rest.filter_map(|i| Some((i, spot(project.scene(), &[], Selection::Prop(i))?))).collect();
             }
         }
         let Some(d) = self.view.drag else { return grip.is_some() && lens.down };
@@ -277,7 +292,8 @@ impl Stage {
             Grip::Ground => {
                 if let Some(h) = lens.on_ground(p, d.start.at.y + lift.y) {
                     let (to, turn) = self.slide(lens, p, project.scene(), h - d.grab - lift, d.start.at);
-                    v.at = to;
+                    // A level object's origin is seldom at its foot, so it keeps its height.
+                    v.at = if matches!(self.selection, Selection::Piece(_)) { Vec3::new(to.x, d.start.at.y, to.z) } else { to };
                     v.rot = turn.unwrap_or(v.rot);
                 }
                 format!("{:.1}, {:.1}", v.at.x, v.at.z)
@@ -304,11 +320,12 @@ impl Stage {
         };
         if lens.down && v != now {
             let scene = project.scene_mut();
-            put(scene, self.selection, v);
+            let pieces = self.set.pieces();
+            put(scene, pieces, self.selection, v);
             // The rest of the selection keeps its arrangement around it.
             let (turn, k) = (v.rot * d.start.rot.inverse(), v.size / d.start.size.max(1e-4));
             for (i, s) in &self.view.others {
-                put(scene, Selection::Prop(*i), Spot { at: v.at + turn * (s.at - d.start.at) * k, rot: turn * s.rot, size: s.size * k });
+                put(scene, &[], Selection::Prop(*i), Spot { at: v.at + turn * (s.at - d.start.at) * k, rot: turn * s.rot, size: s.size * k });
             }
         }
         value_tag(painter, p + egui::vec2(16.0, 14.0), &label);
@@ -438,4 +455,31 @@ pub(super) fn value_tag(painter: &Painter, at: Pos2, text: &str) {
     let r = Rect::from_min_size(at, g.size()).expand2(egui::vec2(6.0, 3.0));
     painter.rect_filled(r, 3.0, p.header.gamma_multiply(0.94));
     painter.galley(at, g, p.text);
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::core::project::LevelRef;
+    use data::scene::LevelPiece;
+
+    #[test]
+    fn handles_move_a_level_object_but_not_its_ground() {
+        let object = MapMeshPlacement { offset: [10.0, 2.0, -4.0], level_piece: Some(LevelPiece::Object(7)), ..Default::default() };
+        let ground = MapMeshPlacement { level_piece: Some(LevelPiece::Terrain(0)), ..Default::default() };
+        let pieces = [object, ground];
+        let mut scene = Scene { level: Some(LevelRef::new("Test")), ..Scene::default() };
+        assert!(spot(&scene, &pieces, Selection::Piece(1)).is_none());
+        let at = spot(&scene, &pieces, Selection::Piece(0)).unwrap();
+        assert_eq!((at.at, at.size), (Vec3::new(10.0, 2.0, -4.0), 1.0));
+        let to = Spot { at: Vec3::new(13.0, 2.0, -4.0), rot: Quat::from_rotation_y(90f32.to_radians()), size: 2.0 };
+        put(&mut scene, &pieces, Selection::Piece(0), to);
+        let m = scene.level.as_ref().unwrap().moved[&0];
+        assert_eq!((m.by, m.yaw_deg, m.scale), ([3.0, 0.0, 0.0], 90.0, 2.0));
+        let back = spot(&scene, &pieces, Selection::Piece(0)).unwrap();
+        assert!((back.at - to.at).length() < 1e-4 && back.rot.dot(to.rot).abs() > 0.99999 && back.size == 2.0);
+        // Dragged back where it was, nothing is kept.
+        put(&mut scene, &pieces, Selection::Piece(0), Spot { at: Vec3::new(10.0, 2.0, -4.0), rot: Quat::IDENTITY, size: 1.0 });
+        assert!(scene.level.as_ref().unwrap().moved.is_empty());
+    }
 }

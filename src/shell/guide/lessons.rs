@@ -358,6 +358,44 @@ pub const GUIDES: &[Guide] = &[
         ],
     },
     Guide {
+        id: "level-pieces",
+        title: "Find, move and hide things in a level",
+        about: "Pick out one tree, rock or candle, go to it, move it or hide it.",
+        section: Section::World,
+        steps: &[
+            Step {
+                title: "Open a level",
+                text: "Click a place in Levels; it takes a moment to load the first time.",
+                at: &[At::Panel("Levels"), At::Tab("Levels")],
+                done: Done::When(|app| app.session.project.scene().level.is_some()),
+            },
+            Step {
+                title: "Find a piece",
+                text: "Scene lists the level's pieces. Open the level's name: things of one kind are one row with their number, which opens. Click a piece, or click it in the picture.",
+                at: &[At::Panel("Scene"), At::Tab("Scene")],
+                done: Done::When(|app| matches!(app.stage.selection, crate::stage::Selection::Piece(_))),
+            },
+            Step {
+                title: "Go to it",
+                text: "Look at brings it into view, and Take the kid there stands the kid beside it. Double-clicking a row in Scene looks at it too.",
+                at: &[At::Named("Take the kid there"), At::Tab("Selected")],
+                done: Done::Read,
+            },
+            Step {
+                title: "Move it",
+                text: "Press {move_tool} or the arrows in the bar over the picture, then drag an arrow or the dot. {turn} turns it and {size} sizes it. The level in the game is not changed.",
+                at: &[At::Starts("Move ("), At::Tab("Selected")],
+                done: Done::Changed(|app| mark(&app.session.project.scene().level.as_ref().map(|l| &l.moved))),
+            },
+            Step {
+                title: "Hide it, or put it back",
+                text: "The eye beside a row hides a piece, and the eye of a group hides every piece in it. Put back returns a moved piece to its place.",
+                at: &[At::Named("Hide"), At::Tab("Selected")],
+                done: Done::Changed(|app| mark(&app.session.project.scene().level.as_ref().map(|l| &l.hidden))),
+            },
+        ],
+    },
+    Guide {
         id: "textures",
         title: "View, paint over and export textures",
         about: "Find a picture, change it, use your own in its place, and save it.",

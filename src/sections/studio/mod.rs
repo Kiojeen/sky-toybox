@@ -15,6 +15,7 @@ pub mod light;
 mod looks;
 pub use looks::{dress_as, dressed};
 mod outfit;
+mod pieces;
 mod place;
 pub mod playback;
 pub mod pose;

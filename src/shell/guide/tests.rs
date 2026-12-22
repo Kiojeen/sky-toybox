@@ -79,6 +79,12 @@ fn every_step_finds_its_control() {
                     w.app.actions.push(Action::ShowTexture(name));
                     w.settle();
                 }
+                if (g.id, i) == ("level-pieces", 1) {
+                    open_level(&mut w);
+                }
+                if (g.id, i) == ("level-pieces", 2) {
+                    pick_piece(&mut w);
+                }
                 if (g.id, i) == ("film-places", 1) && w.app.session.project.film.is_empty() {
                     w.hit("Add this view as a shot");
                     w.settle();
@@ -186,4 +192,60 @@ fn the_places_guide_can_be_followed() {
     w.hit("Finish");
     assert_eq!(at(&w), None);
     assert!(w.app.prefs.seen.contains("guide:film-places"));
+}
+
+/// Opens a level in World and waits for it.
+fn open_level(w: &mut Window) {
+    if w.app.session.project.scene().level.is_none() {
+        w.app.actions.push(Action::UseLevel("Prairie_ButterflyFields".into()));
+    }
+    let start = std::time::Instant::now();
+    while !w.app.stage.set().is_ready() {
+        w.frame();
+        assert!(start.elapsed().as_secs() < 120);
+        std::thread::sleep(std::time::Duration::from_millis(5));
+    }
+    w.settle();
+}
+
+/// Selects a placed object of the open level, as a click on it would.
+fn pick_piece(w: &mut Window) -> usize {
+    let i = w.app.stage.set().pieces().iter().position(crate::stage::level::movable).expect("a placed object");
+    w.app.stage.selection = crate::stage::Selection::Piece(i);
+    w.frames(2);
+    i
+}
+
+/// The level pieces tutorial from its first step to its last, doing what it says.
+#[test]
+fn the_pieces_guide_can_be_followed() {
+    let Some(mut w) = Window::open("guide-level-pieces", SIZES[1].1) else { return };
+    w.settle();
+    w.app.actions.push(Action::Guide("level-pieces"));
+    w.settle();
+    assert_eq!((w.app.section, at(&w)), (Section::World, Some(0)));
+    open_level(&mut w);
+    w.frames(90);
+    assert_eq!(at(&w), Some(1), "a finished step goes on by itself");
+    let i = pick_piece(&mut w);
+    w.frames(90);
+    assert_eq!(at(&w), Some(2));
+    w.tab("Selected");
+    w.settle();
+    w.hit("Take the kid there");
+    w.frames(4);
+    w.hit("Next");
+    assert_eq!(at(&w), Some(3));
+    w.app.session.project.scene_mut().level.as_mut().unwrap().moved.insert(i, crate::core::project::PieceMove { by: [5.0, 0.0, 0.0], ..Default::default() });
+    w.frames(90);
+    assert_eq!(at(&w), Some(4));
+    w.hit("Hide");
+    w.frames(90);
+    assert!(w.app.session.project.scene().level.as_ref().unwrap().hidden.contains(&i));
+    assert!(at(&w).is_none_or(|s| s == 4));
+    if at(&w).is_some() {
+        w.hit("Finish");
+    }
+    assert_eq!(at(&w), None);
+    assert!(w.app.prefs.seen.contains("guide:level-pieces"));
 }

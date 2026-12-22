@@ -351,11 +351,61 @@ pub struct LevelRef {
     /// ice. The game's ice is found by itself.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub icy: bool,
+    /// Pieces the user moved, turned or sized, by load order.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub moved: BTreeMap<usize, PieceMove>,
 }
 
 impl LevelRef {
     pub fn new(id: impl Into<String>) -> Self {
-        Self { id: id.into(), origin: None, hidden: BTreeSet::new(), keep_places: false, icy: false }
+        Self { id: id.into(), origin: None, hidden: BTreeSet::new(), keep_places: false, icy: false, moved: BTreeMap::new() }
+    }
+}
+
+/// How far a level piece is from where the level puts it. The turn and the size are about the
+/// piece's own origin, and the move is in studio units, so it holds wherever the scene's origin
+/// is in the level.
+#[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
+pub struct PieceMove {
+    #[serde(default)]
+    pub by: [f32; 3],
+    #[serde(default)]
+    pub yaw_deg: f32,
+    #[serde(default)]
+    pub pitch_deg: f32,
+    #[serde(default)]
+    pub roll_deg: f32,
+    #[serde(default = "one")]
+    pub scale: f32,
+}
+
+fn one() -> f32 {
+    1.0
+}
+
+impl Default for PieceMove {
+    fn default() -> Self {
+        Self { by: [0.0; 3], yaw_deg: 0.0, pitch_deg: 0.0, roll_deg: 0.0, scale: 1.0 }
+    }
+}
+
+impl PieceMove {
+    /// It leaves the piece where the level has it.
+    pub fn is_none(&self) -> bool {
+        *self == Self::default()
+    }
+
+    /// The piece as the level has it, moved by this.
+    pub fn apply(&self, p: &MapMeshPlacement) -> MapMeshPlacement {
+        let o = p.offset;
+        MapMeshPlacement {
+            offset: [o[0] + self.by[0], o[1] + self.by[1], o[2] + self.by[2]],
+            rot_y_deg: self.yaw_deg,
+            rot_x_deg: self.pitch_deg,
+            rot_z_deg: self.roll_deg,
+            scale: self.scale,
+            ..p.clone()
+        }
     }
 }
 
@@ -517,6 +567,7 @@ pub fn import_old_scene(text: &str, project: &mut Project) -> anyhow::Result<Sce
             hidden: f.hidden_level_meshes.into_iter().collect(),
             keep_places: f.level_origin.is_none(),
             icy: false,
+            moved: BTreeMap::new(),
         }),
         stage: f.map_id,
         style: f.render_style.as_deref().and_then(RenderStyle::from_name).unwrap_or_default(),

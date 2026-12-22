@@ -1,14 +1,14 @@
 //! Everything in the scene as a list: kids, props in groups, and the level's pieces.
 
 use crate::core::Cx;
-use crate::stage::place::{prop_name, pretty_name};
+use crate::stage::place::prop_name;
 use crate::stage::{Selection, Stage};
 use egui::{Rect, vec2};
 use data::scene::SceneGroup;
 use ui::icon::{Icon, icon_button, paint_icon};
 use ui::palette;
 use ui::theme::{Type, height, space};
-use ui::widgets::{fold, hint, paint_text, row, scroll_body, search_field_id};
+use ui::widgets::{hint, paint_text, row, scroll_body};
 
 #[derive(Clone, PartialEq)]
 enum Named {
@@ -20,8 +20,7 @@ enum Named {
 #[derive(Default)]
 pub struct Cast {
     renaming: Option<(Named, String, bool)>,
-    pieces: String,
-    only_hidden: bool,
+    pieces: super::pieces::Pieces,
 }
 
 /// What was asked of a row.
@@ -248,74 +247,12 @@ impl Cast {
     }
 
     fn level(&mut self, ui: &mut egui::Ui, cx: &mut Cx, stage: &mut Stage) {
-        let Some(level) = &cx.session.project.scene().level else { return };
-        let title = cx.lib.level(&level.id).map_or_else(|| level.id.clone(), |l| l.title.clone());
-        let n = stage.set().pieces().len();
-        ui.add_space(space::S);
-        if let Some(level) = &mut cx.session.project.scene_mut().level {
-            ui.checkbox(&mut level.icy, "Icy ground").on_hover_text("When walking as the kid, all the ground is ice, to try the slide anywhere. The game's own ice slides without this.");
-        }
-        fold(ui, &format!("{title} ({n} pieces)"), false, |ui| {
-            if n == 0 {
-                hint(ui, if stage.set().failed().is_some() { "The level did not load." } else { "Loading." });
-                return;
-            }
-            search_field_id(ui, &mut self.pieces, "Search pieces", Some(egui::Id::unique("piece-search")), ui.available_width());
-            ui.add_space(space::XS);
-            let scene = cx.session.project.scene_mut();
-            let Some(level) = &mut scene.level else { return };
-            if !level.hidden.is_empty() {
-                ui.horizontal(|ui| {
-                    ui.checkbox(&mut self.only_hidden, format!("Only the {} hidden", level.hidden.len()));
-                    if ui.button("Show all").clicked() {
-                        level.hidden.clear();
-                        self.only_hidden = false;
-                    }
-                });
-            } else {
-                self.only_hidden = false;
-            }
-            let q = self.pieces.trim().to_lowercase();
-            let pieces = stage.set().pieces();
-            let list: Vec<usize> = (0..n)
-                .filter(|i| !self.only_hidden || level.hidden.contains(i))
-                .filter(|&i| q.is_empty() || pieces[i].mesh_name.to_lowercase().contains(&q) || prop_name(&pieces[i]).to_lowercase().contains(&q))
-                .collect();
-            if list.is_empty() {
-                hint(ui, "No piece by that name.");
-                return;
-            }
-            let mut pick = None;
-            let mut eye = None;
-            let pieces: &[_] = stage.set().pieces();
-            let h = (list.len() as f32 * (height::ROW + 1.0)).min(420.0);
-            egui::ScrollArea::vertical().id_salt("pieces").max_height(h).auto_shrink(false).show_rows(ui, height::ROW, list.len(), |ui, rows| {
-                for k in rows {
-                    let i = list[k];
-                    let name = pieces[i].label.clone().unwrap_or_else(|| pretty_name(&pieces[i].mesh_name));
-                    let on = stage.selection == Selection::Piece(i);
-                    let shown = !level.hidden.contains(&i);
-                    let (r, e) = eye_row(ui, on, None, &name, Some(shown));
-                    if r.clicked() {
-                        pick = Some(i);
-                    }
-                    if e {
-                        eye = Some(i);
-                    }
-                }
-            });
-            if let Some(i) = eye && !level.hidden.remove(&i) {
-                level.hidden.insert(i);
-            }
-            if let Some(i) = pick {
-                stage.selection = Selection::Piece(i);
-            }
-        });
+        self.pieces.show(ui, cx, stage);
     }
 }
 
 /// A row with a name and, when the thing can be hidden, an eye. Returns whether the eye was hit.
-fn eye_row(ui: &mut egui::Ui, on: bool, icon: Option<(Icon, f32)>, name: &str, shown: Option<bool>) -> (egui::Response, bool) {
+pub(super) fn eye_row(ui: &mut egui::Ui, on: bool, icon: Option<(Icon, f32)>, name: &str, shown: Option<bool>) -> (egui::Response, bool) {
     let p = palette();
     let (rect, r) = row(ui, on, height::ROW);
     let eye = Rect::from_center_size(rect.right_center() - vec2(14.0, 0.0), vec2(22.0, 22.0));

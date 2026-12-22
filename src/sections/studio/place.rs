@@ -111,24 +111,70 @@ fn prop(ui: &mut egui::Ui, cx: &mut Cx, stage: &mut Stage, i: usize) {
 fn piece(ui: &mut egui::Ui, cx: &mut Cx, stage: &mut Stage, i: usize) {
     let Some(p) = stage.set().pieces().get(i).cloned() else { return };
     ui.label(Type::Strong.text(prop_name(&p)));
-    hint(ui, "Part of the level. Copy it to move or colour it freely.");
+    let movable = crate::stage::level::movable(&p);
+    hint(ui, if movable {
+        "Part of the level. Move, turn or size it here or with the handles; the level itself is not changed."
+    } else {
+        "Part of the level's ground, which stays where it is. It can be hidden."
+    });
     ui.add_space(space::XS);
-    let hidden = cx.session.project.scene().level.as_ref().is_some_and(|l| l.hidden.contains(&i));
+    let Some(level) = &mut cx.session.project.scene_mut().level else { return };
+    let hidden = level.hidden.contains(&i);
+    if movable {
+        let was = level.moved.get(&i).copied().unwrap_or_default();
+        let mut m = was;
+        let mut at = [p.offset[0] + m.by[0], p.offset[1] + m.by[1], p.offset[2] + m.by[2]];
+        position(ui, &mut at);
+        m.by = [at[0] - p.offset[0], at[1] - p.offset[1], at[2] - p.offset[2]];
+        slider_row(ui, "Turn", &mut m.yaw_deg, TURN, 0.0, ValueFormat::DEGREES);
+        slider_row(ui, "Tilt", &mut m.pitch_deg, TURN, 0.0, ValueFormat::DEGREES);
+        slider_row(ui, "Roll", &mut m.roll_deg, TURN, 0.0, ValueFormat::DEGREES);
+        slider_row(ui, "Size", &mut m.scale, 0.05..=10.0, 1.0, ValueFormat::PERCENT);
+        if m != was {
+            if m.is_none() {
+                level.moved.remove(&i);
+            } else {
+                level.moved.insert(i, m);
+            }
+        }
+    }
+    let moved = level.moved.contains_key(&i);
+    ui.add_space(space::S);
+    let mut go = None;
     ui.horizontal_wrapped(|ui| {
-        if ui.button(if hidden { "Show" } else { "Hide" }).clicked()
-            && let Some(l) = &mut cx.session.project.scene_mut().level
-            && !l.hidden.remove(&i)
-        {
-            l.hidden.insert(i);
+        if ui.button("Look at").on_hover_text("Brings it into view").clicked() {
+            go = Some(Go::Look);
         }
-        if ui.add_enabled(!p.mesh_name.contains(':'), egui::Button::new("Copy into the scene")).clicked() {
-            stage.duplicate_selection(&mut cx.session.project);
+        if ui.button("Take the kid there").on_hover_text("Stands the kid beside it, facing it").clicked() {
+            go = Some(Go::Kid);
         }
-        if ui.button("Look at").clicked() {
-            stage.frame_selection(cx.session.project.scene());
+        if ui.button(if hidden { "Show" } else { "Hide" }).clicked() && !level.hidden.remove(&i) {
+            level.hidden.insert(i);
+        }
+        if moved && ui.button("Put back").on_hover_text("Where the level has it").clicked() {
+            level.moved.remove(&i);
+        }
+        if ui.add_enabled(!p.mesh_name.contains(':'), egui::Button::new("Copy into the scene")).on_hover_text("A prop of the scene's own, to colour freely").clicked() {
+            go = Some(Go::Copy);
         }
     });
+    match go {
+        Some(Go::Copy) => stage.duplicate_selection(&mut cx.session.project),
+        Some(Go::Kid) => {
+            stage.take_kid_to(&mut cx.session.project, i);
+        }
+        Some(Go::Look) => {
+            stage.frame_pieces(&[i]);
+        }
+        None => {}
+    }
     made_of(ui, cx, &p);
+}
+
+enum Go {
+    Look,
+    Kid,
+    Copy,
 }
 
 fn made_of(ui: &mut egui::Ui, cx: &mut Cx, p: &MapMeshPlacement) {

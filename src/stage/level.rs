@@ -2,14 +2,14 @@
 
 use super::exchange::Imports;
 use super::{Selection, Stage};
-use crate::core::project::{LevelRef, Project, Scene};
+use crate::core::project::{LevelRef, PieceMove, Project, Scene};
 use crate::core::jobs::{Job, Jobs};
 use crate::core::Library;
 use egui_wgpu::RenderState;
 use glam::Vec3;
 use data::scene::{LEVEL_SCALE, MapMeshPlacement};
 use render::stage::{PreparedLevel, maps};
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 
 /// The set of one scene as the renderer knows it.
 #[derive(Default)]
@@ -19,8 +19,11 @@ pub struct Set {
     /// Props, then level pieces, as they were last given to the renderer.
     composed: Vec<MapMeshPlacement>,
     /// What `composed` was made from.
-    from: Option<(Vec<MapMeshPlacement>, BTreeSet<usize>, String, bool)>,
+    from: Option<Composed>,
 }
+
+/// What a list for the renderer was made from: props, hidden and moved pieces, stage and bare.
+type Composed = (Vec<MapMeshPlacement>, BTreeSet<usize>, BTreeMap<usize, PieceMove>, String, bool);
 
 struct Level {
     id: String,
@@ -82,12 +85,14 @@ impl Set {
 
     /// The renderer's list and whether it differs from last time.
     pub(super) fn compose(&mut self, scene: &Scene, imports: &Imports, stage: &str, bare: bool) -> bool {
-        let none = BTreeSet::new();
+        let (none, still) = (BTreeSet::new(), BTreeMap::new());
         let hidden = scene.level.as_ref().map_or(&none, |l| &l.hidden);
-        if let Some((props, h, s, b)) = &self.from
+        let moved = scene.level.as_ref().map_or(&still, |l| &l.moved);
+        if let Some((props, h, m, s, b)) = &self.from
             && *b == bare
             && s == stage
             && h == hidden
+            && m == moved
             && *props == scene.props
         {
             return false;
@@ -105,8 +110,14 @@ impl Set {
             Some(Level { state: State::Ready { pieces, .. }, .. }) => pieces.as_slice(),
             _ => &[],
         };
-        self.composed.extend(pieces.iter().enumerate().map(|(i, p)| MapMeshPlacement { visible: !bare && !hidden.contains(&i), ..p.clone() }));
-        self.from = Some((scene.props.clone(), hidden.clone(), stage.to_owned(), bare));
+        self.composed.extend(pieces.iter().enumerate().map(|(i, p)| {
+            let p = match moved.get(&i) {
+                Some(m) if movable(p) => m.apply(p),
+                _ => p.clone(),
+            };
+            MapMeshPlacement { visible: !bare && !hidden.contains(&i), ..p }
+        }));
+        self.from = Some((scene.props.clone(), hidden.clone(), moved.clone(), stage.to_owned(), bare));
         true
     }
 
@@ -139,6 +150,12 @@ impl Set {
         let props = self.composed.len() - self.pieces().len().min(self.composed.len());
         if i < props { Selection::Prop(i) } else { Selection::Piece(i - props) }
     }
+}
+
+/// A placed object of the level, which can be moved. Terrain and cloud banks are drawn as one
+/// with the ground around them and stay where they are.
+pub fn movable(p: &MapMeshPlacement) -> bool {
+    matches!(p.level_piece, Some(data::scene::LevelPiece::Object(_)))
 }
 
 /// Whether a group and everything above it is shown.
@@ -327,6 +344,44 @@ pub fn find_spawn_point(floor_at: impl Fn(f32, f32, f32) -> Option<f32>, near: O
         }
     }
     None
+}
+
+impl Stage {
+    /// The box around some of the level's pieces, as they are drawn now.
+    pub fn pieces_box(&self, pieces: &[usize]) -> Option<(Vec3, Vec3)> {
+        let of: Vec<usize> = pieces.iter().filter_map(|&i| self.set.index_of(Selection::Piece(i))).collect();
+        let bounds = self.render.map_layer_world_bounds().into_iter().filter(|(l, ..)| of.contains(l)).map(|(_, lo, hi)| (lo, hi));
+        bounds.reduce(|a, b| (a.0.min(b.0), a.1.max(b.1)))
+    }
+
+    /// Brings some of the level's pieces into view.
+    pub fn frame_pieces(&mut self, pieces: &[usize]) -> bool {
+        let Some((lo, hi)) = self.pieces_box(pieces) else { return false };
+        self.frame(lo, hi);
+        true
+    }
+
+    /// Stands the active kid on the ground beside a piece, on the side the camera is on and
+    /// facing it, and brings both into view.
+    pub fn take_kid_to(&mut self, project: &mut Project, piece: usize) -> bool {
+        let Some((lo, hi)) = self.pieces_box(&[piece]) else { return false };
+        let middle = (lo + hi) * 0.5;
+        let toward = self.camera.eye() - middle;
+        let out = Vec3::new(toward.x, 0.0, toward.z).normalize_or(Vec3::Z);
+        let reach = ((hi.x - lo.x).abs().max((hi.z - lo.z).abs()) * 0.5).min(400.0);
+        let at = middle + out * (reach + 6.0);
+        // The ground below the top of the piece, so that a kid by a tree does not end up on it.
+        let y = self.render.map_floor_height_at(at.x, at.z, hi.y.max(lo.y + 2.0) + 15.0).unwrap_or(lo.y);
+        let Some(k) = project.scene_mut().active_kid_mut() else { return false };
+        let face = -out;
+        k.at.offset = [at.x, y, at.z];
+        k.at.yaw_deg = (-face.x).atan2(-face.z).to_degrees();
+        (k.at.pitch_deg, k.at.roll_deg) = (0.0, 0.0);
+        let scale = k.at.scale.max(0.4);
+        self.camera.target = Vec3::new(at.x, y, at.z).lerp(middle, 0.35) + Vec3::Y * 7.8 * scale;
+        self.camera.distance = ((hi - lo).length() * 0.9).clamp(30.0 * scale, 400.0);
+        true
+    }
 }
 
 /// Sky, clouds, terrain and distant hills: scenery, not things to pick.

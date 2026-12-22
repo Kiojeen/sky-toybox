@@ -221,12 +221,13 @@ impl Stage {
             }
             Selection::Prop(_) => self.duplicate_chosen(project.scene_mut()),
             Selection::Piece(i) => {
-                let Some(p) = self.set.pieces().get(i) else { return };
+                // As it is drawn, so that a piece that was moved is copied where it is now.
+                let Some(p) = self.set.index_of(Selection::Piece(i)).and_then(|k| self.set.composed().get(k)) else { return };
                 if p.mesh_name.contains(':') {
                     self.notes.push(Ok("Terrain and clouds belong to the level and cannot be copied".into()));
                     return;
                 }
-                let mut p = MapMeshPlacement { level_piece: None, ..p.clone() };
+                let mut p = MapMeshPlacement { level_piece: None, visible: true, ..p.clone() };
                 p.offset[0] += 3.0;
                 let scene = project.scene_mut();
                 scene.props.push(p);

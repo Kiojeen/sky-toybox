@@ -434,3 +434,62 @@ fn the_flying_poses_one_by_one() {
         b.shot(&show, &format!("pose-{}", name.replace(' ', "_")));
     }
 }
+
+#[test]
+fn a_level_piece_moves_turns_and_goes_back() {
+    let Some(mut b) = bench("stage piece moves") else { return };
+    b.frame(0.016);
+    b.load_level("CandleSpace");
+    let pieces = b.stage.set().pieces().to_vec();
+    // The biggest placed object that is drawn, so that its box is easy to follow.
+    let size = |i: usize| b.stage.pieces_box(&[i]).map_or(0.0, |(lo, hi)| (hi - lo).length());
+    let i = (0..pieces.len()).filter(|&i| level::movable(&pieces[i]) && size(i) > 2.0 && size(i) < 200.0).max_by(|&a, &c| size(a).total_cmp(&size(c))).expect("a placed object");
+    let (lo, hi) = b.stage.pieces_box(&[i]).unwrap();
+    let show = b.frame(0.016);
+    let before = b.shot(&show, "piece-before");
+
+    let level = b.project.scene_mut().level.as_mut().unwrap();
+    level.moved.insert(i, crate::core::project::PieceMove { by: [20.0, 0.0, 0.0], ..Default::default() });
+    let show = b.frame(0.016);
+    let (lo2, hi2) = b.stage.pieces_box(&[i]).unwrap();
+    assert!((lo2 - lo - Vec3::X * 20.0).length() < 0.05 && (hi2 - hi - Vec3::X * 20.0).length() < 0.05, "{lo} {hi} -> {lo2} {hi2}");
+    let k = b.stage.set().index_of(Selection::Piece(i)).unwrap();
+    assert_eq!(b.stage.set().composed()[k].offset[0], pieces[i].offset[0] + 20.0);
+    b.stage.selection = Selection::Piece(i);
+    assert!(b.stage.frame_pieces(&[i]));
+    let show2 = b.frame(0.016);
+    let moved = b.shot(&show2, "piece-moved");
+    assert_ne!(before, moved);
+    let _ = show;
+
+    // A quarter turn about its own origin swaps the box's width and depth.
+    let level = b.project.scene_mut().level.as_mut().unwrap();
+    level.moved.insert(i, crate::core::project::PieceMove { yaw_deg: 90.0, ..Default::default() });
+    b.frame(0.016);
+    let (lo3, hi3) = b.stage.pieces_box(&[i]).unwrap();
+    let (a, c) = (hi - lo, hi3 - lo3);
+    assert!((a.x - c.z).abs() < 0.1 && (a.z - c.x).abs() < 0.1 && (a.y - c.y).abs() < 0.1, "{a} {c}");
+
+    // The kid is taken beside it, on the ground and facing it.
+    assert!(b.stage.take_kid_to(&mut b.project, i));
+    let kid = Vec3::from(b.project.kid().unwrap().at.offset);
+    let middle = (lo3 + hi3) * 0.5;
+    let flat = |v: Vec3| Vec3::new(v.x, 0.0, v.z);
+    let reach = (c.x.max(c.z)) * 0.5;
+    assert!(flat(kid - middle).length() > reach && flat(kid - middle).length() < reach + 7.0, "{kid} {middle}");
+    let yaw = b.project.kid().unwrap().at.yaw_deg.to_radians();
+    let facing = Vec3::new(-yaw.sin(), 0.0, -yaw.cos());
+    assert!(facing.dot(flat(middle - kid).normalize()) > 0.99);
+
+    // Put back, it is where the level has it.
+    b.project.scene_mut().level.as_mut().unwrap().moved.clear();
+    b.frame(0.016);
+    let (lo4, hi4) = b.stage.pieces_box(&[i]).unwrap();
+    assert!((lo4 - lo).length() < 0.01 && (hi4 - hi).length() < 0.01);
+    // Moves are kept in the project file.
+    let mut m = LevelRef::new("CandleSpace");
+    m.moved.insert(3, crate::core::project::PieceMove { by: [1.0, 2.0, 3.0], scale: 2.0, ..Default::default() });
+    let text = serde_json::to_string(&m).unwrap();
+    assert_eq!(serde_json::from_str::<LevelRef>(&text).unwrap(), m);
+    assert!(!serde_json::to_string(&LevelRef::new("CandleSpace")).unwrap().contains("moved"));
+}
