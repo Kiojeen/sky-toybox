@@ -114,7 +114,8 @@ impl Panel for M {
 }
 
 const SPACES_DOCK: &str = "spaces-1";
-const MEMORIES_DOCK: &str = "memories-1";
+// "memories-1" had the emotes in a half-height panel under the step.
+const MEMORIES_DOCK: &str = "memories-2";
 
 fn spaces_layout() -> DockLayout<P> {
     DockLayout {
@@ -128,7 +129,7 @@ fn spaces_layout() -> DockLayout<P> {
 fn memories_layout() -> DockLayout<M> {
     DockLayout {
         left: Side::new(316.0, [Stack::new([M::Steps, M::Memories])]),
-        right: Side::new(316.0, [Stack::new([M::Step]), Stack::new([M::Emotes])]),
+        right: Side::new(316.0, [Stack::new([M::Emotes, M::Step])]),
         bottom: Side { collapsed: true, ..Side::new(132.0, []) },
         floats: Vec::new(),
     }

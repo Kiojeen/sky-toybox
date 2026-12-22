@@ -450,6 +450,10 @@ impl Memories {
                     continue;
                 }
                 let dot = Rect::from_center_size(at, vec2(20.0, 20.0));
+                // A mark behind a side panel is neither drawn nor clicked.
+                if !ui.clip_rect().contains_rect(dot) {
+                    continue;
+                }
                 let r = ui.interact(dot, ui.scope_id().with(("spot", i)), Sense::click());
                 painter.circle(at, 10.0, if r.hovered() { p.widget_hover } else { p.region }, Stroke::new(1.5, p.accent));
                 painter.text(at, Align2::CENTER_CENTER, (i + 1).to_string(), Type::Caption.font(), p.text);
