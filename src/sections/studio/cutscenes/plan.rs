@@ -440,6 +440,15 @@ fn sound_clip(names: &EventSounds, index: &audio::bank::AudioIndex, event: &str,
 /// A kid standing in for a character: dressed as the spirit the level names, or in the pieces the
 /// object lists, where the level puts it.
 #[allow(clippy::too_many_arguments)]
+/// A kid's size in the measure of the characters' `scale`: the players' own kids the game keeps
+/// among its characters (176 of them) have 2.4 to 2.8, while most spirits have 3 to 5.6. Taken
+/// as a kid's size, those made spirits three to five times as tall as a kid and filled the
+/// picture.
+const KID_SCALE: f32 = 2.6;
+/// The smallest and largest a stand-in is, as a share of a kid. A few later spirits have 0.3 to
+/// 1.2, which by the same measure would be a fraction of a kid; they are small, not that small.
+const SIZES: (f32, f32) = (0.75, 2.2);
+
 fn guest(n: usize, node: usize, def: &str, c: Option<&Character>, focus: Option<Vec3>, to_studio: Mat4, scale: f32, lib: &Library, world: Option<&data::world::World>) -> Guest {
     let mut kid = Kid { id: GUEST_IDS - n as u64, ..Kid::default() };
     let spirit = world.and_then(|w| w.spirit(def));
@@ -454,8 +463,9 @@ fn guest(n: usize, node: usize, def: &str, c: Option<&Character>, focus: Option<
         dressed = true;
     }
     let name = spirit.map(|s| s.name.clone()).filter(|n| !n.is_empty()).unwrap_or_else(|| if def.is_empty() { format!("Character {}", n + 1) } else { data::world::source::words(def) });
-    // The object's own size where it changes it, else the spirit's.
-    let size = c.map(|c| c.scale).filter(|s| (s - 1.0).abs() > 0.01).or(spirit.map(|s| s.scale)).unwrap_or(1.0).clamp(0.3, 4.0);
+    // The object's own size where it changes it, else the spirit's, in the game's measure of
+    // which a kid has about `KID_SCALE`.
+    let size = c.map(|c| c.scale).filter(|s| (s - 1.0).abs() > 0.01).or(spirit.map(|s| s.scale)).map_or(1.0, |s| (s / KID_SCALE).clamp(SIZES.0, SIZES.1));
     kid.at.scale = scale * size;
     if let Some(c) = c {
         let pos = to_studio.transform_point3(start(c, focus));

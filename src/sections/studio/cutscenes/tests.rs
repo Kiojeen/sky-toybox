@@ -246,6 +246,7 @@ fn the_games_timelines_are_mostly_shown() {
     let (mut with_cast, mut cast_seen, mut unseen_guests, mut crowded) = (0, 0, 0, 0);
     let (mut cues, mut music, mut placed, mut far) = (0, 0, 0, 0);
     let mut looks = std::collections::BTreeMap::<&str, usize>::new();
+    let mut sizes: Vec<f32> = Vec::new();
     let mut out = super::plan::LeftOut::default();
     for info in infos.iter() {
         let level = data::game::level::Level::load(info).expect("loads");
@@ -261,6 +262,7 @@ fn the_games_timelines_are_mostly_shown() {
             acts += plan.player.cues.len() + plan.guests.iter().map(|g| g.track.cues.len()).sum::<usize>();
             guests += plan.guests.len();
             plain += plan.guests.iter().filter(|g| !g.dressed).count();
+            sizes.extend(plan.guests.iter().map(|g| g.kid.at.scale));
             sounds += plan.sounds.iter().map(|s| s.clips.len()).sum::<usize>();
             words += plan.captions.len();
             let acting = t.steps.iter().any(|s| matches!(&s.what, What::Emote { who: Who::Npc { .. }, .. } | What::Anim { who: Who::Npc { .. }, .. } | What::Move { who: Who::Npc { .. }, .. } | What::Turn { who: Who::Npc { .. }, .. }));
@@ -310,6 +312,11 @@ fn the_games_timelines_are_mostly_shown() {
     eprintln!("{cameras} cameras, {shown} switches of the level, {acts} emotes and clips played ({by_npc} steps of characters' emotes and clips)");
     eprintln!("{guests} stand-ins, {plain} of them in the first outfit; {sounds} sounds, {words} lines of words");
     eprintln!("left out: {out:?}");
+    sizes.sort_by(f32::total_cmp);
+    let share = |k: f32| sizes.iter().filter(|s| **s >= k).count();
+    eprintln!("stand-ins as tall as a kid or more: {}, half as tall again: {}, twice: {}; middle {:.2}", share(0.99), share(1.5), share(2.0), sizes[sizes.len() / 2]);
+    // Spirits taken three to five times as tall as a kid filled the picture.
+    assert!(sizes.iter().all(|s| (0.7..=2.25).contains(s)), "{:?} to {:?}", sizes.first(), sizes.last());
     eprintln!("{cast_seen} of {with_cast} timelines whose characters act show a stand-in, {crowded} have more than there is room for; {unseen_guests} stand-ins never seen");
     eprintln!("{music} of {cues} pieces of music found; words by look: {looks:?}");
     eprintln!("{far} of {placed} stand-ins first seen more than 60 m from every camera of their timeline");
@@ -465,7 +472,13 @@ fn cut_scene_frame_times() {
         }
     })
     .say("starting to play");
-    Times::take(&mut w, 240, |_, _| ()).say("playing");
+    // Pictures on the way, outside the frames timed.
+    Times::take(&mut w, 240, |w, i| {
+        if i % 60 == 30 {
+            w.shot(&format!("cut-scene-timed-{i}"));
+        }
+    })
+    .say("playing");
     w.hit("Pause");
     w.frames(3);
     Times::take(&mut w, 120, |_, _| ()).say("paused");
