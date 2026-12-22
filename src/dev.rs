@@ -145,6 +145,11 @@ impl Window {
         self.frames(2);
     }
 
+    /// Gives the next frame an event, without running it.
+    pub fn queue(&mut self, e: Event) {
+        self.events.push(e);
+    }
+
     pub fn point(&mut self, at: impl Into<Pos2>) {
         self.events.push(Event::PointerMoved(at.into()));
         self.frames(2);
@@ -431,10 +436,10 @@ fn world_at_every_size() {
 }
 
 /// Frame times in milliseconds: what the app does, then how long the graphics card takes after.
-struct Times(Vec<(f64, f64)>);
+pub(crate) struct Times(Vec<(f64, f64)>);
 
 impl Times {
-    fn take(w: &mut Window, frames: usize, mut each: impl FnMut(&mut Window, usize)) -> Self {
+    pub(crate) fn take(w: &mut Window, frames: usize, mut each: impl FnMut(&mut Window, usize)) -> Self {
         let mut out = Vec::new();
         for i in 0..frames {
             each(w, i);
@@ -449,7 +454,7 @@ impl Times {
         Self(out)
     }
 
-    fn say(&self, what: &str) {
+    pub(crate) fn say(&self, what: &str) {
         let of = |f: fn(&(f64, f64)) -> f64| {
             let mut v: Vec<f64> = self.0.iter().map(f).collect();
             v.sort_by(f64::total_cmp);

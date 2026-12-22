@@ -185,6 +185,28 @@ fn a_cut_scene_plays_on_the_stage_and_gives_it_back() {
     w.app.sections.studio.panels.cutscenes.player.as_mut().unwrap().seek(24.0);
     w.frames(6);
     w.shot("cut-scenes-middle");
+    // Paused on the game's camera, the user's hand leaves the picture alone: it would be put back
+    // the next frame, and the picture would shake.
+    w.hit("Pause");
+    w.frames(2);
+    let p = w.app.sections.studio.panels.cutscenes.player.as_ref().unwrap();
+    assert!(p.holds_view, "the game's camera has the picture 24 s in");
+    let r = p.drawn_in().expect("drawn");
+    let eye = w.app.stage.camera.eye();
+    let button = |pos, pressed| egui::Event::PointerButton { pos, button: egui::PointerButton::Primary, pressed, modifiers: egui::Modifiers::NONE };
+    w.point(r.center());
+    w.queue(button(r.center(), true));
+    w.frame();
+    // The picture as drawn in each frame of the drag.
+    let mut moved = 0.0f32;
+    for i in 1..=8 {
+        w.queue(egui::Event::PointerMoved(r.center() + egui::vec2(20.0 * i as f32, 5.0 * i as f32)));
+        w.frame();
+        moved = moved.max(w.app.stage.camera.eye().distance(eye));
+    }
+    w.queue(button(r.center() + egui::vec2(160.0, 40.0), false));
+    w.frames(2);
+    assert!(moved < 1e-3, "the hand moved the timeline's camera by {moved}");
     // Nothing of it is in the project.
     assert_eq!(serde_json::to_string(&w.app.session.project.scene().kids).unwrap(), project);
 
@@ -420,4 +442,33 @@ fn a_title_card_shows_in_the_middle() {
     let band = egui::Rect::from_center_size(egui::pos2(rect.center().x, rect.top() + rect.height() * 0.42), egui::vec2(rect.width() * 0.5, rect.height() * 0.08));
     let share = white_in(&shot, band, ppp);
     assert!(share > 0.02, "{share} of the middle is the title's white");
+}
+
+/// Prints how long frames take with a cut scene chosen, playing and paused: half, 95 in 100, and
+/// the longest, in milliseconds.
+#[test]
+#[ignore = "measures"]
+fn cut_scene_frame_times() {
+    use crate::dev::Times;
+    let Some(mut w) = Window::open("cut-scene frame times", SIZES[1].1) else { return };
+    // `TOYBOX_TIMELINE` is the level and the timeline, as `Rain_Cave/Good to see you`.
+    let which = std::env::var("TOYBOX_TIMELINE").unwrap_or_else(|_| "Prairie_ButterflyFields/Intro (AP15)".into());
+    let (level, name) = which.split_once('/').expect("level/timeline");
+    open_timeline(&mut w, level, name);
+    w.settle();
+    Times::take(&mut w, 120, |_, _| ()).say("chosen, not playing");
+    let at = w.find("Play").expect("a play button");
+    w.point(at);
+    Times::take(&mut w, 60, |w, i| {
+        if i < 2 {
+            w.queue(egui::Event::PointerButton { pos: at, button: egui::PointerButton::Primary, pressed: i == 0, modifiers: egui::Modifiers::NONE });
+        }
+    })
+    .say("starting to play");
+    Times::take(&mut w, 240, |_, _| ()).say("playing");
+    w.hit("Pause");
+    w.frames(3);
+    Times::take(&mut w, 120, |_, _| ()).say("paused");
+    let p = w.app.sections.studio.panels.cutscenes.player.as_ref().expect("a player");
+    println!("{} stand-ins, {} sounds", p.plan.guests.len(), p.plan.sounds.len());
 }

@@ -19,7 +19,7 @@ use render::camera::{OrbitCamera, focal_mm_to_fov, fov_to_focal_mm};
 use render::stage::Finish;
 
 /// How long one thing a kid does takes to hand over to the next, in seconds.
-const FADE: f32 = 0.3;
+pub(crate) const FADE: f32 = 0.3;
 /// Slower than this along its path, a kid stands.
 pub(crate) const STANDS: f32 = 0.35;
 /// Where a kid's eyes are, for cameras that look at it.

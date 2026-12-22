@@ -218,6 +218,11 @@ impl CutScenes {
         self.player.is_some()
     }
 
+    /// The timeline's camera has the picture now.
+    pub fn holds_view(&self) -> bool {
+        self.player.as_ref().is_some_and(|p| p.holds_view)
+    }
+
     pub fn is_playing(&self) -> bool {
         self.player.as_ref().is_some_and(|p| p.playing)
     }

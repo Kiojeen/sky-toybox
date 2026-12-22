@@ -272,7 +272,9 @@ impl Pane for Studio {
         props::take_files(cx, stage);
         let frozen = panels.capture.frozen(&cx.session.project);
         let recording = frozen.is_some();
-        let opts = ViewOpts { tools: !recording, pose: pose::posing(&cx.session.project), steer: !recording, actor: None, show: frozen };
+        // The user's hand would fight a timeline's camera, which puts it back every frame.
+        let steer = !recording && !panels.cutscenes.holds_view();
+        let opts = ViewOpts { tools: !recording, pose: pose::posing(&cx.session.project), steer, actor: None, show: frozen };
         let out = stage.view(&mut view, cx, opts);
         panels.cutscenes.overlay(&view, out.rect, &stage.camera);
         if dock.is_showing(P::Capture) {

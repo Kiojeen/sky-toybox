@@ -84,22 +84,24 @@ pub fn paint(painter: &Painter, view: &View, captions: &[Caption], t: f32) {
     let painter = painter.with_clip_rect(view.rect);
     for c in captions {
         let a = alpha(c, t);
-        if a <= 0.0 {
-            continue;
+        if a > 0.0 {
+            one(&painter, view, c, a, c.typed.then(|| ((t - c.at) / TYPING).max(0.0) as usize));
         }
-        let shown = c.typed.then(|| ((t - c.at) / TYPING).max(0.0) as usize);
-        match &c.look {
-            Look::Bubble { clamp } => match c.who.as_ref().and_then(|w| (view.head)(w)) {
-                Some(at) if *clamp || view.rect.contains(at) => bubble(&painter, view.rect, c, at, a, shown),
-                // Off the screen, or no one stands in for the speaker: a line at the foot instead.
-                _ if *clamp || c.who.is_none() => subtitle(&painter, view.rect, c, a, shown),
-                _ => {}
-            },
-            Look::Subtitle => subtitle(&painter, view.rect, c, a, shown),
-            Look::Hint => hint(&painter, view.rect, c, a, shown),
-            Look::Title => title(&painter, view.rect, c, a),
-            Look::Placed(p) => placed(&painter, view, c, p, a, shown),
-        }
+    }
+}
+
+fn one(painter: &Painter, view: &View, c: &Caption, a: f32, shown: Option<usize>) {
+    match &c.look {
+        Look::Bubble { clamp } => match c.who.as_ref().and_then(|w| (view.head)(w)) {
+            Some(at) if *clamp || view.rect.contains(at) => bubble(painter, view.rect, c, at, a, shown),
+            // Off the screen, or no one stands in for the speaker: a line at the foot instead.
+            _ if *clamp || c.who.is_none() => subtitle(painter, view.rect, c, a, shown),
+            _ => {}
+        },
+        Look::Subtitle => subtitle(painter, view.rect, c, a, shown),
+        Look::Hint => hint(painter, view.rect, c, a, shown),
+        Look::Title => title(painter, view.rect, c, a),
+        Look::Placed(p) => placed(painter, view, c, p, a, shown),
     }
 }
 
