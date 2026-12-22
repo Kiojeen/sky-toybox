@@ -253,13 +253,14 @@ struct Placed<'a> {
     uploads: Vec<(TexId, Result<Upload>)>,
     meshes: Vec<MeshData>,
     /// (index into `level.objects`, mesh, textures) of everything visible.
-    objects: Vec<(usize, usize, [TexId; 4])>,
+    objects: Vec<(usize, usize, [TexId; 6])>,
     ocean_normal: TexId,
     missing_meshes: usize,
 }
 
 fn load_placed<'a>(install: &'a GameInstall, info: &LevelInfo, bc_supported: bool, progress: &Progress) -> Result<Placed<'a>> {
-    let level = Level::load(info)?;
+    let mut level = Level::load(info)?;
+    level.apply_shaders(&install.shaders);
     Part::new(progress, LEVEL, 1).step();
     progress.check_cancelled()?;
     say(progress, "Loading meshes and textures");
@@ -291,15 +292,19 @@ fn load_placed<'a>(install: &'a GameInstall, info: &LevelInfo, bc_supported: boo
         slot_of_name.insert(name, slot);
     }
     let mesh_jobs = jobs.len();
-    let object_textures: Vec<[TexId; 4]> = visible
+    let object_textures: Vec<[TexId; 6]> = visible
         .iter()
         .map(|&i| {
             let p = &level.objects[i].params;
+            // `NO_UV` shaders read no texture, whatever the material names.
+            let diffuse1 = p.diffuse1.as_deref().filter(|_| !p.defines.is_some_and(|d| d.no_uv));
             [
-                textures.get(p.diffuse1.as_deref(), TEX_WHITE),
+                textures.get(diffuse1, TEX_WHITE),
                 textures.get(p.diffuse2.as_deref(), TEX_WHITE),
                 textures.get(p.normal.as_deref(), TEX_FLAT_NORMAL),
                 textures.get(p.light.as_deref(), TEX_WHITE),
+                textures.get(p.cham_tex.as_deref(), TEX_WHITE),
+                textures.get(p.noise.as_deref(), TEX_BLACK),
             ]
         })
         .collect();
@@ -357,7 +362,7 @@ struct Lit {
     piece: Option<(u8, Vec<TerrainVertex>)>,
 }
 
-fn light_object(level: &Level, baked: Option<&BakedLevel>, meshes: &[MeshData], (i, mesh, textures): (usize, usize, [TexId; 4])) -> Lit {
+fn light_object(level: &Level, baked: Option<&BakedLevel>, meshes: &[MeshData], (i, mesh, textures): (usize, usize, [TexId; 6])) -> Lit {
     let o = &level.objects[i];
     let md = &meshes[mesh];
     let light = baked

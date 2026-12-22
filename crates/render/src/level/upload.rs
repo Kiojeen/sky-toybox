@@ -114,7 +114,7 @@ impl GpuScene {
         for &i in before.iter().chain(selected) {
             let flag = if selected.contains(&i) { FLAG_SELECTED } else { 0 };
             if let Some(o) = self.object_data.get_mut(i) {
-                o.info[1] = flag;
+                o.info[1] = (o.info[1] & !FLAG_SELECTED) | flag;
                 write_entry(queue, &self.objects_buf, i, o);
             }
             if let Some(p) = self.pieces.get(&i) {
@@ -220,7 +220,7 @@ impl LevelRenderer {
             mesh_ranges.push((v..vertex_at, i..index_at));
         }
         let mut tex_groups = Vec::new();
-        let mut group_index: HashMap<[usize; 4], usize> = HashMap::new();
+        let mut group_index: HashMap<[usize; 6], usize> = HashMap::new();
         let mut object_data = Vec::with_capacity(scene.objects.len());
         let mut draws = Vec::with_capacity(scene.objects.len());
         for (i, o) in scene.objects.iter().enumerate() {
@@ -276,7 +276,7 @@ impl LevelRenderer {
             mesh_vertices: make.joined("mesh vertices", U::VERTEX, scene.meshes.iter().map(|m| bytemuck::cast_slice(&m.vertices)))?,
             mesh_indices: make.joined("mesh indices", U::INDEX, scene.meshes.iter().map(|m| bytemuck::cast_slice(&m.indices)))?,
             lights: make.joined("baked light", U::VERTEX, scene.objects.iter().map(|o| bytemuck::cast_slice(&o.light)))?,
-            frame_bg: frame::bind_group(device, &self.layouts.frame, &self.frame_buf, &self.sampler, &objects_buf, &layers_buf),
+            frame_bg: frame::bind_group(device, &self.layouts.frame, &self.frame_buf, &self.sampler, &objects_buf, &layers_buf, &self.lum_last_view),
             objects_buf,
             object_data,
             layers_buf,
@@ -359,13 +359,18 @@ fn material(placed: &PlacedObject, masks: u32) -> (ObjectGpu, ShaderFamily) {
     if tint.max_element() <= 0.0 {
         tint = Vec4::ONE;
     }
-    // The alpha card shaders (LitAlphaColor, UnlitAlphaColor...) colour by u_diffuseColor. The
-    // plain and the two-texture ones are given one too, and do not read it.
+    // The shaders built with `COLOR_UNIFORM` multiply their colour by u_diffuseColor; the level
+    // editor gives the others one too, and they do not read it. Without the game's list of shaders
+    // the name says: the alpha card shaders (LitAlphaColor, UnlitAlphaColor...) read it, the plain
+    // and the two-texture ones do not.
     let ignores_colour = matches!(placed.shader.as_str(), "LitAlpha" | "UnlitAlpha" | "LitAlphaDual" | "UnlitAlphaDual");
+    let coloured = match p.defines {
+        Some(d) => d.colour,
+        None => (blends || unlit_cutout) && !ignores_colour,
+    };
     if p.color.is_none()
         && let Some(c) = p.diffuse_color
-        && (blends || unlit_cutout)
-        && !ignores_colour
+        && coloured
     {
         tint = c.truncate().max(Vec3::ZERO).extend(1.0);
     }
@@ -386,19 +391,29 @@ fn material(placed: &PlacedObject, masks: u32) -> (ObjectGpu, ShaderFamily) {
         s if blends && see_through => 2 + u32::from(s.ends_with("Dual")),
         _ => 0,
     };
+    // `SELF_LIT` shaders let bright parts glow. Those of `Mesh.frag` also make the vertices marked
+    // as glowing shine, in their own colour, and scale it all by u_glowIntensity (0 meaning 1).
+    let self_lit = p.defines.map_or(blends && see_through, |d| d.self_lit);
+    let mesh_glow = p.defines.is_some_and(|d| d.mesh);
+    let intensity = if mesh_glow && p.glow_intensity != 0.0 { p.glow_intensity.max(0.0) } else { 1.0 };
+    let dazzle = p.defines.is_some_and(|d| d.dazzle);
+    let flags = if self_lit { FLAG_SELF_LIT } else { 0 } | if mesh_glow { FLAG_MESH_GLOW } else { 0 } | if dazzle { FLAG_CHAM } else { 0 };
     let mut object = ObjectGpu {
         model: placed.transform.to_cols_array_2d(),
         params: [p.diffuse1_scale, p.normal_scale, p.diffuse2_offset.x, p.diffuse2_offset.y],
         tint: tint.to_array(),
-        info: [family_code(shaded_as), 0, kind, masks],
+        info: [family_code(shaded_as), flags, kind, masks],
         anim: [p.uv_scroll.x, p.uv_scroll.y, 1.0 - p.alpha_fade, 0.0],
         fade: {
             let far = p.fading.unwrap_or_default();
             [p.scatter, p.softness.map_or(0.0, |s| 1.0 + s), far.x, far.y]
         },
-        glow: p.self_lit.extend(p.beam_fade.unwrap_or(0.0)).to_array(),
+        glow: [p.self_lit.x, p.self_lit.y * intensity, p.self_lit.z, p.beam_fade.unwrap_or(0.0)],
         uv: [1.0 + p.uv_scale.x, 1.0 + p.uv_scale.y, p.uv_offset.x, p.uv_offset.y],
         uv2: [p.uv_offset2.x, p.uv_offset2.y, p.uv_scroll2.x, p.uv_scroll2.y],
+        shine: p.glow_colour.extend(p.glow_adapt * intensity).to_array(),
+        cham: (p.cham_colour * (1.0 + 7.0 * p.cham_gain)).extend(p.cham_amount).to_array(),
+        cham_tex: [1.0 + p.cham_tex_intensity, 0.0, 0.0, 0.0],
     };
     let family = if unlit_alpha { ShaderFamily::Translucent } else { placed.family };
     let family = special(&mut object, p, family, placed.mesh == data::game::flames::CARD);
@@ -423,6 +438,12 @@ fn single_flames(points: impl Iterator<Item = Vec3>) -> Vec<(Vec3, Vec3)> {
 
 /// `info.y` of an object whose colour has its opacity in it.
 const FLAG_READY: u32 = 2;
+/// `info.y` of an object whose bright parts glow (`SELF_LIT`).
+const FLAG_SELF_LIT: u32 = 4;
+/// `info.y` of an object drawn by the game's `Mesh.frag`, whose glow takes the glowing vertices.
+const FLAG_MESH_GLOW: u32 = 8;
+/// `info.y` of a `DAZZLECHAM` object, which turns into a picture of its own.
+const FLAG_CHAM: u32 = 16;
 /// `info.z` of a flame of the level's own, on a card that turns to the camera.
 const FLAME_CARD: u32 = 15;
 
@@ -643,6 +664,31 @@ mod tests {
         for s in ["MeshSh", "LitAlphaTest", "CloudCard"] {
             assert!(material(&placed(s), 0).0.info[2] < 2, "{s}");
         }
+    }
+
+    /// With the game's own switches, an opaque surface takes its colour and glows when its shader
+    /// says so, whatever its name.
+    #[test]
+    fn the_shaders_switches_decide() {
+        use data::game::shaders::Defines;
+        let with = |shader: &str, defines: Defines| {
+            let mut p = placed(shader);
+            p.params.defines = Some(defines);
+            p.params.self_lit = Vec3::new(0.5, 1.0, 0.0);
+            p.params.glow_intensity = 2.0;
+            p.params.cham_amount = 1.2;
+            material(&p, 0).0
+        };
+        let sl = with("MeshSl", Defines { colour: true, self_lit: true, mesh: true, ..Defines::default() });
+        assert_eq!(sl.tint[..3], [0.2, 0.4, 0.6]);
+        assert_eq!(sl.info[1] & (FLAG_SELF_LIT | FLAG_MESH_GLOW | FLAG_CHAM), FLAG_SELF_LIT | FLAG_MESH_GLOW);
+        assert_eq!(sl.glow[1], 2.0, "u_glowIntensity scales the glow of Mesh.frag");
+        let plain = with("Mesh", Defines { mesh: true, ..Defines::default() });
+        assert_eq!((plain.tint, plain.info[1] & FLAG_SELF_LIT), ([1.0; 4], 0));
+        let lit = with("DirectionalLighting", Defines { self_lit: true, ..Defines::default() });
+        assert_eq!((lit.info[1] & FLAG_MESH_GLOW, lit.glow[1]), (0, 1.0), "no glowing vertices, no intensity");
+        let cham = with("ChamAlpha", Defines { dazzle: true, ..Defines::default() });
+        assert_eq!((cham.info[1] & FLAG_CHAM, cham.cham[3]), (FLAG_CHAM, 1.2));
     }
 
     #[test]

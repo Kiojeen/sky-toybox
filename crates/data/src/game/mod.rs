@@ -12,6 +12,7 @@
 //! * [`ktx`]: `.ktx` textures: GPU upload prep and CPU decoding.
 //! * [`texture`]: every mip/layer of a `.ktx`, formats, channels, `ImageDefs`,
 //!   UI atlas sprites, a texture catalog with usage, PNG export.
+//! * [`shaders`]: `ShaderDefs.lua`, what each material shader is compiled to do.
 //! * [`progress`]: progress/cancel shared with a background loader.
 
 pub mod baked;
@@ -25,9 +26,13 @@ pub mod mesh;
 pub mod meshopt;
 pub mod plants;
 pub mod progress;
+pub mod shaders;
 pub mod terrain;
 pub mod texture;
 pub mod tgcl;
+
+#[cfg(test)]
+mod audit;
 
 pub use install::{GameInstall, LevelInfo};
 pub use progress::Progress;

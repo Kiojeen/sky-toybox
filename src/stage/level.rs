@@ -300,7 +300,6 @@ fn load(gpu: &RenderState, lib: &Library, want: &LevelRef, ctx: &egui::Context, 
     let Some(info) = install.level(&want.id).cloned() else {
         return Some(Err(format!("This copy of Sky has no level called {}.", want.id)));
     };
-    let textures = lib.world_textures.clone();
     let origin = match want.origin {
         Some(p) => maps::LevelOrigin::At(p),
         None if want.keep_places => maps::LevelOrigin::LegacyHub,
@@ -310,7 +309,7 @@ fn load(gpu: &RenderState, lib: &Library, want: &LevelRef, ctx: &egui::Context, 
     let bc = device.features().contains(wgpu::Features::TEXTURE_COMPRESSION_BC);
     let label = format!("Loading {}", info.title);
     Some(Ok(Job::start(jobs, ctx, label, move |progress| {
-        let loaded = maps::load_sky_level(&install, &info, &catalog, &textures, origin, bc, progress)?;
+        let loaded = maps::load_sky_level(&install, &info, &catalog, origin, bc, progress)?;
         anyhow::ensure!(!loaded.placements.is_empty(), "it has no pieces");
         PreparedLevel::new(&device, &queue, &want.id, loaded, |i| want.hidden.contains(&i), progress)
     })))

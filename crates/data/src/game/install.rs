@@ -162,6 +162,8 @@ pub struct GameInstall {
     mesh_sources: HashMap<String, String>,
     image_sources: HashMap<String, String>,
     pub levels: Vec<LevelInfo>,
+    /// `ShaderDefs.lua`: what the shaders a level names do with their parameters.
+    pub shaders: super::shaders::ShaderDefs,
 }
 
 #[derive(Clone, Debug)]
@@ -228,6 +230,7 @@ impl GameInstall {
         Ok(Self {
             mesh_sources: lua_sources(&resources.join("MeshDefs.lua"), "Mesh"),
             image_sources: lua_sources(&resources.join("ImageDefs.lua"), "Image"),
+            shaders: super::shaders::ShaderDefs::load(&resources.join("ShaderDefs.lua")),
             assets,
             meshes,
             images,

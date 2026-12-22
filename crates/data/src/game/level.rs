@@ -9,6 +9,7 @@ use super::env::{EnvZone, Environment};
 use super::events::{self, LevelEvent, Made};
 use super::install::LevelInfo;
 use super::plants::PlantPatch;
+use super::shaders::{Defines, ShaderDefs};
 use super::tgcl::{self, FieldsExt, Object, Value};
 use crate::world::tgcl_scan::{Scan, Val};
 
@@ -154,6 +155,29 @@ pub struct MaterialParams {
     pub self_lit: Vec3,
     /// `v_UVSoft`: a beam's alpha is multiplied by `(1 - v)` to this power, along its length.
     pub beam_fade: Option<f32>,
+    /// `u_lumGlowAdapt`: how much a self-lit glow grows with the brightness the eye is used to.
+    pub glow_adapt: f32,
+    /// `u_glowIntensity`: the glow is multiplied by it; 0 means 1.
+    pub glow_intensity: f32,
+    /// `u_overrideGlowColor`: the colour of the glow of the vertices marked as glowing, instead
+    /// of the surface's own.
+    pub glow_colour: Vec3,
+    /// What the game's shader of this name is compiled to do (`ShaderDefs.lua`); `None` when
+    /// that is not known, and the renderer goes by the name.
+    pub defines: Option<Defines>,
+    /// `u_chamTex`: the picture a `DAZZLECHAM` surface turns into, read at the first coordinates.
+    pub cham_tex: Option<String>,
+    /// `u_noise`: what frays the edge of the turn, read at the fourth coordinates.
+    pub noise: Option<String>,
+    /// `u_chamColor`, `u_chamAmountGain`: the colour of the band where the surface turns, and how
+    /// much brighter (times `1 + 7 gain`).
+    pub cham_colour: Vec3,
+    pub cham_gain: f32,
+    /// `u_chamAmount`: how far it has turned; the fourth coordinates' `v` from 0.1 to 0.9 say
+    /// where it gets to first.
+    pub cham_amount: f32,
+    /// `u_chamTexIntensity`: the picture is multiplied by `1 +` this.
+    pub cham_tex_intensity: f32,
 }
 
 #[derive(Clone, Debug)]
@@ -290,6 +314,15 @@ fn read_params(arr: &[tgcl::Fields]) -> MaterialParams {
             "u_selfLit" => p.self_lit = vec.map(|v| v.truncate().max(Vec3::ZERO)).unwrap_or_default(),
             "v_UVSoft" => p.beam_fade = vec.map(|v| v.x.max(0.0)),
             "u_alphaFade" => p.alpha_fade = vec.map(|v| v.x).unwrap_or(0.0).clamp(0.0, 1.0),
+            "u_lumGlowAdapt" => p.glow_adapt = vec.map(|v| v.x.max(0.0)).unwrap_or(0.0),
+            "u_glowIntensity" => p.glow_intensity = vec.map(|v| v.x).unwrap_or(0.0),
+            "u_overrideGlowColor" => p.glow_colour = vec.map(|v| v.truncate().max(Vec3::ZERO)).unwrap_or_default(),
+            "u_chamTex" => p.cham_tex = tex,
+            "u_noise" => p.noise = tex,
+            "u_chamColor" => p.cham_colour = vec.map(|v| v.truncate().max(Vec3::ZERO)).unwrap_or_default(),
+            "u_chamAmountGain" => p.cham_gain = vec.map(|v| v.x).unwrap_or(0.0),
+            "u_chamAmount" => p.cham_amount = vec.map(|v| v.x).unwrap_or(0.0),
+            "u_chamTexIntensity" => p.cham_tex_intensity = vec.map(|v| v.x).unwrap_or(0.0),
             _ => {}
         }
     }
@@ -377,6 +410,13 @@ fn open_gates(placed: &mut [PlacedObject]) {
 }
 
 impl Level {
+    /// Tells every object what its shader does, from the game's list of shaders.
+    pub fn apply_shaders(&mut self, defs: &ShaderDefs) {
+        for o in &mut self.objects {
+            o.params.defines = defs.get(&o.shader).map(|d| d.defines);
+        }
+    }
+
     pub fn load(info: &LevelInfo) -> Result<Self> {
         let path = info.dir.join("Objects.level.bin");
         let data = std::fs::read(&path).with_context(|| format!("reading {}", path.display()))?;

@@ -56,8 +56,9 @@ pub struct ObjectData {
     /// One entry per mesh vertex; empty for a `terrain` object.
     pub light: Vec<LightVertex>,
     pub baked: bool,
-    /// diffuse1, diffuse2, normal (`...Sh`), light.
-    pub textures: [TexId; 4],
+    /// diffuse1, diffuse2, normal (`...Sh`), light, the picture a `DAZZLECHAM` surface turns
+    /// into, and the noise that frays the turn.
+    pub textures: [TexId; 6],
     pub world_min: Vec3,
     pub world_max: Vec3,
     /// Drawn through the terrain pipeline (a terrain-material `Beamo`); its geometry is in

@@ -45,6 +45,81 @@ middle and raises the rest to the power 1.1, so there is no threshold: what is b
 grows and what is darker fades. Each step up is added to the next larger picture by a share of its
 own.
 
+## What a surface's shader does
+
+A level names a shader for each mesh, and `Data/Resources/ShaderDefs.lua` says what that shader is:
+its group, its two shader files and a list of switches (`defines`). The list is the game's own
+record of which parameters a surface reads; the name is not. Every one of the 84,182 surfaces drawn
+across the levels (December 2026) uses one of 86 shaders, and all 86 are in the file.
+`data::game::shaders` reads it and `Level::apply_shaders` hands each surface its switches. Five of
+them change what a surface looks like:
+
+* **`COLOR_UNIFORM`.** The colour is the first texture, times the second at the fourth coordinates,
+  times `u_diffuseColor` (three numbers; the fourth is not read). The level editor writes
+  `u_diffuseColor` on nearly every surface, so a shader without the switch carries a colour it
+  never uses.
+* **`SELF_LIT`.** Parts of the colour brighter than `1 - u_selfLit.x` glow, by how far they are over
+  it, times `u_selfLit.y` plus `u_lumGlowAdapt` times the metered average of the picture, times
+  `1 + u_selfLit.z`. Shaders drawn by `Mesh.frag` also glow where the vertex colour's blue is over
+  0.51 (and darken the colour below 0.5), take `u_glowIntensity` as a factor when it is not 0, and
+  turn the glow to `u_overrideGlowColor` on those vertices when it is set. The `DirectionalLighting`
+  shaders do neither.
+* **`NO_UV`.** No texture is read; the surface is its colour.
+* **`DAZZLECHAM`.** The surface turns into a picture of its own (`u_chamTex`) where the fourth
+  coordinates' v, between 0.1 and 0.9, is below `u_chamAmount`, frayed by `u_noise` and with a band of
+  `u_chamColor` (made brighter by `u_chamAmountGain`) along the edge. The alpha turns too. Murals and
+  door signs use it: most start fully turned (`u_chamAmount` 1.2) into the picture called `Clear`,
+  which hides them until a script of the game turns them back.
+* **`CHAM`** without the other: a shimmer of `u_chamColor` with no picture. Not drawn.
+
+### Counts before and after
+
+Before, the renderer guessed these from the shader's name. Counted by the ignored test
+`data::game::audit` over every level:
+
+| What | Surfaces before | After |
+| :-- | --: | --: |
+| `u_diffuseColor` not white, on a `COLOR_UNIFORM` shader, and dropped | 7,329 | 0 |
+| `u_selfLit` set and its glow dropped | 8,361 | 0 |
+| `NO_UV` surfaces drawn with a texture | 655 | 0 |
+| `DAZZLECHAM` surfaces turned at the start but drawn unturned | 1,284 | 0 |
+| Exported map surfaces whose tint was guessed from the texture's name | 1,181 | 0 |
+| `CHAM` shimmer not drawn | 194 | 194 |
+| Texture names that do not resolve | 29 | 29 |
+
+The levels with the most dropped colours were NightDesert (438), Event_Personality (421) and
+Dusk_PearlIsland (389); the most turned surfaces are in MainStreet (130), Rain (123) and DawnCave (90).
+In Night_GO_Tree a backdrop that came out flat white is dark teal; in SunsetVillage_Feast a black
+banner is red and the fairy lights glow.
+
+The textures that do not resolve are as the levels ship: `Gold`, `CliffWet`, `SandLight`,
+`SandLightSh` and `Null` are not in the install, and sixteen are numbers written into a texture's
+scale where a name belongs. Those surfaces are drawn white. `Gray`, `GrayD1`, `Black`, `RedL2`,
+`BlueL2` and `White`, on the other hand, are real textures of one colour, not stand-ins.
+
+### Colour spaces
+
+A texture is decoded in the colour space its file states. The diffuse and light textures are sRGB;
+1,220 diffuse textures are one channel (BC4), read through any channel. Most normal maps are linear,
+but 697 uses are of normal maps stored as sRGB and 892 of diffuse textures stored as linear. Whether the
+game reads those as they are stored or as their slot expects is not known; they are read as stored.
+
+### Not drawn
+
+`u_reflected` (17,626 surfaces), the spirit shaders' `u_greyOut`, `u_memory` and `u_dissolve` (mostly
+0), the foliage's `u_attribTex` and `u_emissionScale` (798 and 542 surfaces), the spirits' spotlight
+and dye, `diffuseRadianceTex` and the `NineColor` shaders (222), and `MeshIceRefraction` (77).
+
+The files say how a level starts, and scripts change it. Of the 3,808 values that
+`SetMeshShaderParam` steps set across the levels, `u_chamAmount` is the most common after `alphaFade`
+and `u_selfLit`: 654 set it to 0 (a mural or sign shows) and 292 to 1.2 (it goes again). The app
+follows only `alphaFade` (see Events), so a mural that a quest reveals is drawn hidden, as the level
+starts.
+
+`data::game::audit` prints these counts. `render::level::pictures` draws five views of chosen levels
+under `target/level-looks`, as now or with the old rules (`TOYBOX_BY_NAME`) or without one switch
+(`TOYBOX_WITHOUT`), for comparing by eye. The pictures show the game's content and stay there.
+
 ## The ground
 
 Every ground material has a colour in the program. A level's `LevelMaterial` colour *tints* it: the two

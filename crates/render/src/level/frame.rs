@@ -84,6 +84,13 @@ pub(super) struct ObjectGpu {
     pub uv: [f32; 4],
     /// Offset and scroll per second of the second texture.
     pub uv2: [f32; 4],
+    /// The colour of the glow of vertices marked as glowing (`u_overrideGlowColor`), and how much
+    /// the glow grows with the brightness the eye is used to (`u_lumGlowAdapt`).
+    pub shine: [f32; 4],
+    /// The colour of the band where a `DAZZLECHAM` surface turns, and how far it has turned.
+    pub cham: [f32; 4],
+    /// x = what its picture is multiplied by.
+    pub cham_tex: [f32; 4],
 }
 
 /// `Layer` in `common.wgsl`: a terrain material, or one terrain-material object.
@@ -115,6 +122,7 @@ pub(super) fn bind_group(
     sampler: &wgpu::Sampler,
     objects: &wgpu::Buffer,
     layers: &wgpu::Buffer,
+    adapted: &wgpu::TextureView,
 ) -> wgpu::BindGroup {
     device.create_bind_group(&wgpu::BindGroupDescriptor {
         label: Some("frame"),
@@ -124,6 +132,7 @@ pub(super) fn bind_group(
             wgpu::BindGroupEntry { binding: 1, resource: wgpu::BindingResource::Sampler(sampler) },
             wgpu::BindGroupEntry { binding: 2, resource: objects.as_entire_binding() },
             wgpu::BindGroupEntry { binding: 3, resource: layers.as_entire_binding() },
+            wgpu::BindGroupEntry { binding: 4, resource: wgpu::BindingResource::TextureView(adapted) },
         ],
     })
 }
@@ -282,6 +291,12 @@ impl LevelRenderer {
                 p.prepare(device, input.eye, &View::new(input.proj, input.view, input.eye, height));
             }
         }
+        // The passes that measure the picture write the adapted luminance, so the scene reads a copy.
+        encoder.copy_texture_to_texture(
+            self.lum1_view.texture().as_image_copy(),
+            self.lum_last_view.texture().as_image_copy(),
+            wgpu::Extent3d { width: 1, height: 1, depth_or_array_layers: 1 },
+        );
         let visible = self.scene.as_ref().map(|s| Visible::new(s, input, height)).unwrap_or_default();
         let all = FrameInput { hidden: &[], hidden_layers: &[], selected: &[], ..*input };
         let guests = self.guests.as_ref().map(|s| Visible::new(s, &all, height)).unwrap_or_default();

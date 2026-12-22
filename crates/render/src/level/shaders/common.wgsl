@@ -44,6 +44,9 @@ struct Object {
     glow: vec4f,    // xyz = u_selfLit, w = power of a beam's fade along its length
     uv: vec4f,      // xy = scale, zw = offset (see-through shaders)
     uv2: vec4f,     // xy = offset of their second texture, zw = how far that moves per second
+    shine: vec4f,   // rgb = u_overrideGlowColor, w = u_lumGlowAdapt
+    cham: vec4f,    // rgb = u_chamColor * (1 + 7 u_chamAmountGain), w = u_chamAmount
+    cham_tex: vec4f, // x = 1 + u_chamTexIntensity
 };
 
 struct Layer {
