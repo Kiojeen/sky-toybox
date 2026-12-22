@@ -311,7 +311,7 @@ impl Pane for Studio {
 
     fn hint(&self, cx: &Cx, stage: &Stage) -> String {
         if stage.walk.is_some() {
-            return "W A S D walk, Space jumps and glides, Shift runs, Esc stops".into();
+            return "W A S D run, Shift walks, Space jumps and flies, Esc stops".into();
         }
         if stage.fly {
             return "W A S D fly, Q and E down and up, drag to look around".into();

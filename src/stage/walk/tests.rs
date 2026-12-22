@@ -1,4 +1,7 @@
+use super::flight::{BOOST, CRUISE, FLAP_COST};
+use super::ground::{RUN_STRIDE, START_ACCEL, WALK_STRIDE};
 use super::*;
+use crate::stage::play::{RUN_CLIP_SPEED, WALK_CLIP_SPEED};
 
 fn walker() -> Walk {
     Walk::new(1, Vec3::ZERO, 0.0, OrbitCamera::default())
@@ -36,15 +39,25 @@ fn go(w: &mut Walk, input: Input, secs: f32) {
     go_in(w, &Flat(0.0), input, secs);
 }
 
-const FORWARD: Input = Input { forward: 1.0, right: 0.0, sprint: false, jump_just_pressed: false, jump_held: false, glide_toggle_just_pressed: false, dive_held: false, endless_flaps: false, icy_ground: false };
+/// Forward runs; with Shift it walks.
+const FORWARD: Input = Input { forward: 1.0, right: 0.0, walk: false, boost: false, jump_just_pressed: false, jump_held: false, dive_held: false, endless_flaps: false, icy_ground: false };
+const WALK: Input = Input { walk: true, ..FORWARD };
 const TAP: Input = Input { jump_just_pressed: true, jump_held: true, ..FORWARD };
+
+/// Jumps, lets go and flaps: the kid is in flight, going forward.
+fn take_off(w: &mut Walk, world: &dyn Terrain) {
+    go_in(w, world, Input { jump_just_pressed: true, ..FORWARD }, 1.0 / 60.0);
+    go_in(w, world, FORWARD, 0.2);
+    go_in(w, world, Input { jump_just_pressed: true, jump_held: true, ..FORWARD }, 1.0 / 60.0);
+    assert!(w.flying, "the flap opens the cape");
+}
 
 #[test]
 fn a_walker_reaches_the_pace_of_the_clips() {
     let mut w = walker();
-    go(&mut w, FORWARD, 2.0);
+    go(&mut w, WALK, 2.0);
     assert!((w.horizontal() - WALK_CLIP_SPEED).abs() < 0.5, "{}", w.horizontal());
-    go(&mut w, Input { sprint: true, ..FORWARD }, 2.0);
+    go(&mut w, FORWARD, 2.0);
     assert!((w.horizontal() - RUN_CLIP_SPEED).abs() < 1.0, "{}", w.horizontal());
 }
 
@@ -55,7 +68,7 @@ fn a_walker_sets_off_smoothly_and_stops_in_a_stride() {
     let mut last = 0.0f32;
     let mut worst = 0.0f32;
     for _ in 0..120 {
-        w.step(1.0 / 60.0, 0.0, 0.22, &Input { sprint: true, ..FORWARD }, &Flat(0.0), &Feet::default());
+        w.step(1.0 / 60.0, 0.0, 0.22, &FORWARD, &Flat(0.0), &Feet::default());
         worst = worst.max((w.horizontal() - last).abs());
         last = w.horizontal();
     }
@@ -63,10 +76,10 @@ fn a_walker_sets_off_smoothly_and_stops_in_a_stride() {
     assert!(last > RUN_CLIP_SPEED - 1.0, "{last}");
     // Reaches the walk in a fifth of a second and the run in well under a second.
     let mut w = walker();
-    go(&mut w, FORWARD, 0.25);
+    go(&mut w, WALK, 0.25);
     assert!(w.horizontal() > WALK_CLIP_SPEED * 0.95);
     let mut w = walker();
-    go(&mut w, Input { sprint: true, ..FORWARD }, 0.7);
+    go(&mut w, FORWARD, 0.7);
     assert!(w.horizontal() > RUN_CLIP_SPEED * 0.95, "{}", w.horizontal());
 }
 
@@ -74,9 +87,9 @@ fn a_walker_sets_off_smoothly_and_stops_in_a_stride() {
 fn feet_move_with_the_ground() {
     // A step of the walk covers the stride of the clip, so the foot does not slide.
     let mut w = walker();
-    go(&mut w, FORWARD, 1.5);
+    go(&mut w, WALK, 1.5);
     let (from, at) = (w.step, w.pos);
-    go(&mut w, FORWARD, 1.0);
+    go(&mut w, WALK, 1.0);
     let went = at.distance(w.pos);
     let turns = (w.step - from).rem_euclid(1.0) + (went / WALK_STRIDE).floor();
     assert!((turns * WALK_STRIDE - went).abs() < WALK_STRIDE * 0.1, "{went} {turns}");
@@ -85,9 +98,9 @@ fn feet_move_with_the_ground() {
 #[test]
 fn each_foot_is_heard_once_where_the_clip_puts_it() {
     let mut w = walker();
-    go(&mut w, FORWARD, 1.0);
+    go(&mut w, WALK, 1.0);
     w.take_beats();
-    go(&mut w, FORWARD, 4.0);
+    go(&mut w, WALK, 4.0);
     let feet: Vec<_> = w.take_beats().into_iter().filter_map(|b| if let Beat::Foot { left, run, .. } = b { Some((left, run)) } else { None }).collect();
     // A walk covers a stride of 10.5 units a step: four seconds at 15.8 is about six strides, two feet each.
     let expect = (4.0 * WALK_CLIP_SPEED / WALK_STRIDE * 2.0).round() as usize;
@@ -100,9 +113,9 @@ fn each_foot_is_heard_once_where_the_clip_puts_it() {
     go(&mut w, Input::default(), 1.0);
     assert!(w.take_beats().is_empty());
     // A run has more, in its own bound.
-    go(&mut w, Input { sprint: true, ..FORWARD }, 1.5);
+    go(&mut w, FORWARD, 1.5);
     w.take_beats();
-    go(&mut w, Input { sprint: true, ..FORWARD }, 2.0);
+    go(&mut w, FORWARD, 2.0);
     let run = w.take_beats().into_iter().filter(|b| matches!(b, Beat::Foot { run: true, .. })).count();
     assert!(run.abs_diff((2.0 * RUN_CLIP_SPEED / RUN_STRIDE * 6.0).round() as usize) <= 1, "{run}");
 }
@@ -110,7 +123,7 @@ fn each_foot_is_heard_once_where_the_clip_puts_it() {
 #[test]
 fn letting_go_ends_in_a_stop_and_then_standing() {
     let mut w = walker();
-    go(&mut w, Input { sprint: true, ..FORWARD }, 2.0);
+    go(&mut w, FORWARD, 2.0);
     go(&mut w, Input::default(), 0.1);
     assert!(w.stop.is_some(), "the stop begins");
     go(&mut w, Input::default(), 1.5);
@@ -135,10 +148,13 @@ fn holding_the_key_jumps_higher_than_a_tap() {
         let mut w = walker();
         go(&mut w, Input { jump_just_pressed: true, jump_held: held, ..Default::default() }, 1.0 / 60.0);
         let mut best = 0.0f32;
-        for _ in 0..90 {
+        // Let go just before the key would take the kid up into flight.
+        for i in 0..90 {
+            let held = held && (i as f32) < HOLD_SECS * 60.0 - 2.0;
             w.step(1.0 / 60.0, 0.0, 0.22, &Input { jump_held: held, ..Default::default() }, &Flat(0.0), &Feet::default());
             best = best.max(w.pos.y);
         }
+        assert!(!w.flying);
         best
     };
     let (tap, hold) = (top(false), top(true));
@@ -158,7 +174,7 @@ fn a_press_just_before_the_ground_jumps_on_arrival() {
     let mut pressed = false;
     let mut jumped_at = None;
     for frame in 0..120 {
-        let press = !pressed && w.pos.y < 6.0 && w.vel.y < 0.0;
+        let press = !pressed && w.pos.y < 3.0 && w.vel.y < 0.0;
         pressed |= press;
         w.step(1.0 / 60.0, 0.0, 0.22, &Input { jump_just_pressed: press, ..Default::default() }, &Flat(0.0), &Feet::default());
         if w.take_beats().iter().any(|b| matches!(b, Beat::Jump)) {
@@ -209,11 +225,11 @@ fn holding_the_key_flaps_again_and_light_is_spent() {
 #[test]
 fn flight_builds_speed_quickly_and_dives_faster() {
     let (mut w, high) = (walker(), Flat(-2000.0));
-    go_in(&mut w, &high, Input { glide_toggle_just_pressed: true, ..FORWARD }, 1.0 / 60.0);
-    assert!(w.flying && w.take_beats().iter().any(|b| matches!(b, Beat::Lift)));
+    take_off(&mut w, &high);
+    assert!(w.take_beats().iter().any(|b| matches!(b, Beat::Flap { .. })));
     go_in(&mut w, &high, FORWARD, 2.0);
     assert!(w.horizontal() > CRUISE * 0.9, "{}", w.horizontal());
-    go_in(&mut w, &high, Input { sprint: true, ..FORWARD }, 2.5);
+    go_in(&mut w, &high, Input { boost: true, ..FORWARD }, 2.5);
     assert!(w.horizontal() > BOOST * 0.85, "{}", w.horizontal());
     assert!(w.take_beats().iter().any(|b| matches!(b, Beat::Boost)));
     let before = w.wing_energy;
@@ -226,7 +242,7 @@ fn flight_builds_speed_quickly_and_dives_faster() {
 #[test]
 fn the_body_lies_forward_and_leans_into_a_turn_in_flight() {
     let (mut w, high) = (walker(), Flat(-2000.0));
-    go_in(&mut w, &high, Input { glide_toggle_just_pressed: true, ..FORWARD }, 1.0 / 60.0);
+    take_off(&mut w, &high);
     go_in(&mut w, &high, FORWARD, 3.0);
     assert!(w.pitch_deg < -45.0, "{}", w.pitch_deg);
     assert!(w.roll_deg.abs() < 3.0, "{}", w.roll_deg);
@@ -261,10 +277,10 @@ fn landing_from_a_fall_bends_the_knees_and_makes_a_sound() {
 #[test]
 fn a_soft_landing_from_a_glide_slides_and_does_not_bend() {
     let mut w = walker();
-    go(&mut w, Input { glide_toggle_just_pressed: true, ..FORWARD }, 1.0 / 60.0);
-    go(&mut w, FORWARD, 1.5);
-    // Glide until the ground.
-    for _ in 0..600 {
+    take_off(&mut w, &Flat(0.0));
+    go(&mut w, Input { jump_held: true, ..FORWARD }, 1.5);
+    // Glide until the ground: open wings sink at under 8 units a second, so it takes a while.
+    for _ in 0..1800 {
         w.step(1.0 / 60.0, 0.0, 0.22, &FORWARD, &Flat(0.0), &Feet::default());
         if w.grounded {
             break;
@@ -288,7 +304,7 @@ fn a_wall_stops_the_kid_and_it_slides_along_it() {
     // Walk to the right with the camera turned so that forward is +x.
     let mut best = 0.0f32;
     for _ in 0..240 {
-        w.step(1.0 / 60.0, -PI / 2.0, 0.22, &Input { sprint: true, ..FORWARD }, &room, &Feet::default());
+        w.step(1.0 / 60.0, -PI / 2.0, 0.22, &FORWARD, &room, &Feet::default());
         best = best.max(w.pos.x);
     }
     assert!(best <= 20.0 - RADIUS + 0.01, "{best}");
@@ -296,7 +312,7 @@ fn a_wall_stops_the_kid_and_it_slides_along_it() {
     // Pushing diagonally slides along the wall instead of sticking to it.
     let z = w.pos.z;
     for _ in 0..60 {
-        w.step(1.0 / 60.0, -PI / 4.0, 0.22, &Input { sprint: true, ..FORWARD }, &room, &Feet::default());
+        w.step(1.0 / 60.0, -PI / 4.0, 0.22, &FORWARD, &room, &Feet::default());
     }
     assert!((w.pos.z - z).abs() > 10.0 && w.pos.x <= 20.0 - RADIUS + 0.01, "{:?}", w.pos);
 }
@@ -323,10 +339,10 @@ fn a_step_up_is_drawn_over_a_few_frames() {
 #[test]
 fn the_mix_follows_the_state() {
     let mut w = walker();
-    go(&mut w, Input { glide_toggle_just_pressed: true, ..FORWARD }, 1.0 / 60.0);
-    go(&mut w, FORWARD, 1.0);
+    take_off(&mut w, &Flat(0.0));
+    go(&mut w, Input { jump_held: true, ..FORWARD }, 1.0);
     assert!(w.mix.items.iter().any(|i| i.key == Key::Forward));
     let mut w = walker();
-    go(&mut w, Input { sprint: true, ..FORWARD }, 2.0);
+    go(&mut w, FORWARD, 2.0);
     assert!(w.mix.items.iter().any(|i| i.key == Key::Run));
 }

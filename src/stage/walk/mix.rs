@@ -173,12 +173,12 @@ impl Mix {
     pub(super) fn aim(&mut self, want: &[(Key, f32)], rate: f32, dt: f32) {
         for item in &mut self.items {
             let to = want.iter().find(|(k, _)| *k == item.key).map_or(0.0, |(_, w)| *w);
-            item.weight += (to - item.weight) * (dt * rate).min(1.0);
+            item.weight += (to - item.weight) * ease(rate, dt);
             item.secs += dt;
         }
         for (key, w) in want {
             if *w > 1e-3 && !self.items.iter().any(|i| i.key == *key) {
-                self.items.push(Item { key: *key, weight: *w * (dt * rate).min(1.0), secs: 0.0 });
+                self.items.push(Item { key: *key, weight: *w * ease(rate, dt), secs: 0.0 });
             }
         }
         // A clip played once begins again from its start when it comes back.
@@ -205,6 +205,11 @@ impl Mix {
     }
 }
 
+/// The share of the way to a goal that an easing at `rate` a second covers in `dt` seconds, the
+/// same over a second whatever the frame rate.
+pub(super) fn ease(rate: f32, dt: f32) -> f32 {
+    1.0 - (-rate * dt.max(0.0)).exp()
+}
 
 pub(super) fn smooth(t: f32) -> f32 {
     let t = t.clamp(0.0, 1.0);

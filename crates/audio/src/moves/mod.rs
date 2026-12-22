@@ -9,7 +9,7 @@
 mod engine;
 mod kit;
 
-pub use kit::{Kit, Report};
+pub use kit::{Air, Kit, Report};
 
 use crate::Player;
 use crate::bank::Pcm;
@@ -56,7 +56,7 @@ pub struct Hands {
 impl Hands {
     /// Puts a mixer for `kit` into the player.
     pub fn new(player: &Player, kit: Arc<Kit>) -> Self {
-        let (engine, tx, spent) = Engine::new(kit.winds.clone());
+        let (engine, tx, spent) = Engine::new(kit.winds.clone(), kit.airs.clone());
         player.set_extra(Box::new(engine));
         Self { tx, spent, player: player.clone(), kit, rng: 0x2545_f491_4f6c_dd1d, last: Default::default() }
     }
@@ -76,14 +76,10 @@ impl Hands {
 
     /// One recording of a group, never the one that played last.
     fn pick(&mut self, group: u32, of: &[Arc<Pcm>]) -> Option<Arc<Pcm>> {
-        let n = of.len();
-        if n == 0 {
+        if of.is_empty() {
             return None;
         }
-        let mut i = (self.rand() * n as f32) as usize % n;
-        if n > 1 && self.last.get(&group) == Some(&i) {
-            i = (i + 1) % n;
-        }
+        let i = choose(self.rand(), of.len(), self.last.get(&group).copied());
         self.last.insert(group, i);
         Some(Arc::clone(&of[i]))
     }
@@ -123,10 +119,15 @@ impl Hands {
         }
     }
 
-    /// The wind of flight: `level` 0 to 1 by speed, `bright` 0 to 1 by how fast the air is torn.
-    /// Call it every frame; it eases, and 0 lets the wind die away.
-    pub fn wind(&self, level: f32, bright: f32) {
-        let _ = self.tx.try_send(Ask::Wind { level: level.clamp(0.0, 1.0), bright: bright.clamp(0.0, 1.0) });
+    /// The wind of flight: `level` 0 to 1 for whether it blows at all, `speed` 0 to 1 from still
+    /// air to the fastest dive, and `climb` -1 (falling as fast as a dive) to 1 (climbing as fast
+    /// as a flap). Call it every frame; it eases, and a level of 0 lets the wind die away.
+    pub fn wind(&self, level: f32, speed: f32, climb: f32) {
+        let level = if level.is_finite() { level.clamp(0.0, 1.0) } else { 0.0 };
+        let speed = if speed.is_finite() { speed.clamp(0.0, 1.0) } else { 0.0 };
+        let airs = air_mix(speed, climb).map(|g| g * level);
+        let rush = level * ((speed - 0.08) / 0.92).clamp(0.0, 1.0);
+        let _ = self.tx.try_send(Ask::Wind { level: rush, bright: speed, airs, pitch: 0.94 + 0.12 * speed });
         if level > 0.0 {
             self.player.wake();
         }
@@ -143,6 +144,11 @@ impl Hands {
         }
     }
 
+    /// How loud all of it is, 0 to 1. It eases, so a slider can be dragged while it plays.
+    pub fn volume(&self, v: f32) {
+        let _ = self.tx.try_send(Ask::Volume(v));
+    }
+
     /// Stops every sound at once.
     pub fn hush(&self) {
         let _ = self.tx.try_send(Ask::Hush);
@@ -151,6 +157,39 @@ impl Hands {
     /// Lets go of sounds the callback has finished with. Call it now and then.
     pub fn tidy(&self) {
         while self.spent.try_recv().is_ok() {}
+    }
+}
+
+/// How loud each loop of the wind of flight is, in the order of [`Air::ALL`], for a kid going at
+/// `speed` and climbing at `climb` (as [`Hands::wind`] takes them). The game sets these from its
+/// own parameters of speed in the air and of climbing; the curves here are ours. The gentle loop
+/// carries a glide, the strong one comes in with a boost or a dive and the gentle one gives way
+/// to it a little; the dive's loop follows a fall and the upward one a climb.
+pub fn air_mix(speed: f32, climb: f32) -> [f32; 4] {
+    let ramp = |x: f32, from: f32, to: f32| {
+        let t = ((x - from) / (to - from)).clamp(0.0, 1.0);
+        if t.is_finite() { t * t * (3.0 - 2.0 * t) } else { 0.0 }
+    };
+    let climb = if climb.is_finite() { climb.clamp(-1.0, 1.0) } else { 0.0 };
+    let speed = if speed.is_finite() { speed.clamp(0.0, 1.0) } else { 0.0 };
+    let gentle = ramp(speed, 0.05, 0.4) * (1.0 - 0.45 * ramp(speed, 0.5, 1.0));
+    let strong = ramp(speed, 0.35, 0.95);
+    let dive = ramp(-climb, 0.25, 0.9);
+    let up = 0.8 * ramp(climb, 0.2, 0.7);
+    // Three loops at once in a fast dive would be louder than any one of them should be; and
+    // the whole of it grows with the speed, whichever loops make it.
+    let all = gentle + strong + dive + up;
+    let keep = if all > 1.6 { 1.6 / all } else { 1.0 } * (0.55 + 0.45 * speed);
+    [gentle, strong, dive, up].map(|g| g * keep)
+}
+
+/// One of `n` by `r` (0 to 1), never `last` when there is another to take: every other one is
+/// as likely.
+pub(crate) fn choose(r: f32, n: usize, last: Option<usize>) -> usize {
+    match (n, last) {
+        (0 | 1, _) => 0,
+        (n, Some(last)) if last < n => (last + 1 + (r.clamp(0.0, 1.0) * (n - 1) as f32) as usize % (n - 1)) % n,
+        (n, _) => (r.clamp(0.0, 1.0) * n as f32) as usize % n,
     }
 }
 

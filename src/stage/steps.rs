@@ -85,13 +85,21 @@ pub fn grounds(project: &crate::core::Project) -> Vec<(u64, Surface)> {
     project.scenes.iter().filter_map(|s| Some((s.id, Surface::of_level(&s.level.as_ref()?.id)))).collect()
 }
 
-/// The film as it is heard: with its walkers' footsteps on a track of their own, when `on` and
-/// the game's sounds are there.
-pub fn heard(film: &Film, on: bool, grounds: &[(u64, Surface)], feet: &Feet, index: Option<&AudioIndex>) -> Film {
+/// How loud the walkers' footsteps go into an exported film, by the footsteps switch and the
+/// volume of movement sounds in the preferences; `None` when they are off.
+pub fn loudness(prefs: &crate::core::Prefs) -> Option<f32> {
+    let m = prefs.move_sounds;
+    (m.footsteps && m.volume > 0.0).then_some(m.volume.clamp(0.0, 1.0))
+}
+
+/// The film as it is heard: with its walkers' footsteps on a track of their own at `loud`, when
+/// that is given and the game's sounds are there.
+pub fn heard(film: &Film, loud: Option<f32>, grounds: &[(u64, Surface)], feet: &Feet, index: Option<&AudioIndex>) -> Film {
     let mut film = film.clone();
-    if let (true, Some(index)) = (on, index)
-        && let Some(track) = footsteps(&film, grounds, feet, index)
+    if let (Some(loud), Some(index)) = (loud, index)
+        && let Some(mut track) = footsteps(&film, grounds, feet, index)
     {
+        track.volume = loud;
         film.sounds.push(track);
     }
     film

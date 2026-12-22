@@ -12,7 +12,7 @@ use crate::core::prefs::Keys;
 use egui::{Align2, Color32, CursorIcon, PointerButton, Rect, Response, Sense, Stroke, pos2, vec2};
 use glam::Vec3;
 use render::camera::{CameraPreset, OrbitCamera, FOV_RANGE_DEG, focal_mm_to_fov, fov_to_focal_mm};
-use ui::icon::{icon_toggle, paint_icon};
+use ui::icon::{icon_button, icon_toggle, paint_icon};
 use ui::theme::{Type, space};
 use ui::widgets::{centered_card, empty_state, floating_frame, hint, key_hint, progress_bar, slider_row, toggle_row};
 use ui::{Icon, palette};
@@ -237,7 +237,7 @@ impl Stage {
             self.tool_strip(ui, rect, cx, !acting);
             self.compass(ui, rect);
             if self.walk.is_some() {
-                self.walk_hint(ui, rect, cx);
+                self.walk_bar(ui, rect, cx);
             }
         }
         self.level_card(ui, rect, cx);
@@ -246,7 +246,15 @@ impl Stage {
     }
 
     pub(crate) fn steer(&mut self, ui: &egui::Ui, r: &Response) -> bool {
-        steer(&mut self.camera, ui, r, self.walk.is_none())
+        let (yaw, pitch) = (self.camera.yaw, self.camera.pitch);
+        let moved = steer(&mut self.camera, ui, r, self.walk.is_none());
+        // Turned by hand, the view stays where the user put it for a moment.
+        if let Some(w) = &mut self.walk
+            && (yaw, pitch) != (self.camera.yaw, self.camera.pitch)
+        {
+            w.looked = 0.0;
+        }
+        moved
     }
 
     /// The ground under a point of the view, at the height of the selected kid.
@@ -473,10 +481,13 @@ impl Stage {
         r.on_hover_text("Click an axis to look along it, drag to turn");
     }
 
-    fn walk_hint(&mut self, ui: &mut egui::Ui, rect: Rect, cx: &Cx) {
+    /// The bar under a walking kid: the cape's light, the speaker and the keys; and the card of
+    /// the keys, which can be closed.
+    fn walk_bar(&mut self, ui: &mut egui::Ui, rect: Rect, cx: &mut Cx) {
         let Some(w) = &self.walk else { return };
         let (left, most) = (w.wing_energy, w.max_wing_energy);
-        egui::Area::new(egui::Id::unique("walk-keys"))
+        let prefs = &mut *cx.prefs;
+        let bar = egui::Area::new(egui::Id::unique("walk-bar"))
             .order(egui::Order::Middle)
             .pivot(Align2::CENTER_BOTTOM)
             .fixed_pos(rect.center_bottom() - vec2(0.0, space::M))
@@ -484,19 +495,60 @@ impl Stage {
             .show(ui.ctx(), |ui| {
                 floating_frame().show(ui, |ui| {
                     ui.horizontal(|ui| {
-                        for (keys, what) in
-                            [("W A S D", "walk"), ("Shift", "run"), ("Space", "jump, then flap"), ("F", "glide"), ("C", "dive"), (cx.prefs.keys.walk.as_str(), "stop")]
-                        {
-                            key_hint(ui, keys);
-                            ui.label(Type::Caption.weak(what));
-                        }
-                        ui.separator();
                         // The cape's light: one mark per flap left.
                         let p = palette();
+                        ui.add_space(space::XS);
                         for i in 0..most as usize {
                             let (r, _) = ui.allocate_exact_size(vec2(8.0, 8.0), Sense::hover());
                             let full = (left - i as f32).clamp(0.0, 1.0);
                             ui.painter().circle_filled(r.center(), 3.5, p.widget.lerp_to_gamma(p.accent, full));
+                        }
+                        ui.separator();
+                        let on = prefs.movement_sounds;
+                        let (icon, tip) = if on { (Icon::Speaker, "Mute movement sounds") } else { (Icon::Mute, "Play movement sounds") };
+                        if icon_toggle(ui, false, icon, tip).clicked() {
+                            prefs.movement_sounds = !on;
+                        }
+                        if icon_toggle(ui, prefs.walk_keys, Icon::Help, "Show the keys").clicked() {
+                            prefs.walk_keys = !prefs.walk_keys;
+                        }
+                    });
+                });
+            })
+            .response
+            .rect;
+        if !prefs.walk_keys {
+            return;
+        }
+        // Beside the bar where there is room, above it where there is not. The card's width is
+        // last frame's; on the first frame it is guessed.
+        let id = egui::Id::unique("walk-keys");
+        let wide = ui.ctx().memory(|m| m.area_rect(id)).map_or(260.0, |r| r.width());
+        let beside = rect.left() + space::M + wide + space::S <= bar.left();
+        let bottom = if beside { rect.bottom() - space::M } else { bar.top() - space::S };
+        egui::Area::new(id)
+            .order(egui::Order::Middle)
+            .pivot(Align2::LEFT_BOTTOM)
+            .fixed_pos(egui::pos2(rect.left() + space::M, bottom))
+            .constrain_to(rect)
+            .show(ui.ctx(), |ui| {
+                floating_frame().show(ui, |ui| {
+                    // A set width: the close button, laid out from the right, would take all there is.
+                    ui.set_width(230.0);
+                    ui.horizontal(|ui| {
+                        ui.label(Type::Strong.text("Keys"));
+                        ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                            if icon_button(ui, Icon::Close, "Close the keys").clicked() {
+                                prefs.walk_keys = false;
+                            }
+                        });
+                    });
+                    let stop = (prefs.keys.walk.as_str(), "stop walking");
+                    egui::Grid::new("walk-keys-grid").num_columns(2).spacing(vec2(space::S, space::XS)).show(ui, |ui| {
+                        for (keys, what) in super::play::KEYS.into_iter().chain([stop]) {
+                            key_hint(ui, keys);
+                            ui.label(Type::Caption.weak(what));
+                            ui.end_row();
                         }
                     });
                 });

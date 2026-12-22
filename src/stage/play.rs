@@ -1,7 +1,8 @@
 //! Walking and flying through a scene as the kid, and flying the camera by itself.
 
-use super::walk::{HEIGHT, Key, RADIUS, STEP, Terrain};
+use super::walk::{HEIGHT, Key, RADIUS, STEP, Terrain, follow_share, swing_rate};
 pub use super::walk::{Beat, Feet};
+use super::feel::Heard;
 use super::{Stage, clips::of_entry};
 use crate::core::cx::Cx;
 use crate::core::project::Project;
@@ -11,6 +12,7 @@ use data::kid::anim::AnimEntryMeta;
 use data::world::surface::Surface;
 use film::ClipRef;
 use render::camera::OrbitCamera;
+use std::f32::consts::PI;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Default)]
 pub enum Gait {
@@ -111,10 +113,12 @@ impl Gait {
 pub struct Input {
     pub forward: f32,
     pub right: f32,
-    pub sprint: bool,
+    /// On foot, walk instead of running.
+    pub walk: bool,
+    /// In the air, go faster for as long as the cape has light.
+    pub boost: bool,
     pub jump_just_pressed: bool,
     pub jump_held: bool,
-    pub glide_toggle_just_pressed: bool,
     pub dive_held: bool,
     /// The cape never runs out of light.
     pub endless_flaps: bool,
@@ -122,10 +126,21 @@ pub struct Input {
     pub icy_ground: bool,
 }
 
+/// The keys of the walk, as the card on the stage and the tutorial show them. The key that
+/// starts and stops the walk is the user's own and is added where it is shown.
+pub const KEYS: [(&str, &str); 6] = [
+    ("W A S D", "run along the view"),
+    ("Shift", "walk, or fly faster"),
+    ("Space", "jump, and in the air flap"),
+    ("Hold Space", "take off and climb"),
+    ("C", "dive"),
+    ("Drag", "look, scroll to zoom"),
+];
+
 /// The kid while the user walks it.
 pub use super::walk::Walk;
 
-/// Reads W A S D, Shift, Space, F and C.
+/// Reads W A S D or the arrows, Shift, Space and C.
 fn keys(ctx: &egui::Context) -> Input {
     if ctx.egui_wants_keyboard_input() {
         return Input::default();
@@ -139,10 +154,10 @@ fn keys(ctx: &egui::Context) -> Input {
         Input {
             forward: axis([W, ArrowUp], [S, ArrowDown]),
             right: axis([D, ArrowRight], [A, ArrowLeft]),
-            sprint: i.modifiers.shift,
+            walk: i.modifiers.shift,
+            boost: i.modifiers.shift,
             jump_just_pressed: i.key_pressed(Space),
             jump_held: i.key_down(Space),
-            glide_toggle_just_pressed: i.key_pressed(F),
             dive_held: i.key_down(C),
             endless_flaps: false,
             icy_ground: false,
@@ -189,6 +204,8 @@ impl Stage {
         self.camera.auto_rotate = false;
         self.camera.distance = 32.0;
         self.camera.pitch = 0.22;
+        // Behind the kid, so that forward is the way it faces.
+        self.camera.yaw = PI - k.at.yaw_deg.to_radians();
     }
 
     /// Leaves the kid where it walked to and takes the camera back, moved along with it.
@@ -207,15 +224,16 @@ impl Stage {
     /// One frame of walking, or of flying the camera.
     pub fn step_moves(&mut self, cx: &mut Cx, ctx: &egui::Context) {
         if self.walk.is_some() {
-            self.feel.prepare(ctx, cx.jobs, cx.lib, cx.audio, cx.prefs.movement_sounds);
+            let heard = Heard::of(cx.prefs);
+            self.feel.prepare(ctx, cx.jobs, cx.lib, cx.audio, heard.any());
             let input = Input { endless_flaps: cx.prefs.endless_flaps, ..keys(ctx) };
-            self.step_walk(&mut cx.session.project, cx.lib, &input, cx.prefs.movement_sounds, cx.dt);
+            self.step_walk(&mut cx.session.project, cx.lib, &input, heard, cx.dt);
         } else if self.fly {
             self.step_fly(ctx, cx.dt);
         }
     }
 
-    pub fn step_walk(&mut self, project: &mut Project, lib: &Library, input: &Input, sounds_on: bool, dt: f32) {
+    pub fn step_walk(&mut self, project: &mut Project, lib: &Library, input: &Input, heard: Heard, dt: f32) {
         let Some(mut w) = self.walk.take() else { return };
         let level_surface = project.scene().level.as_ref().map_or(Surface::Earth, |l| Surface::of_level(&l.id));
         let input = &Input { icy_ground: input.icy_ground || project.scene().level.as_ref().is_some_and(|l| l.icy), ..*input };
@@ -226,7 +244,7 @@ impl Stage {
         k.at.offset = at.to_array();
         k.at.yaw_deg = w.yaw.to_degrees();
         (k.at.pitch_deg, k.at.roll_deg) = (w.pitch_deg, w.roll_deg);
-        self.feel.step(&mut self.render, &mut w, level_surface, sounds_on, dt);
+        self.feel.step(&mut self.render, &mut w, level_surface, heard, dt);
         // The view keeps up with a kid in flight, which is several times as fast as one on foot.
         // The view moves with the kid by the very step it took, so that it does not trail at speed
         // (an easing alone is always one stride behind, and the kid then seems to judder on the
@@ -236,7 +254,10 @@ impl Stage {
         let vel = w.velocity();
         let lead = Vec3::new(vel.x, 0.0, vel.z) * LOOK_AHEAD;
         self.camera.target += at - before;
-        self.camera.target = self.camera.target.lerp(at + Vec3::Y * 7.2 + lead, (dt * keep_up).min(1.0));
+        self.camera.target = self.camera.target.lerp(at + Vec3::Y * 7.2 + lead, 1.0 - (-keep_up * dt).exp());
+        // Left alone, the view comes round behind the kid as it goes.
+        w.looked += dt;
+        self.camera.yaw += swing_rate(self.camera.yaw, vel, self.camera.distance, w.flying()) * follow_share(w.looked) * dt;
         let (dolly, widen) = w.camera_pull(dt);
         self.camera.distance = (self.camera.distance + dolly).max(2.5);
         self.camera.fov_deg = (self.camera.fov_deg + widen).clamp(20.0, 110.0);
@@ -244,7 +265,7 @@ impl Stage {
         let eye = self.camera.eye();
         if let Some(ground) = self.floor(eye.x, eye.z, eye.y.max(w.pos.y) + 6.0) {
             let want = pitch_above(self.camera.pitch, self.camera.target.y, self.camera.distance, ground, CAMERA_CLEAR);
-            self.camera.pitch += (want - self.camera.pitch) * (dt * 8.0).min(1.0);
+            self.camera.pitch += (want - self.camera.pitch) * (1.0 - (-8.0 * dt).exp());
         }
         let clock = self.clock_mut(w.kid);
         clock.instead = None;
@@ -263,7 +284,7 @@ impl Stage {
         let (right, _, back) = self.camera.basis();
         let go = -back * i.forward + right * i.right + Vec3::Y * up;
         if go.length_squared() > 0.0 {
-            let speed = self.camera.distance.clamp(12.0, 120.0) * if i.sprint { 4.0 } else { 1.0 };
+            let speed = self.camera.distance.clamp(12.0, 120.0) * if i.boost { 4.0 } else { 1.0 };
             self.camera.target += go.normalize() * speed * dt;
             ctx.request_repaint();
         }

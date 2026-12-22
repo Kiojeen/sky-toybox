@@ -31,6 +31,20 @@ fn texts_are_whole() {
     }
 }
 
+/// The tutorial that teaches the walk names the keys the walk reads, and no key it does not.
+#[test]
+fn the_walk_is_taught_with_its_own_keys() {
+    let level = GUIDES.iter().find(|g| g.id == "level").unwrap();
+    let step = level.steps.iter().find(|s| s.title == "Walk through it").unwrap();
+    let text = filled(step.text, &Keys::default());
+    for key in ["W A S D", "Shift", "Space", "C"] {
+        assert!(text.contains(key), "{key}: {text}");
+        assert!(crate::stage::play::KEYS.iter().any(|(k, _)| k.contains(key)), "{key} is not on the stage's card");
+    }
+    // F once opened the cape; flight needs no key of its own now.
+    assert!(!text.contains(" F "), "{text}");
+}
+
 #[test]
 fn cards_stand_beside_what_they_point_at() {
     let area = Rect::from_min_size(pos2(0.0, 0.0), vec2(1280.0, 720.0));

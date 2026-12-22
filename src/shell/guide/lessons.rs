@@ -333,7 +333,7 @@ pub const GUIDES: &[Guide] = &[
             },
             Step {
                 title: "Walk through it",
-                text: "{walk} lets you be the kid: W A S D to move, Shift to run, Space to jump, F to glide, and drag to look around. Press {walk} again to stop. {fly} flies the camera alone.",
+                text: "{walk} lets you be the kid: W A S D to run, Shift to walk, Space to jump and again to fly, hold it to climb, C to dive, and drag to look around. The keys are on the stage. Press {walk} again to stop. {fly} flies the camera alone.",
                 at: &[At::Starts("Walk and fly as the kid")],
                 done: Done::When(|app| app.stage.walk.is_some()),
             },

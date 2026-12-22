@@ -152,7 +152,14 @@ fn preferences(app: &mut App, ui: &mut egui::Ui) {
             toggle_row(ui, "Endless flaps", &mut app.prefs.endless_flaps);
             hint(ui, "The cape's light never runs out, so the kid can flap and dive for as long as it likes.");
             toggle_row(ui, "Movement sounds", &mut app.prefs.movement_sounds);
-            hint(ui, "Footsteps, flaps and wind while walking and flying, from the game's own sounds.");
+            hint(ui, "The game's own sounds while walking and flying. The speaker on the walk's bar switches them too.");
+            let m = &mut app.prefs.move_sounds;
+            toggle_row(ui, "Footsteps", &mut m.footsteps);
+            hint(ui, "Steps, landings and jumps, and the steps of walkers in an exported film.");
+            toggle_row(ui, "Flight", &mut m.flight);
+            hint(ui, "Flaps, the take-off, wind, boosts and dives.");
+            toggle_row(ui, "Slides", &mut m.slides);
+            slider_row(ui, "Volume", &mut m.volume, 0.0..=1.0, 1.0, ValueFormat::PERCENT);
             level_music(app, ui);
         }
         Tab::Look => {

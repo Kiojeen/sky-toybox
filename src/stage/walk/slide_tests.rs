@@ -1,6 +1,8 @@
 //! The kid on ice. The ground is a stand-in that says what it is made of.
 
+use super::ground::EASE_OFF;
 use super::*;
+use crate::stage::play::WALK_CLIP_SPEED;
 
 fn walker() -> Walk {
     Walk::new(1, Vec3::ZERO, 0.0, OrbitCamera::default())
@@ -23,7 +25,8 @@ impl Terrain for Rink {
 }
 
 const ICE: Rink = Rink { edge: f32::MAX, other: Surface::Ice };
-const FORWARD: Input = Input { forward: 1.0, right: 0.0, sprint: false, jump_just_pressed: false, jump_held: false, glide_toggle_just_pressed: false, dive_held: false, endless_flaps: false, icy_ground: false };
+/// Forward at a walk: the slide holds its cruise. Without Shift it holds its top speed.
+const FORWARD: Input = Input { forward: 1.0, right: 0.0, walk: true, boost: false, jump_just_pressed: false, jump_held: false, dive_held: false, endless_flaps: false, icy_ground: false };
 
 fn go_in(w: &mut Walk, world: &dyn Terrain, input: Input, secs: f32) {
     for _ in 0..(secs * 60.0).round() as usize {
@@ -63,7 +66,7 @@ fn a_slide_goes_on_when_the_stick_is_let_go() {
     assert!(w.sliding());
     // The same speed on plain ground is gone in a fraction of that.
     let mut walker_on_sand = walker();
-    go_in(&mut walker_on_sand, &Rink { edge: f32::MIN, other: Surface::Sand }, Input { sprint: true, ..FORWARD }, 2.0);
+    go_in(&mut walker_on_sand, &Rink { edge: f32::MIN, other: Surface::Sand }, Input { walk: false, ..FORWARD }, 2.0);
     go_in(&mut walker_on_sand, &Rink { edge: f32::MIN, other: Surface::Sand }, Input::default(), 0.6);
     assert!(walker_on_sand.horizontal() < 8.0, "{}", walker_on_sand.horizontal());
     // And it ends, after many seconds, with the kid standing.
@@ -98,7 +101,7 @@ fn leaving_the_ice_a_slide_ends_in_about_a_second_with_the_stopping_clip() {
     let mut stop_key = None;
     let mut left_ice = None;
     for i in 0..1200 {
-        let held = if w.pos.z < 25.0 { Input { sprint: true, ..FORWARD } } else { Input::default() };
+        let held = if w.pos.z < 25.0 { Input { walk: false, ..FORWARD } } else { Input::default() };
         w.step(1.0 / 60.0, 0.0, 0.22, &held, &world, &Feet::default());
         if w.pos.z > 30.0 && left_ice.is_none() {
             left_ice = Some(i);
@@ -151,15 +154,16 @@ fn a_jump_out_of_a_slide_keeps_its_speed() {
     assert!(!w.air_carry);
     // A jump on plain ground does not carry.
     let mut w = walker();
-    go_in(&mut w, &Flat(0.0), Input { sprint: true, jump_just_pressed: true, ..FORWARD }, 1.0 / 60.0);
+    go_in(&mut w, &Flat(0.0), Input { walk: false, jump_just_pressed: true, ..FORWARD }, 1.0 / 60.0);
     assert!(!w.air_carry);
 }
 
 #[test]
 fn landing_from_flight_onto_ice_slides_in_with_the_speed() {
     let mut w = walker();
-    go_in(&mut w, &ICE, Input { glide_toggle_just_pressed: true, ..FORWARD }, 1.0 / 60.0);
-    go_in(&mut w, &ICE, FORWARD, 1.5);
+    go_in(&mut w, &ICE, Input { jump_just_pressed: true, jump_held: true, ..FORWARD }, 1.0 / 60.0);
+    go_in(&mut w, &ICE, Input { jump_held: true, ..FORWARD }, 1.5);
+    assert!(w.flying, "holding the key took off");
     for _ in 0..600 {
         w.step(1.0 / 60.0, 0.0, 0.22, &FORWARD, &ICE, &Feet::default());
         if w.grounded {
@@ -232,7 +236,7 @@ fn a_sharp_turn_at_pace_is_heard_once_in_a_while() {
     // Hard against the way of going, then hard the other way.
     for i in 0..240 {
         let right = if (i / 40) % 2 == 0 { 1.0 } else { -1.0 };
-        w.step(1.0 / 60.0, 0.0, 0.22, &Input { forward: 0.0, right, sprint: true, ..FORWARD }, &ICE, &Feet::default());
+        w.step(1.0 / 60.0, 0.0, 0.22, &Input { forward: 0.0, right, walk: false, ..FORWARD }, &ICE, &Feet::default());
         curves += w.take_beats().iter().filter(|b| matches!(b, Beat::SlideCurve)).count();
     }
     assert!((1..=5).contains(&curves), "{curves} in four seconds");
