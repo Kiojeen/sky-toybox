@@ -198,6 +198,7 @@ impl Player {
     }
 
     /// Where the picture was last drawn.
+    #[cfg_attr(not(test), allow(dead_code))]
     pub fn drawn_in(&self) -> Option<Rect> {
         self.drawn.get()
     }
