@@ -51,8 +51,9 @@ pub struct Player {
 }
 
 impl Player {
-    pub fn new(plan: Plan, cx: &Cx, stage: &mut Stage) -> Self {
+    pub fn new(mut plan: Plan, cx: &Cx, stage: &mut Stage) -> Self {
         let kid = cx.session.project.scene().active_kid().map(|k| (k.id, k.at));
+        plan.left_out.carried = plan.pieces.iter().filter(|p| stage.render.level.group_model(&p.objects).is_none()).count();
         stage.guests = plan.guests.iter().map(|g| g.kid.clone()).collect();
         let sounds = Film { sounds: plan.sounds.clone(), ..Film::default() };
         Self { plan, t: 0.0, playing: false, before: stage.camera.clone(), kid, sounds, sound: FilmSound::default(), heard: false, forced: Default::default(), drawn: Cell::new(None), holds_view: false, clock: None }
@@ -107,6 +108,7 @@ impl Player {
         }
         self.camera(stage);
         self.level(stage);
+        self.pieces(stage);
         self.kids(cx, stage);
         self.sound(cx);
     }
@@ -135,6 +137,20 @@ impl Player {
             stage.render.level.force(&now.0, &now.1);
             self.forced = now;
         }
+    }
+
+    /// Moves the pieces of the level the timeline has moved by now, from where the level has them.
+    fn pieces(&self, stage: &mut Stage) {
+        let level = &mut stage.render.level;
+        let t = self.t;
+        let moved: Vec<(Vec<usize>, glam::Mat4)> = self
+            .plan
+            .pieces
+            .iter()
+            .filter(|p| p.started(t))
+            .filter_map(|p| Some((p.objects.clone(), p.at(t, level.group_model(&p.objects)?))))
+            .collect();
+        level.carry(&moved);
     }
 
     fn kids(&self, cx: &mut Cx, stage: &mut Stage) {
@@ -182,6 +198,7 @@ impl Player {
         self.hush(cx);
         stage.camera = self.before;
         stage.render.level.force(&[], &[]);
+        stage.render.level.carry(&[]);
         stage.acting.clear();
         stage.guests.clear();
         self.plan

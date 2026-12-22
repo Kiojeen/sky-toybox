@@ -108,8 +108,9 @@ pub enum What {
     Move { who: Who, to: Place, secs: f32 },
     /// Turns to face something.
     Turn { who: Who, toward: Vec3 },
-    /// Objects of the level carried to a place over `secs` seconds (`TransformObject`).
-    Carry { objects: Vec<usize>, to: Mat4, secs: f32 },
+    /// Objects of the level carried to a place over `secs` seconds (`TransformObject`): to its
+    /// position, turn and size as `takes` says, slowing at the start and the end as `ease` says.
+    Carry { objects: Vec<usize>, to: Mat4, secs: f32, takes: [bool; 3], ease: [bool; 2] },
     /// Objects of the level carried along a rail of points over `secs` seconds.
     Rail { objects: Vec<usize>, points: Vec<Vec3>, secs: f32 },
     /// One of the level's characters comes or goes.

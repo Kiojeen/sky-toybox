@@ -85,6 +85,12 @@ struct Loaded {
     /// What a playing timeline has switched, by level object and by area: on or off.
     forced: std::collections::HashMap<usize, bool>,
     forced_areas: Vec<(usize, bool)>,
+    /// Scene objects a playing timeline has moved, with their models (level space), and whether
+    /// those are yet to be given to the renderer.
+    carried: std::collections::HashMap<usize, Mat4>,
+    carried_new: bool,
+    /// The scene objects of each level object, in order.
+    drawn_as: std::collections::HashMap<usize, Vec<usize>>,
     /// Per scene object: its index in the level and whether the level starts with it.
     starts: Vec<(usize, bool)>,
     /// Objects of the level, drawn or not.
@@ -133,6 +139,11 @@ pub struct EventPlace {
 }
 
 impl Loaded {
+    /// The first drawn scene object of a group of level objects.
+    fn lead(&self, objects: &[usize]) -> Option<usize> {
+        objects.iter().find_map(|o| self.drawn_as.get(o)?.first().copied())
+    }
+
     fn light_at(&self, look: &LevelLook, p: Vec3) -> Environment {
         let mut zones = events::areas(&self.zones, &self.events, |e| look.is_running(e));
         for &(area, lit) in &self.forced_areas {
@@ -208,6 +219,12 @@ impl LevelLayer {
             characters: scene.level.characters.clone(),
             forced: Default::default(),
             forced_areas: Vec::new(),
+            carried: Default::default(),
+            carried_new: false,
+            drawn_as: scene.objects.iter().enumerate().fold(Default::default(), |mut m: std::collections::HashMap<usize, Vec<usize>>, (i, o)| {
+                m.entry(o.object).or_default().push(i);
+                m
+            }),
             starts: scene.objects.iter().map(|o| (o.object, scene.level.objects[o.object].enabled)).collect(),
             level_objects: scene.level.objects.len(),
             to_level: to_studio.inverse(),
@@ -309,9 +326,10 @@ impl LevelLayer {
         };
         for (i, studio) in models.into_iter().enumerate() {
             let own = level.object_models[i];
-            let model = studio.map_or(own, |m| level.to_level * m);
+            let model = level.carried.get(&i).copied().unwrap_or_else(|| studio.map_or(own, |m| level.to_level * m));
             renderer.set_object_model(queue, i, model);
         }
+        level.carried_new = false;
     }
 
     /// Whether a frame would show any of it.
@@ -372,6 +390,40 @@ impl LevelLayer {
         }
     }
 
+    /// The model (level space) of the object of the group `objects` that stands for all of it, as
+    /// the level places it: the first that is drawn. `None` when none of them is.
+    pub fn group_model(&self, objects: &[usize]) -> Option<Mat4> {
+        let l = self.level.as_ref()?;
+        l.lead(objects).map(|i| l.object_models[i])
+    }
+
+    /// Moves groups of objects of the level (indices into its objects) where a playing timeline
+    /// has them: each group by what takes its [`Self::group_model`] to the model given (level
+    /// space), so that the pieces of a door go together. An empty list gives the level back as it
+    /// was placed, the user's moves included.
+    pub fn carry(&mut self, groups: &[(Vec<usize>, Mat4)]) {
+        let Some(l) = self.level.as_mut() else { return };
+        let mut carried = std::collections::HashMap::new();
+        for (objects, to) in groups {
+            let Some(lead) = l.lead(objects) else { continue };
+            let by = *to * l.object_models[lead].inverse();
+            for &i in objects.iter().filter_map(|o| l.drawn_as.get(o)).flatten() {
+                carried.insert(i, by * l.object_models[i]);
+            }
+        }
+        if carried.keys().any(|i| !l.carried.contains_key(i)) || l.carried.keys().any(|i| !carried.contains_key(i)) {
+            // Pieces let go of go back to where the placements have them.
+            l.synced = false;
+        }
+        l.carried_new = l.carried_new || carried != l.carried;
+        l.carried = carried;
+    }
+
+    /// How many drawn objects a timeline has moved.
+    pub fn moving(&self) -> usize {
+        self.level.as_ref().map_or(0, |l| l.carried.len())
+    }
+
     /// Whether a timeline has switched anything.
     pub fn is_forced(&self) -> bool {
         self.level.as_ref().is_some_and(|l| !l.forced.is_empty() || !l.forced_areas.is_empty())
@@ -399,6 +451,12 @@ impl LevelLayer {
         };
         if !level.any_shown {
             return false;
+        }
+        if level.carried_new {
+            for (&i, &model) in &level.carried {
+                renderer.set_object_model(queue, i, model);
+            }
+            level.carried_new = false;
         }
         let camera = frame.camera;
         let eye = level.to_level.transform_point3(camera.eye());

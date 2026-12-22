@@ -3,6 +3,7 @@
 
 mod film;
 mod music;
+pub mod pieces;
 mod names;
 pub mod plan;
 pub mod play;

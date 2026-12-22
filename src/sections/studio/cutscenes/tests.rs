@@ -65,6 +65,7 @@ fn plan() -> Plan {
         sounds: vec![sounds],
         music: Vec::new(),
         captions: Vec::new(),
+        pieces: Vec::new(),
         left_out: LeftOut::default(),
     }
 }
@@ -247,6 +248,8 @@ fn the_games_timelines_are_mostly_shown() {
     let (mut cues, mut music, mut placed, mut far) = (0, 0, 0, 0);
     let mut looks = std::collections::BTreeMap::<&str, usize>::new();
     let mut sizes: Vec<f32> = Vec::new();
+    // Moves of pieces of the level: of something drawn, and of something that is not.
+    let (mut moved, mut unmoved) = (0, 0);
     let mut out = super::plan::LeftOut::default();
     for info in infos.iter() {
         let level = data::game::level::Level::load(info).expect("loads");
@@ -263,6 +266,10 @@ fn the_games_timelines_are_mostly_shown() {
             guests += plan.guests.len();
             plain += plan.guests.iter().filter(|g| !g.dressed).count();
             sizes.extend(plan.guests.iter().map(|g| g.kid.at.scale));
+            for piece in &plan.pieces {
+                let drawn = piece.objects.iter().any(|&o| level.objects.get(o).is_some_and(|o| !o.mesh.is_empty()));
+                *if drawn { &mut moved } else { &mut unmoved } += piece.shifts.len();
+            }
             sounds += plan.sounds.iter().map(|s| s.clips.len()).sum::<usize>();
             words += plan.captions.len();
             let acting = t.steps.iter().any(|s| matches!(&s.what, What::Emote { who: Who::Npc { .. }, .. } | What::Anim { who: Who::Npc { .. }, .. } | What::Move { who: Who::Npc { .. }, .. } | What::Turn { who: Who::Npc { .. }, .. }));
@@ -315,6 +322,8 @@ fn the_games_timelines_are_mostly_shown() {
     sizes.sort_by(f32::total_cmp);
     let share = |k: f32| sizes.iter().filter(|s| **s >= k).count();
     eprintln!("stand-ins as tall as a kid or more: {}, half as tall again: {}, twice: {}; middle {:.2}", share(0.99), share(1.5), share(2.0), sizes[sizes.len() / 2]);
+    eprintln!("{moved} moves of pieces of the level played, {unmoved} of things not drawn");
+    assert!(moved > 1500, "{moved} moves of pieces played");
     // Spirits taken three to five times as tall as a kid filled the picture.
     assert!(sizes.iter().all(|s| (0.7..=2.25).contains(s)), "{:?} to {:?}", sizes.first(), sizes.last());
     eprintln!("{cast_seen} of {with_cast} timelines whose characters act show a stand-in, {crowded} have more than there is room for; {unseen_guests} stand-ins never seen");
@@ -449,6 +458,44 @@ fn a_title_card_shows_in_the_middle() {
     let band = egui::Rect::from_center_size(egui::pos2(rect.center().x, rect.top() + rect.height() * 0.42), egui::vec2(rect.width() * 0.5, rect.height() * 0.08));
     let share = white_in(&shot, band, ppp);
     assert!(share > 0.02, "{share} of the middle is the title's white");
+}
+
+/// The gate of a trial opens as the timeline has it, and is back where the level has it after.
+#[test]
+fn a_gate_opens_and_is_put_back() {
+    let Some(mut w) = Window::open("cut-scene gate", SIZES[1].1) else { return };
+    open_timeline(&mut w, "Dawn_TrialsEarth", "First gate");
+    w.hit("Play");
+    w.frames(3);
+    w.hit("Pause");
+    let seek = |w: &mut Window, t: f32| {
+        w.app.sections.studio.panels.cutscenes.player.as_mut().expect("a player").seek(t);
+        w.frames(3);
+    };
+    seek(&mut w, 4.3);
+    assert_eq!(w.app.stage.render.level.moving(), 0, "nothing moves before the gate does");
+    let shut = w.shot("cut-scene-gate-shut");
+    // The camera stays where it looks at the gate: with no cameras of its own the timeline
+    // leaves the view as it is.
+    w.app.sections.studio.panels.cutscenes.player.as_mut().unwrap().plan.shots.clear();
+    seek(&mut w, 6.8);
+    let p = w.app.sections.studio.panels.cutscenes.player.as_ref().unwrap();
+    let level = &w.app.stage.render.level;
+    // How far each piece has gone from where the level has it, in metres.
+    let gone: Vec<f32> = p.plan.pieces.iter().filter_map(|piece| {
+        let own = level.group_model(&piece.objects)?;
+        Some(piece.at(6.8, own).w_axis.truncate().distance(own.w_axis.truncate()))
+    }).collect();
+    eprintln!("pieces gone {gone:?}, {} objects moving", level.moving());
+    assert!(gone.len() >= 2 && gone.iter().all(|d| *d > 0.5), "{gone:?}");
+    assert!(level.moving() >= 2, "{} moving", level.moving());
+    let open = w.shot("cut-scene-gate-open");
+    let differ = shut.2.chunks(4).zip(open.2.chunks(4)).filter(|(a, b)| a.iter().zip(*b).any(|(x, y)| x.abs_diff(*y) > 24)).count();
+    // The doors are dark against a dark passage: a few in a hundred pixels change.
+    assert!(differ * 100 > shut.2.len() / 4, "the picture hardly changed: {differ} pixels");
+    w.hit("Stop and give the level and the camera back");
+    w.frames(3);
+    assert_eq!(w.app.stage.render.level.moving(), 0, "the gate is given back");
 }
 
 /// Prints how long frames take with a cut scene chosen, playing and paused: half, 95 in 100, and

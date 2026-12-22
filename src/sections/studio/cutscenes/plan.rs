@@ -2,6 +2,7 @@
 //! sounds, words and stand-ins, once, when a timeline is chosen. Nothing here touches the project.
 
 use super::super::{dress_as, emote_levels::Families};
+use super::pieces::Piece;
 use super::names::Clips;
 use crate::core::Library;
 use crate::core::project::Kid;
@@ -144,7 +145,7 @@ pub struct LeftOut {
     pub other: usize,
     /// Things switched on or off that the app does not draw: particles, birds, lights.
     pub unseen: usize,
-    /// Objects of the level carried or moved along a rail.
+    /// Things of the level carried or moved along a rail that the app does not draw.
     pub carried: usize,
     /// Sitting and lying down.
     pub stances: usize,
@@ -170,7 +171,7 @@ impl LeftOut {
         [
             say(self.characters, "1 step of a character there was no room for", "# steps of characters there was no room for"),
             say(self.clips, "1 emote or clip the kid has no animation for", "# emotes or clips the kid has no animation for"),
-            say(self.carried, "1 object that moves", "# objects that move"),
+            say(self.carried, "1 moving thing this app does not draw", "# moving things this app does not draw"),
             say(self.stances, "1 change of stance, sitting or lying down", "# changes of stance, sitting or lying down"),
             say(self.unseen, "1 particle, bird, light or marker switched", "# particles, birds, lights or markers switched"),
             say(self.sounds, "1 sound the game's banks do not have", "# sounds the game's banks do not have"),
@@ -220,6 +221,8 @@ pub struct Plan {
     /// The music it starts, in time order.
     pub music: Vec<MusicCue>,
     pub captions: Vec<Caption>,
+    /// Pieces of the level it moves.
+    pub pieces: Vec<Piece>,
     pub left_out: LeftOut,
 }
 
@@ -248,6 +251,7 @@ impl Plan {
             sounds: Vec::new(),
             music: Vec::new(),
             captions: Vec::new(),
+            pieces: super::pieces::pieces(&timeline.steps),
             left_out: LeftOut::default(),
         };
         // What the timeline makes each character into, the first time it does.
@@ -364,7 +368,6 @@ impl Plan {
                     Some(c) => plan.captions.push(c),
                     None => plan.left_out.words += 1,
                 },
-                (What::Carry { .. } | What::Rail { .. }, _) => plan.left_out.carried += 1,
                 (What::Switch { count, .. }, _) => plan.left_out.unseen += count,
                 (What::Other(_), _) => plan.left_out.other += 1,
                 _ => {}
