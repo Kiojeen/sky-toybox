@@ -79,7 +79,8 @@ wrong and what was done. The last part lists what was found and left alone.
   everything). Emotes starts with the last ten played (a clock on each), or a row of well-known
   ones before anything was played, then favourites and your own, then the game's groups
   (Gestures, Somber, Cheerful and so on) as headings with their number that fold away. Each tile
-  has a dot for each of its levels, lit up to the one playing; a dot plays the emote at its level.
+  has a dot for each of its levels, lit up to the one playing. As in the game, holding a tile
+  fills its dots one by one, and letting go plays the level reached; a dot plays its level at once.
   Searching shows one list of everything that matches.
 - **Switching scenes in Film works.** The Film section opens the scene of the shot under the
   playhead, so the top bar's scene menu used to snap back. Choosing a scene there now moves the

@@ -92,6 +92,8 @@ const MORE: [(Group, &str); 5] = [
 
 /// Most emotes kept under Recent.
 const RECENT: usize = 10;
+/// Seconds a tile is held for each level above the first, chosen by feel.
+const HOLD_STEP: f64 = 0.4;
 
 #[derive(Default)]
 pub struct Emotes {
@@ -326,7 +328,7 @@ impl Emotes {
                 }
             }
         });
-        ui.label(Type::Caption.weak("Right-click a tile to keep it as a favourite")).on_hover_text("Click a tile to play it. Drag it onto the picture, or onto a shot in Film.");
+        ui.label(Type::Caption.weak("Hold a tile for a higher level")).on_hover_text("Click a tile to play it, or hold it to go up a level at a time. Right-click it to keep it as a favourite. Drag it onto the picture, or onto a shot in Film.");
         cx.lib.anims = Some(anims);
         if let Some(p) = &out {
             let recent = &mut cx.prefs.recent_emotes;
@@ -418,22 +420,54 @@ impl Look<'_> {
             mark: if fav { Some(Icon::StarFilled) } else { item.is_sequence().then_some(Icon::Loop) },
         };
         let r = tiles::tile(ui, size, &t);
+        // As in the game, holding a tile goes up a level for each HOLD_STEP it is held, and
+        // letting go plays the level reached. A press that moves is a drag instead.
+        let moved = ui.input(|i| i.pointer.press_origin().zip(i.pointer.latest_pos()).is_some_and(|(a, b)| a.distance(b) > 6.0));
+        let since_id = r.id.with("held-since");
+        let since: Option<f64> = ui.data(|d| d.get_temp(since_id));
+        let time = ui.input(|i| i.time);
+        let held = if r.is_pointer_button_down_on() && ui.input(|i| i.pointer.primary_down()) && !moved {
+            ui.ctx().request_repaint();
+            let s = since.unwrap_or_else(|| {
+                ui.data_mut(|d| d.insert_temp(since_id, time));
+                time
+            });
+            Some(((time - s) / HOLD_STEP) as usize)
+        } else {
+            None
+        };
+        let released = since.is_some() && held.is_none();
+        if released {
+            ui.data_mut(|d| d.remove::<f64>(since_id));
+        }
+        let let_go = released && !moved && ui.input(|i| i.pointer.latest_pos()).is_some_and(|p| r.rect.contains(p));
         if let Some(f) = family {
-            // As many dots as the emote has levels, lit up to the one it plays at.
+            // As many dots as the emote has levels, lit up to the one it plays at, or while held,
+            // to the one it will play at.
             let levels = f.levels();
+            let start = self.level.or(first).and_then(|n| levels.iter().position(|l| l.number == n)).unwrap_or(0);
+            let reached = |up: usize| (start + up).min(levels.len().saturating_sub(1));
             let at = playing.map(|l| l.number).or(self.level).or(first);
-            let lit = at.and_then(|n| levels.iter().position(|l| l.number == n)).map_or(0, |k| k + 1);
+            let lit = match held {
+                Some(up) => reached(up) + 1,
+                None => at.and_then(|n| levels.iter().position(|l| l.number == n)).map_or(0, |k| k + 1),
+            };
             let numbers: Vec<u8> = levels.iter().map(|l| l.number).collect();
             if let Some(n) = tiles::level_dots(ui, r.rect, item.display_name(), &numbers, lit) {
                 out = f.pick(n);
             }
+            if let_go && !levels.is_empty() {
+                let up = since.map_or(0, |s| ((time - s) / HOLD_STEP) as usize);
+                out = out.or_else(|| f.pick(levels[reached(up)].number));
+            }
+        } else if let_go {
+            out = out.or(Some(pick.clone()));
         }
         if let Some(b) = badge {
             tiles::badge(ui, r.rect, b);
         }
-        r.dnd_set_drag_payload(Dragged::Emote { label: pick.label.clone(), clips: pick.clips.clone(), effects: pick.effects });
-        if r.clicked() {
-            out = out.or(Some(pick));
+        if moved {
+            r.dnd_set_drag_payload(Dragged::Emote { label: pick.label.clone(), clips: pick.clips.clone(), effects: pick.effects });
         }
         r.context_menu(|ui| {
             if ui.button(if fav { "Remove from favourites" } else { "Add to favourites" }).clicked() {
@@ -452,7 +486,7 @@ impl Look<'_> {
                 }
             }
             if let Some(f) = family {
-                ui.label(Type::Body.weak(format!("Levels {}", f.describe())));
+                ui.label(Type::Body.weak(format!("Levels {}. Hold for a higher one", f.describe())));
             }
             let kind = if !item.is_animated() {
                 "A still pose"

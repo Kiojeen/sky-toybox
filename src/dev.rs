@@ -173,6 +173,16 @@ impl Window {
         self.frames(2);
     }
 
+    /// Presses at `at`, keeps the button down for `secs` of frames and lets go.
+    pub fn press_long(&mut self, at: impl Into<Pos2>, secs: f64) {
+        let pos = at.into();
+        self.point(pos);
+        self.events.push(Event::PointerButton { pos, button: PointerButton::Primary, pressed: true, modifiers: Modifiers::NONE });
+        self.frames((secs * 60.0).round() as usize);
+        self.events.push(Event::PointerButton { pos, button: PointerButton::Primary, pressed: false, modifiers: Modifiers::NONE });
+        self.frames(3);
+    }
+
     /// Presses at `from`, moves to `to` over a few frames and lets go.
     pub fn drag(&mut self, from: impl Into<Pos2>, to: impl Into<Pos2>) {
         let (from, to) = (from.into(), to.into());

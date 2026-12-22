@@ -174,6 +174,18 @@ fn the_emote_menu_has_tabs_recent_emotes_and_groups_that_fold() {
         }
         assert_ne!(played[0], played[1], "{} and {} played the same", dots[0], dots.last().unwrap());
     }
+    // Holding a tile goes up its levels: a click plays the lowest, a long hold the highest.
+    let held = |w: &mut Window, secs: f64| {
+        let at = w.find(&first).unwrap();
+        w.press_long(at, secs);
+        let p = &w.app.session.project.kid().unwrap().play;
+        (p.clips.clone(), p.effects)
+    };
+    let (short, long) = (held(&mut w, 0.1), held(&mut w, 2.0));
+    if dots.len() > 1 {
+        assert_ne!(short, long, "holding {first} played the same as a click");
+    }
+    assert_eq!(held(&mut w, 0.1), short, "a click plays the same level each time");
     // Folding a group away and back.
     w.hit(&gestures);
     w.frames(3);
