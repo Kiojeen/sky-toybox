@@ -5,6 +5,8 @@
 @group(1) @binding(1) var tex_diffuse2: texture_2d<f32>;
 @group(1) @binding(2) var tex_normal: texture_2d<f32>;
 @group(1) @binding(3) var tex_light: texture_2d<f32>;
+@group(1) @binding(4) var tex_cham: texture_2d<f32>;
+@group(1) @binding(5) var tex_noise: texture_2d<f32>;
 // The depth of everything solid, for the blended passes.
 @group(2) @binding(0) var solid_depth: texture_depth_2d;
 
@@ -27,6 +29,11 @@ const EMBER: u32 = 14u;
 const FLAME_CARD: u32 = 15u;
 const FLAG_READY: u32 = 2u;
 const SEE_THROUGH_DUAL: u32 = 3u;
+// Its bright parts glow (`SELF_LIT`), and it is one of `Mesh.frag`'s, whose glowing vertices shine.
+const FLAG_SELF_LIT: u32 = 4u;
+const FLAG_MESH_GLOW: u32 = 8u;
+// It turns into a picture of its own (`DAZZLECHAM`).
+const FLAG_CHAM: u32 = 16u;
 
 struct MeshIn {
     @location(0) position: vec3f,
@@ -261,6 +268,36 @@ fn special(i: MeshOut, front: bool) -> Surface {
     }
 }
 
+// A `DAZZLECHAM` surface turns into its picture where the fourth coordinates' v (from 0.1 to 0.9)
+// is below how far it has turned, frayed by the noise, with a band of colour where it turns. The
+// alpha turns too, so a surface whose picture is clear is gone until a script of the game turns it
+// back; the band keeps the surface's own alpha.
+fn turned(obj: Object, own: vec4f, picture: vec4f, noise: f32, v: f32) -> vec4f {
+    var t = 0.0;
+    if v >= 0.1 && v <= 0.9 {
+        t = smoothstep(0.0, 0.2, clamp(1.2 * clamp(obj.cham.w - v, 0.0, 1.0) - 0.2 * noise, 0.0, 1.0));
+    }
+    let band = pow(1.0 - 2.0 * abs(t - 0.5), 2.0);
+    let surface = mix(own, vec4f(picture.rgb * obj.cham_tex.x, picture.a), t);
+    return mix(surface, vec4f(obj.cham.rgb, own.a), band);
+}
+
+// The glow of a self-lit surface, as the game's Mesh and DirectionalLighting shaders add it: what is
+// brighter than `1 - glow.x` shines by how far it is over, and so do the vertices marked as
+// glowing (`glowing`, the square of how much), ten times as strongly.
+fn self_glow(obj: Object, albedo: vec3f, glowing: f32) -> vec3f {
+    let bright = dot(albedo, vec3f(0.299, 0.587, 0.114));
+    let over = bright - 1.0 + obj.glow.x;
+    if !((obj.glow.x > 0.0 && over > 0.0) || glowing > 0.0) {
+        return vec3f(0.0);
+    }
+    let own = dot(obj.shine.rgb, obj.shine.rgb) > 0.0 && glowing > 0.0;
+    let colour = select(albedo, normalize(obj.shine.rgb), own);
+    let used_to = clamp(exp2(textureLoad(adapted, vec2i(0), 0).r), 0.004, 2.5);
+    let strength = obj.glow.y + obj.shine.w * used_to;
+    return colour * strength * max(10.0 * glowing, over / max(obj.glow.x, 1e-4)) * (1.0 + obj.glow.z);
+}
+
 fn shade(baked: MeshOut, front: bool) -> Surface {
     var i = baked;
     let obj = objects[i.object];
@@ -287,6 +324,8 @@ fn shade(baked: MeshOut, front: bool) -> Surface {
     // The second texture of a see-through shader only thins it.
     let d2 = select(t2, vec4f(1.0, 1.0, 1.0, t2.a), dual);
     let lt = spread(textureSample(tex_light, samp, i.uv01.zw), single, 3u);
+    let picture = spread(textureSample(tex_cham, samp, i.uv01.xy), single, 4u);
+    let noise = spread(textureSample(tex_noise, samp, i.uv3), single, 5u);
 
     var n0 = normalize(i.normal);
     if !front {
@@ -307,8 +346,12 @@ fn shade(baked: MeshOut, front: bool) -> Surface {
     }
 
     var tint = obj.tint;
-    let albedo = d1.rgb * d2.rgb * tint.rgb;
-    var alpha = d1.a * tint.a * obj.anim.z;
+    var own = vec4f(d1.rgb * d2.rgb, d1.a);
+    if (obj.info.y & FLAG_CHAM) != 0u {
+        own = turned(obj, own, picture, noise.x, i.uv3.y);
+    }
+    let albedo = own.rgb * tint.rgb;
+    var alpha = own.a * tint.a * obj.anim.z;
     if obj.info.z == CLOUD_CARD {
         // CloudCard: alpha = 1 - 2^(-3 * a * |n.v| * near fade), the card
         // thinning edge-on and within a few metres of the camera.
@@ -353,10 +396,9 @@ fn shade(baked: MeshOut, front: bool) -> Surface {
             * ambient_term(albedo_s, metal, spec_color, n, v, i.light2, occ, rough) * lt.x;
         color = sun + amb + albedo_s * (PI * emissive * emissive) * frame.post.z;
     }
-    if obj.info.z >= SEE_THROUGH && obj.glow.x > 0.0 {
-        // Bright parts glow; how far down from white counts as bright is the first number.
-        let above = max(luminance(albedo) - 1.0 + obj.glow.x, 0.0) / obj.glow.x;
-        color += albedo * obj.glow.y * above * (1.0 + obj.glow.z);
+    if (obj.info.y & FLAG_SELF_LIT) != 0u {
+        let mesh = (obj.info.y & FLAG_MESH_GLOW) != 0u;
+        color += self_glow(obj, select(albedo, albedo_s, mesh), select(0.0, emissive * emissive, mesh));
     }
     if (obj.info.y & FLAG_SELECTED) != 0u {
         color = highlight(color);

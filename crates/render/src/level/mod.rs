@@ -47,6 +47,8 @@ mod bench;
 mod gates;
 #[cfg(test)]
 mod tests;
+#[cfg(test)]
+mod pictures;
 
 use glam::{Mat4, Vec3};
 
@@ -88,6 +90,8 @@ pub struct LevelRenderer {
     empty_frame_bg: wgpu::BindGroup,
     /// The adapted average luminance, one texel.
     lum1_view: wgpu::TextureView,
+    /// Its value as the frame began, for the scene to read while the frame writes the other.
+    lum_last_view: wgpu::TextureView,
     targets: Option<targets::Targets>,
     scene: Option<upload::GpuScene>,
     /// See [`LevelRenderer::set_guests`].
@@ -129,19 +133,25 @@ impl LevelRenderer {
         use wgpu::{AddressMode, MipmapFilterMode};
         let material = sampler("material", AddressMode::Repeat, 16, MipmapFilterMode::Linear);
         let nothing = buffer("empty storage", 256, wgpu::BufferUsages::STORAGE);
-        let lum1 = device.create_texture(&wgpu::TextureDescriptor {
-            label: Some("adapted luminance"),
-            size: wgpu::Extent3d { width: 1, height: 1, depth_or_array_layers: 1 },
-            mip_level_count: 1,
-            sample_count: 1,
-            dimension: wgpu::TextureDimension::D2,
-            format: LUM_FORMAT,
-            usage: wgpu::TextureUsages::RENDER_ATTACHMENT | wgpu::TextureUsages::TEXTURE_BINDING | wgpu::TextureUsages::COPY_SRC,
-            view_formats: &[],
-        });
+        use wgpu::TextureUsages as T;
+        let one_texel = |label: &str, usage: wgpu::TextureUsages| {
+            device.create_texture(&wgpu::TextureDescriptor {
+                label: Some(label),
+                size: wgpu::Extent3d { width: 1, height: 1, depth_or_array_layers: 1 },
+                mip_level_count: 1,
+                sample_count: 1,
+                dimension: wgpu::TextureDimension::D2,
+                format: LUM_FORMAT,
+                usage,
+                view_formats: &[],
+            })
+        };
+        let lum1 = one_texel("adapted luminance", T::RENDER_ATTACHMENT | T::TEXTURE_BINDING | T::COPY_SRC);
+        let lum_last_view = one_texel("adapted luminance, last frame", T::TEXTURE_BINDING | T::COPY_DST).create_view(&Default::default());
         Self {
             pipelines: pipelines::Pipelines::new(device, &layouts),
-            empty_frame_bg: frame::bind_group(device, &layouts.frame, &frame_buf, &material, &nothing, &nothing),
+            empty_frame_bg: frame::bind_group(device, &layouts.frame, &frame_buf, &material, &nothing, &nothing, &lum_last_view),
+            lum_last_view,
             frame_buf,
             adapt_buf: buffer("adapt", 16, uniform),
             sampler: material,

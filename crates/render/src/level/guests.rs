@@ -62,7 +62,7 @@ pub fn gather(guests: &[Guest], field: &LightField, mut texture: impl FnMut(&str
     let mut scene = empty();
     for g in guests.iter().filter(|g| !g.mesh.indices.is_empty() && g.family != ShaderFamily::Hidden) {
         let n = g.mesh.positions.len();
-        let ids = std::array::from_fn(|i| {
+        let ids: [TexId; 4] = std::array::from_fn(|i| {
             let found = g.textures[i].and_then(|name| {
                 *known.entry(name).or_insert_with(|| {
                     textures.push(TextureData { name: name.to_owned(), upload: texture(name)? });
@@ -77,7 +77,7 @@ pub fn gather(guests: &[Guest], field: &LightField, mut texture: impl FnMut(&str
             mesh: scene.meshes.len(),
             light: if g.light.len() == n { g.light.to_vec() } else { open_light(g.mesh, &field.at(Vec3::new((lo.x + hi.x) * 0.5, lo.y, (lo.z + hi.z) * 0.5))) },
             baked: g.light.len() == n,
-            textures: ids,
+            textures: [ids[0], ids[1], ids[2], ids[3], TEX_WHITE, TEX_BLACK],
             world_min: lo,
             world_max: hi,
             terrain: false,
@@ -284,7 +284,7 @@ mod tests {
                 let o = &level.objects[*i];
                 let p = &level.level.objects[o.object];
                 let name = |t: TexId| (t > TEX_BLACK).then(|| level.textures[t].name.as_str());
-                Guest { shader: &p.shader, family: p.family, params: &p.params, mesh, light: &o.light, textures: o.textures.map(name) }
+                Guest { shader: &p.shader, family: p.family, params: &p.params, mesh, light: &o.light, textures: std::array::from_fn(|k| name(o.textures[k])) }
             })
             .collect();
         let texture = |name: &str| super::super::scene::load_texture(rig.install.image_path(name)?, rig.bc).ok();

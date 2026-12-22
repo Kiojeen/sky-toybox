@@ -18,7 +18,6 @@ use std::path::Path;
 use std::sync::Arc;
 pub use presets::builtin_map_presets;
 pub use textures::{build_world_mesh_texture_index, infer_world_mesh_texture};
-use textures::is_solid_tint_tex;
 
 /// Discover environment/stage `.mesh` files in Sky's data folder so users can load custom maps.
 pub fn discover_stage_meshes(game_data_root: &Path) -> Vec<StageMeshEntry> {
@@ -127,7 +126,6 @@ pub fn load_sky_level(
     install: &GameInstall,
     info: &LevelInfo,
     catalog: &AssetCatalog,
-    tex_index: &HashMap<String, String>,
     origin: LevelOrigin,
     bc_supported: bool,
     progress: &Progress,
@@ -145,30 +143,11 @@ pub fn load_sky_level(
         let Some(path) = install.mesh_path(&o.mesh) else {
             continue;
 };
-        // Texture and tint for export (the renderer uses the level's own materials).
-        let given = o.params.diffuse1.as_deref().unwrap_or("");
-        let diffuse_tex = if !is_solid_tint_tex(given) && catalog.resolve_image_path(given).is_some() {
-            given.to_string()
-        } else {
-            let inferred = infer_world_mesh_texture(&o.mesh, tex_index);
-            if (is_solid_tint_tex(&inferred) || catalog.resolve_image_path(&inferred).is_none())
-                && catalog.resolve_image_path(given).is_some()
-            {
-                given.to_string()
-            } else {
-                inferred
-            }
-};
-        let tint = match o.params.color {
-            Some(c) if c.truncate().max_element() > 0.0 => linear_to_srgb_tint(c.truncate()),
-            _ => match given {
-                "Gray" | "GrayD1" => [0.80, 0.80, 0.83],
-                "Black" => [0.42, 0.42, 0.46],
-                "RedL2" => [0.92, 0.62, 0.56],
-                "BlueL2" => [0.68, 0.78, 0.94],
-                _ => [0.96, 0.96, 0.96],
-            },
-};
+        // The texture the level names and the colour the renderer multiplies it by. Names such as
+        // `Gray` and `RedL2` are small textures of one colour in the install, not stand-ins.
+        let given = o.params.diffuse1.as_deref().filter(|_| !o.params.defines.is_some_and(|d| d.no_uv));
+        let diffuse_tex = given.filter(|n| catalog.resolve_image_path(n).is_some()).unwrap_or("White").to_string();
+        let tint = linear_to_srgb_tint(crate::level::object_look(o).0.truncate());
         let surface = if o.is_cloud {
             MapSurface::Blended
         } else {
@@ -344,10 +323,9 @@ mod tests {
         let levels = discover_sky_levels(&catalog.root);
         assert!(levels.len() >= 10, "expected real Sky levels, found {}", levels.len());
         assert!(levels.iter().all(|l| !install::is_internal_level(&l.id)));
-        let tex_index = HashMap::new();
         for id in ["Dawn", "Prairie_ButterflyFields", "CandleSpace"] {
             let info = levels.iter().find(|l| l.id == id).expect(id);
-            let lvl = load_sky_level(&install, info, &catalog, &tex_index, LevelOrigin::Spawn, false, &Progress::default()).expect(id);
+            let lvl = load_sky_level(&install, info, &catalog, LevelOrigin::Spawn, false, &Progress::default()).expect(id);
             let terrain_parts = lvl.placements.iter().take_while(|p| p.mesh_name.starts_with("terrain:")).count();
             assert!(terrain_parts > 0, "{id} has terrain");
             assert_eq!(lvl.spawn, Some([0.0; 3]), "{id} is centred on its spawn point");
@@ -381,11 +359,11 @@ mod tests {
             assert!(near_ground, "{id}: terrain under the spawn point");
             // A scene saved with this origin loads the level in the same place.
             let again =
-                load_sky_level(&install, info, &catalog, &tex_index, LevelOrigin::At(lvl.origin), false, &Progress::default()).expect(id);
+                load_sky_level(&install, info, &catalog, LevelOrigin::At(lvl.origin), false, &Progress::default()).expect(id);
             assert_eq!(again.placements, lvl.placements);
         }
         let home = levels.iter().find(|l| l.id == "CandleSpace").unwrap();
-        let legacy = load_sky_level(&install, home, &catalog, &tex_index, LevelOrigin::LegacyHub, false, &Progress::default()).unwrap();
+        let legacy = load_sky_level(&install, home, &catalog, LevelOrigin::LegacyHub, false, &Progress::default()).unwrap();
         assert!(legacy.placements.len() > 120);
     }
 
