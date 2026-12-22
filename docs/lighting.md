@@ -106,6 +106,7 @@ and puts out, and `SetMeshShaderParam` on `alphaFade` fades meshes in and out. `
 follows all of these to their end, ring shaped chains included. Many events do nothing but start
 quests and timers; the app does not list them.
 
-Not followed: spirits and visitors, particles (`Emitter`), cut scenes (`Timeline`), things that move
-(`TransformObject`), water and flower beds that an event brings, and whatever waits for a player to come
-near or to have a quest.
+Not followed here: spirits and visitors, particles (`Emitter`), things that move (`TransformObject`),
+water and flower beds that an event brings, and whatever waits for a player to come near or to have a
+quest. Cut scenes and other timelines are followed when one is played in the Cut scenes panel, which
+shows and hides meshes and lights areas as it goes; see `docs/timelines.md`.

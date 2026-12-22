@@ -121,6 +121,14 @@ impl EmoteSound {
         }
     }
 
+    /// Leaves the player's mix to something else for now, and makes the emote's again when it
+    /// is next heard.
+    pub fn give_way(&mut self) {
+        self.started = false;
+        self.made = None;
+        self.sound.invalidate();
+    }
+
     /// Stops what this has started.
     fn hush(&mut self, audio: &Audio) {
         if audio.emote_mix.swap(false, Ordering::Relaxed) {

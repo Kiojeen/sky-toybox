@@ -5,6 +5,7 @@ mod card;
 pub mod capture;
 mod cast;
 pub mod closet;
+pub mod cutscenes;
 pub mod emote_levels;
 pub mod emotes;
 mod export;
@@ -53,6 +54,7 @@ pub enum P {
     Scene,
     Selected,
     Camera,
+    CutScenes,
     Playback,
 }
 
@@ -72,6 +74,7 @@ impl Panel for P {
         P::Scene,
         P::Selected,
         P::Camera,
+        P::CutScenes,
         P::Playback,
     ];
 
@@ -91,6 +94,7 @@ impl Panel for P {
             P::Scene => "Scene",
             P::Selected => "Selected",
             P::Camera => "Camera",
+            P::CutScenes => "Cut scenes",
             P::Playback => "Playback",
         }
     }
@@ -111,6 +115,7 @@ impl Panel for P {
             P::Scene => "Everything in the scene",
             P::Selected => "Place, size and material of the selected thing",
             P::Camera => "Lens, angles, saved views and the game's own cameras",
+            P::CutScenes => "The level's cut scenes and sequences, to watch and to make into films",
             P::Playback => "Play and scrub emotes",
         }
     }
@@ -128,7 +133,7 @@ fn home(p: P) -> Edge {
 /// Names the arrangements are stored under. Change them when the panels move for good, so that
 /// everyone gets the new places.
 const AVATAR_DOCK: &str = "avatar-2";
-const WORLD_DOCK: &str = "world-2";
+const WORLD_DOCK: &str = "world-3";
 
 fn avatar_layout() -> DockLayout<P> {
     DockLayout {
@@ -142,7 +147,7 @@ fn avatar_layout() -> DockLayout<P> {
 fn world_layout() -> DockLayout<P> {
     DockLayout {
         left: Side::new(308.0, [Stack::new([P::Levels, P::Props, P::Scene])]),
-        right: Side::new(324.0, [Stack::new([P::Light, P::Camera, P::Selected, P::Style, P::Capture])]),
+        right: Side::new(324.0, [Stack::new([P::Light, P::Camera, P::CutScenes, P::Selected, P::Style, P::Capture])]),
         bottom: Side { collapsed: true, ..Side::new(132.0, [Stack::new([P::Playback])]) },
         floats: Vec::new(),
     }
@@ -162,6 +167,7 @@ struct Panels {
     props: props::Props,
     cast: cast::Cast,
     spots: spots::Spots,
+    cutscenes: cutscenes::CutScenes,
     export: export::Export,
 }
 
@@ -183,6 +189,11 @@ impl Studio {
             now: Section::Avatar,
             sound: Default::default(),
         }
+    }
+
+    /// The panel of the level's timelines, for the tutorial to follow.
+    pub fn cut_scenes(&self) -> &cutscenes::CutScenes {
+        &self.panels.cutscenes
     }
 
     fn dock(&mut self) -> &mut Dock<P> {
@@ -207,6 +218,7 @@ impl Panels {
             P::Scene => self.cast.show(ui, cx, stage),
             P::Selected => place::show(ui, cx, stage),
             P::Camera => self.spots.show(ui, cx, stage),
+            P::CutScenes => self.cutscenes.show(ui, cx, stage),
             P::Playback => {
                 egui::Frame::new().inner_margin(egui::Margin::symmetric(8, 6)).show(ui, |ui| playback::show(ui, cx, stage));
             }
@@ -240,6 +252,11 @@ impl Pane for Studio {
         let panels = &mut self.panels;
         // Panels first: what they change is in the picture of the same frame.
         let centre = dock.show(ui, area, &mut |ui, p| panels.draw(ui, p, cx, stage));
+        if self.now == Section::World {
+            panels.cutscenes.follow(cx, stage);
+        } else {
+            panels.cutscenes.stop(cx, stage);
+        }
         let mut view = ui.new_child(UiBuilder::new().id_salt("view").max_rect(centre));
         view.set_clip_rect(centre);
         stage.keys(cx);
@@ -257,13 +274,18 @@ impl Pane for Studio {
         let recording = frozen.is_some();
         let opts = ViewOpts { tools: !recording, pose: pose::posing(&cx.session.project), steer: !recording, actor: None, show: frozen };
         let out = stage.view(&mut view, cx, opts);
+        panels.cutscenes.overlay(&view, out.rect);
         if dock.is_showing(P::Capture) {
             panels.capture.draw_frame(&view, out.rect, &cx.prefs.capture);
         }
         panels.capture.work(cx, stage, out.rect, out.show.as_ref());
         panels.export.work(cx, stage, out.show.as_ref());
         panels.levels.watch(cx, stage);
-        self.sound.follow(cx, stage);
+        if panels.cutscenes.is_on() {
+            self.sound.give_way();
+        } else {
+            self.sound.follow(cx, stage);
+        }
         dock.show_floats(ui, area, &mut |ui, p| panels.draw(ui, p, cx, stage));
         panels.export.show(cx);
     }
@@ -320,6 +342,10 @@ impl Pane for Studio {
             return "Click a joint and drag its rings. Drag elsewhere to turn the view".into();
         }
         "Drag to turn, right-drag to slide, wheel to zoom, double-click to look at the selection".into()
+    }
+
+    fn leave(&mut self, cx: &mut Cx, stage: &mut Stage) {
+        self.panels.cutscenes.stop(cx, stage);
     }
 
     fn store(&mut self, prefs: &mut Prefs) {

@@ -58,6 +58,11 @@ impl Families {
         self.of_clip.get(&(e.pack_name.clone(), e.name.clone())).map(|&at| Family(&self.list[at]))
     }
 
+    /// The emote the game calls `id` (`wave`, `bow`).
+    pub fn named(&self, id: &str) -> Option<Family<'_>> {
+        self.list.iter().find(|e| e.family.id.eq_ignore_ascii_case(id)).map(Family)
+    }
+
     /// The emote that has a tile playing `clip`.
     pub fn of_clip(&self, pack: &str, name: &str) -> Option<Family<'_>> {
         self.list.iter().find(|e| e.sets.iter().flatten().any(|t| t.contains_clip(pack, name))).map(Family)

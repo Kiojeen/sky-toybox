@@ -12,6 +12,7 @@
 //! * [`ktx`]: `.ktx` textures: GPU upload prep and CPU decoding.
 //! * [`texture`]: every mip/layer of a `.ktx`, formats, channels, `ImageDefs`,
 //!   UI atlas sprites, a texture catalog with usage, PNG export.
+//! * [`timeline`]: cut scenes and the other timelines of a level, step by step.
 //! * [`progress`]: progress/cancel shared with a background loader.
 
 pub mod baked;
@@ -28,6 +29,7 @@ pub mod progress;
 pub mod terrain;
 pub mod texture;
 pub mod tgcl;
+pub mod timeline;
 
 pub use install::{GameInstall, LevelInfo};
 pub use progress::Progress;

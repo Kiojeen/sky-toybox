@@ -1,0 +1,420 @@
+//! A level's timeline made ready for the stage: the game's names turned into the app's clips,
+//! sounds, words and stand-ins, once, when a timeline is chosen. Nothing here touches the project.
+
+use super::super::{dress_as, emote_levels::Families};
+use super::names::Clips;
+use crate::core::Library;
+use crate::core::project::Kid;
+use crate::stage::GUEST_IDS;
+use crate::stage::clips;
+use audio::clip_sound::EventSounds;
+use data::game::timeline::{Character, Place, Shot, Timeline, What, Who};
+use data::scene::{AvatarSceneTransform, level_to_studio};
+use film::model::SoundTrack;
+use film::{ClipRef, SoundClip, SoundSource};
+use glam::{Mat4, Vec3};
+
+/// Characters stood in for at most: each is a kid to dress and draw.
+pub const MOST_GUESTS: usize = 8;
+/// Seconds words stay up when the game leaves it to the text's length.
+const WORDS: f32 = 4.0;
+
+/// Something a kid does from `at` until `until`, seconds of the timeline.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Cue {
+    pub at: f32,
+    pub until: f32,
+    pub label: String,
+    pub clips: Vec<ClipRef>,
+    pub looping: bool,
+    pub speed: f32,
+    pub effects: bool,
+}
+
+/// A walk, a jump to a place or a turn, in studio units and degrees.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Go {
+    pub at: f32,
+    pub to: Option<Vec3>,
+    pub yaw: Option<f32>,
+    /// Turns to face this point from wherever the kid is.
+    pub toward: Option<Vec3>,
+    pub secs: f32,
+}
+
+/// What one kid does through a timeline.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct Track {
+    pub cues: Vec<Cue>,
+    pub moves: Vec<Go>,
+    /// Comes and goes: (seconds, there).
+    pub shown: Vec<(f32, bool)>,
+}
+
+impl Track {
+    pub fn cue_at(&self, t: f32) -> Option<&Cue> {
+        self.cues.iter().rev().find(|c| c.at <= t && t < c.until)
+    }
+
+    /// Where the kid is at `t`, starting from `start`. A move started before the last is over
+    /// takes over from where the kid had got to.
+    pub fn place_at(&self, t: f32, start: AvatarSceneTransform) -> AvatarSceneTransform {
+        let mut at = start;
+        for (i, g) in self.moves.iter().enumerate().take_while(|(_, g)| g.at <= t) {
+            let cut = self.moves.get(i + 1).map_or(f32::INFINITY, |n| n.at);
+            let now = t.min(cut);
+            let u = if g.secs > 0.0 { ((now - g.at) / g.secs).clamp(0.0, 1.0) } else { 1.0 };
+            if let Some(to) = g.to {
+                let from = Vec3::from(at.offset);
+                let next = from.lerp(to, u);
+                let way = to - from;
+                if g.yaw.is_none() && g.secs > 0.0 && way.x.hypot(way.z) > 0.5 {
+                    at.yaw_deg = (-way.x).atan2(-way.z).to_degrees();
+                }
+                at.offset = next.to_array();
+            }
+            if let Some(y) = g.yaw {
+                at.yaw_deg = y;
+            }
+            if let Some(p) = g.toward {
+                let way = p - Vec3::from(at.offset);
+                if way.x.hypot(way.z) > 1e-3 {
+                    at.yaw_deg = (-way.x).atan2(-way.z).to_degrees();
+                }
+            }
+        }
+        at
+    }
+
+    pub fn there_at(&self, t: f32, first: bool) -> bool {
+        self.shown.iter().rev().find(|(at, _)| *at <= t).map_or(first, |(_, on)| *on)
+    }
+}
+
+/// A character of the level played by a kid dressed as it.
+#[derive(Clone, Debug)]
+pub struct Guest {
+    pub node: usize,
+    pub name: String,
+    pub kid: Kid,
+    pub track: Track,
+    pub there: bool,
+    /// Dressed as the game dresses it; otherwise in the closet's first outfit.
+    pub dressed: bool,
+}
+
+/// Words on the screen.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Caption {
+    pub at: f32,
+    pub until: f32,
+    pub text: String,
+    pub who: Option<String>,
+}
+
+/// What the stage does not show of a timeline, counted by step.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct LeftOut {
+    /// Steps of kinds this app does not read.
+    pub other: usize,
+    /// Things switched on or off that the app does not draw: particles, birds, lights.
+    pub unseen: usize,
+    /// Objects of the level carried or moved along a rail.
+    pub carried: usize,
+    /// Sitting and lying down.
+    pub stances: usize,
+    /// Steps of characters with no stand-in.
+    pub characters: usize,
+    /// Emotes and clips the kid's animations do not have.
+    pub clips: usize,
+    /// Sound events the banks have no sound for.
+    pub sounds: usize,
+    /// Words the game's strings do not have.
+    pub words: usize,
+}
+
+impl LeftOut {
+    pub fn lines(&self) -> Vec<String> {
+        let say = |n: usize, one: &str, many: &str| match n {
+            0 => None,
+            1 => Some(one.to_owned()),
+            n => Some(many.replace('#', &n.to_string())),
+        };
+        [
+            say(self.characters, "1 step of a character there was no room for", "# steps of characters there was no room for"),
+            say(self.clips, "1 emote or clip the kid has no animation for", "# emotes or clips the kid has no animation for"),
+            say(self.carried, "1 object that moves", "# objects that move"),
+            say(self.stances, "1 change of stance, sitting or lying down", "# changes of stance, sitting or lying down"),
+            say(self.unseen, "1 particle, bird, light or marker switched", "# particles, birds, lights or markers switched"),
+            say(self.sounds, "1 sound the game's banks do not have", "# sounds the game's banks do not have"),
+            say(self.words, "1 line of words the game's strings do not have", "# lines of words the game's strings do not have"),
+            say(self.other, "1 step this app does not read", "# steps this app does not read"),
+        ]
+        .into_iter()
+        .flatten()
+        .collect()
+    }
+}
+
+/// What turns the game's names of emotes and sounds into the app's: made once, as it takes a
+/// moment.
+pub struct Kit {
+    families: Option<Families>,
+    clips: Option<Clips>,
+    names: Option<EventSounds>,
+}
+
+impl Kit {
+    pub fn new(lib: &Library) -> Self {
+        Self { families: Families::build(lib), clips: Clips::new(lib), names: lib.sounds.as_deref().map(EventSounds::new) }
+    }
+
+    /// Whether the game has been read further since it was made.
+    pub fn is_behind(&self, lib: &Library) -> bool {
+        (self.families.is_none() && lib.anims.is_some() && lib.world.is_some()) || (self.clips.is_none() && lib.anims.is_some()) || (self.names.is_none() && lib.sounds.is_some())
+    }
+
+    /// The clips of the kid's for a name of the game's.
+    pub fn clip(&self, name: &str) -> Option<Vec<ClipRef>> {
+        self.clips.as_ref()?.named(name)
+    }
+}
+
+pub struct Plan {
+    pub level: String,
+    pub timeline: Timeline,
+    pub shots: Vec<Shot>,
+    /// Level metres to studio units.
+    pub to_studio: Mat4,
+    pub player: Track,
+    pub guests: Vec<Guest>,
+    pub sounds: Vec<SoundTrack>,
+    pub captions: Vec<Caption>,
+    pub left_out: LeftOut,
+}
+
+/// What a plan is made from besides the timeline.
+pub struct Ground<'a> {
+    pub level: &'a str,
+    pub origin: Vec3,
+    pub characters: &'a [Character],
+    /// The kid that plays the player, for its size.
+    pub player: Option<&'a Kid>,
+}
+
+impl Plan {
+    pub fn new(timeline: &Timeline, ground: &Ground, kit: &Kit, lib: &mut Library) -> Self {
+        let to_studio = level_to_studio(ground.origin);
+        let (families, names) = (kit.families.as_ref(), &kit.names);
+        let world = lib.world.clone();
+        let index = lib.sounds.clone();
+        let mut plan = Plan {
+            level: ground.level.to_owned(),
+            timeline: timeline.clone(),
+            shots: timeline.shots(),
+            to_studio,
+            player: Track::default(),
+            guests: Vec::new(),
+            sounds: Vec::new(),
+            captions: Vec::new(),
+            left_out: LeftOut::default(),
+        };
+        let scale = ground.player.map_or(1.0, |k| k.at.scale);
+        let mut music = SoundTrack::new("Cut scene music");
+        let mut effects = SoundTrack::new("Cut scene sounds");
+        for step in &timeline.steps {
+            let at = step.at;
+            let who = match &step.what {
+                What::Emote { who, .. } | What::Anim { who, .. } | What::Stance { who, .. } | What::Move { who, .. } | What::Turn { who, .. } | What::Appear { who, .. } => Some(who),
+                _ => None,
+            };
+            let track = match who {
+                Some(Who::Player) => Some(&mut plan.player),
+                Some(Who::Npc { node, def }) => {
+                    let found = plan.guests.iter().position(|g| g.node == *node);
+                    let i = match found {
+                        Some(i) => Some(i),
+                        None if plan.guests.len() < MOST_GUESTS => {
+                            let c = ground.characters.iter().find(|c| c.node == *node);
+                            plan.guests.push(guest(plan.guests.len(), *node, def, c, to_studio, scale, lib, world.as_deref()));
+                            Some(plan.guests.len() - 1)
+                        }
+                        None => None,
+                    };
+                    match i {
+                        Some(i) => Some(&mut plan.guests[i].track),
+                        None => {
+                            plan.left_out.characters += 1;
+                            continue;
+                        }
+                    }
+                }
+                None => None,
+            };
+            match (&step.what, track) {
+                (What::Emote { name, level, speed, hold, .. }, Some(track)) => match emote(name, *level, families, kit) {
+                    Some((label, clips, effects)) => {
+                        let looping = *hold > 0.0;
+                        let until = if looping { at + hold } else { at + clips::emote_secs(&clips, false, *speed, lib) };
+                        track.cues.push(Cue { at, until, label, clips, looping, speed: *speed, effects });
+                    }
+                    None => plan.left_out.clips += 1,
+                },
+                (What::Anim { clip, speed, .. }, Some(track)) => match kit.clip(clip) {
+                    Some(clips) => {
+                        // A clip that stands or repeats goes on; one that does something holds its
+                        // last pose until the next.
+                        let last = clips.last().map(|c| c.name.to_ascii_lowercase()).unwrap_or_default();
+                        let looping = last.contains("idle") || last.contains("loop");
+                        track.cues.push(Cue { at, until: f32::INFINITY, label: data::world::source::words(clip), clips, looping, speed: *speed, effects: true });
+                    }
+                    None => plan.left_out.clips += 1,
+                },
+                (What::Stance { stance, .. }, Some(track)) => {
+                    if *stance == data::game::timeline::Stance::Stand {
+                        // Back to standing ends what was held.
+                        track.cues.push(Cue { at, until: at, label: String::new(), clips: Vec::new(), looping: true, speed: 1.0, effects: true });
+                    } else {
+                        plan.left_out.stances += 1;
+                    }
+                }
+                (What::Move { to, secs, .. }, Some(track)) => track.moves.push(go(at, to, *secs, to_studio)),
+                (What::Turn { toward, .. }, Some(track)) => {
+                    track.moves.push(Go { at, to: None, yaw: None, toward: Some(to_studio.transform_point3(*toward)), secs: 0.0 });
+                }
+                (What::Appear { on, .. }, Some(track)) => track.shown.push((at, *on)),
+                (What::Sound { event, music: m, volume }, _) => {
+                    let into = if *m { &mut music } else { &mut effects };
+                    if *m {
+                        // A new cue, or none, ends the one before.
+                        if let Some(last) = into.clips.last_mut() {
+                            last.secs = last.secs.min((at - last.start).max(0.0));
+                        }
+                        if event.is_empty() {
+                            continue;
+                        }
+                    }
+                    let found = names.as_ref().zip(index.as_deref()).and_then(|(n, i)| sound_clip(n, i, event, at, *volume, timeline.secs));
+                    match found {
+                        Some(mut c) => {
+                            c.id = into.clips.len() as u64 + 1;
+                            into.clips.push(c);
+                        }
+                        None => plan.left_out.sounds += 1,
+                    }
+                }
+                (What::Text { key, who, secs }, _) => {
+                    let text = world.as_deref().and_then(|w| w.strings.plain(key)).or_else(|| key.contains(' ').then(|| key.clone()));
+                    match text {
+                        Some(text) => {
+                            let who = who.as_ref().and_then(|w| match w {
+                                Who::Player => None,
+                                Who::Npc { def, .. } => world.as_deref().and_then(|w| w.spirit(def)).map(|s| s.name.clone()),
+                            });
+                            let secs = if *secs > 0.0 { *secs } else { WORDS };
+                            plan.captions.push(Caption { at, until: at + secs, text, who });
+                        }
+                        None => plan.left_out.words += 1,
+                    }
+                }
+                (What::Carry { .. } | What::Rail { .. }, _) => plan.left_out.carried += 1,
+                (What::Switch { count, .. }, _) => plan.left_out.unseen += count,
+                (What::Other(_), _) => plan.left_out.other += 1,
+                _ => {}
+            }
+        }
+        for t in std::iter::once(&mut plan.player).chain(plan.guests.iter_mut().map(|g| &mut g.track)) {
+            ends(t, timeline.secs);
+        }
+        plan.sounds = [effects, music].into_iter().filter(|t| !t.clips.is_empty()).collect();
+        plan
+    }
+
+    /// Where the player's kid is in the level at `t`, for cameras that keep turning to it.
+    pub fn player_in_level(&self, start: AvatarSceneTransform, t: f32) -> Vec3 {
+        let at = self.player.place_at(t, start);
+        // About the height of a kid's chest.
+        self.to_studio.inverse().transform_point3(Vec3::from(at.offset)) + Vec3::Y * 0.5
+    }
+}
+
+/// Each cue ends where the next one of the same kid starts, and none goes past the timeline.
+fn ends(t: &mut Track, secs: f32) {
+    let starts: Vec<f32> = t.cues.iter().map(|c| c.at).collect();
+    for (i, c) in t.cues.iter_mut().enumerate() {
+        let next = starts.get(i + 1).copied().unwrap_or(f32::INFINITY);
+        c.until = c.until.min(next).min(secs.max(c.at));
+    }
+    t.cues.retain(|c| !c.clips.is_empty() && c.until > c.at);
+}
+
+fn go(at: f32, to: &Place, secs: f32, to_studio: Mat4) -> Go {
+    Go { at, to: Some(to_studio.transform_point3(to.pos)), yaw: to.yaw.map(f32::to_degrees), toward: None, secs }
+}
+
+/// An emote by the game's name at the level asked for, or the nearest the kid has: its label, clips
+/// and whether its effects show. Emotes that are not collectibles go by their clips (`waveEmote_1`).
+fn emote(name: &str, level: u8, families: Option<&Families>, kit: &Kit) -> Option<(String, Vec<ClipRef>, bool)> {
+    if let Some(f) = families.and_then(|f| f.named(name)) {
+        let near = f.levels().into_iter().min_by_key(|l| (i32::from(l.number) - i32::from(level)).abs());
+        if let Some(p) = near.and_then(|l| f.pick(l.number)) {
+            return Some((p.label, p.clips, p.effects));
+        }
+    }
+    let set = level.div_ceil(2).max(1);
+    let clips = kit.clip(&format!("{name}Emote_{set}"))?;
+    Some((data::world::source::words(name), clips, level % 2 == 0))
+}
+
+fn sound_clip(names: &EventSounds, index: &audio::bank::AudioIndex, event: &str, at: f32, volume: f32, secs: f32) -> Option<SoundClip> {
+    let s = names.find(event)?;
+    let sound = index.sounds.get(s)?;
+    let bank = &index.groups.get(sound.group)?.name;
+    let long = sound.info.duration_secs() as f32;
+    Some(SoundClip {
+        id: 0,
+        start: at,
+        trim: 0.0,
+        secs: long.min((secs - at).max(0.5)),
+        label: event.to_owned(),
+        source: SoundSource::Game { bank: bank.clone(), name: names.key(s) },
+        volume: volume.clamp(0.0, 2.0),
+        fade_in: 0.0,
+        fade_out: 0.0,
+        looping: false,
+        effects: None,
+    })
+}
+
+/// A kid standing in for a character: dressed as the spirit the level names, or in the pieces the
+/// object lists, where the level puts it.
+#[allow(clippy::too_many_arguments)]
+fn guest(n: usize, node: usize, def: &str, c: Option<&Character>, to_studio: Mat4, scale: f32, lib: &Library, world: Option<&data::world::World>) -> Guest {
+    let mut kid = Kid { id: GUEST_IDS - n as u64, ..Kid::default() };
+    let spirit = world.and_then(|w| w.spirit(def));
+    let mut dressed = false;
+    if let (Some(s), Some(catalog)) = (spirit, lib.outfits.as_deref()) {
+        dress_as(&mut kid, s, catalog);
+        dressed = true;
+    } else if let Some(c) = c.filter(|c| !c.outfit.is_empty()) {
+        for (slot, name) in &c.outfit {
+            kid.outfit.items.insert(*slot, name.clone());
+        }
+        dressed = true;
+    }
+    let name = spirit.map(|s| s.name.clone()).filter(|n| !n.is_empty()).unwrap_or_else(|| if def.is_empty() { format!("Character {}", n + 1) } else { data::world::source::words(def) });
+    // The object's own size where it changes it, else the spirit's.
+    let size = c.map(|c| c.scale).filter(|s| (s - 1.0).abs() > 0.01).or(spirit.map(|s| s.scale)).unwrap_or(1.0).clamp(0.3, 4.0);
+    kid.at.scale = scale * size;
+    if let Some(c) = c {
+        let pos = to_studio.transform_point3(c.at.w_axis.truncate());
+        let face = -c.at.z_axis.truncate();
+        (kid.at.offset, kid.at.yaw_deg) = (pos.to_array(), (-face.x).atan2(-face.z).to_degrees());
+        if spirit.is_none() {
+            kid.height = c.height.clamp(-data::kid::pose::SIZE_RANGE, data::kid::pose::SIZE_RANGE);
+        }
+    }
+    kid.name = name.clone();
+    let there = c.is_none_or(|c| c.there);
+    Guest { node, name, kid, track: Track::default(), there, dressed }
+}

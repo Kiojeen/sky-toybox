@@ -43,7 +43,7 @@ pub struct Made {
 }
 
 /// Nodes a reference field points at (`Ref` or `Refs`).
-fn refs(f: &Fields, key: &str) -> Vec<usize> {
+pub(super) fn refs(f: &Fields, key: &str) -> Vec<usize> {
     match f.get(key) {
         Some(Value::Ref(r)) if *r != u32::MAX => vec![*r as usize],
         Some(Value::Refs(rs)) => rs.iter().filter(|&&r| r != u32::MAX).map(|&r| r as usize).collect(),
@@ -136,7 +136,7 @@ impl<'a> Course<'a> {
 }
 
 /// Whether the step fades its meshes out (true) or in; `None` when it does something else to them.
-fn fade(f: &Fields) -> Option<bool> {
+pub(super) fn fade(f: &Fields) -> Option<bool> {
     let is = |key: &str| f.str(key).is_some_and(|n| n.trim_start_matches("u_") == "alphaFade");
     let value = |key: &str| match f.get(key) {
         Some(Value::Raw(b)) => b.first_chunk::<4>().map(|b| f32::from_le_bytes(*b)),

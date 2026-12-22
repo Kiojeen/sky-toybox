@@ -396,6 +396,44 @@ pub const GUIDES: &[Guide] = &[
         ],
     },
     Guide {
+        id: "cut-scenes",
+        title: "Play a level's cut scene",
+        about: "Watch the game's own cut scenes in a level, then make one into a film.",
+        section: Section::World,
+        steps: &[
+            Step {
+                title: "Open a level",
+                text: "Click a place in Levels; it takes a moment to load the first time.",
+                at: &[At::Panel("Levels"), At::Tab("Levels")],
+                done: Done::When(|app| app.session.project.scene().level.is_some()),
+            },
+            Step {
+                title: "Find a cut scene",
+                text: "Cut scenes lists the level's timelines: cut scenes, spirits coming in, gates lighting up. Each says how long it is and what it holds. Those with something to see come first. Click one.",
+                at: &[At::Panel("Cut scenes"), At::Tab("Cut scenes")],
+                done: Done::When(|app| app.sections.studio.cut_scenes().is_chosen()),
+            },
+            Step {
+                title: "Watch it",
+                text: "Play runs it on the stage. The camera goes through the game's cameras, things come and go, and your kid and kids dressed as the spirits play their parts. Drag the bar to go through it.",
+                at: &[At::Named("Play"), At::Tab("Cut scenes")],
+                done: Done::When(|app| app.sections.studio.cut_scenes().is_playing()),
+            },
+            Step {
+                title: "Give the level back",
+                text: "Stop puts the camera, the level and the kid back as they were; nothing of it is kept in your project. What is not shown lists what the app leaves out.",
+                at: &[At::Named("Stop and give the level and the camera back"), At::Tab("Cut scenes")],
+                done: Done::Read,
+            },
+            Step {
+                title: "Make it a film",
+                text: "Make a film adds its cameras, your kid's emotes and its sounds to the film as shots, to change like any other.",
+                at: &[At::Named("Make a film"), At::Tab("Cut scenes")],
+                done: Done::More(shots),
+            },
+        ],
+    },
+    Guide {
         id: "textures",
         title: "View, paint over and export textures",
         about: "Find a picture, change it, use your own in its place, and save it.",
