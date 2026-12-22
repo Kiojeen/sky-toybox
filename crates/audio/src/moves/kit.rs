@@ -32,8 +32,46 @@ const DIVE_UP_EVENTS: [&str; 1] = ["DiveUp"];
 const SLIDE_EVENTS: [&str; 2] = ["SlideBase2Local", "SlideBase2GlacierLocal"];
 const SLIDE_START_EVENTS: [&str; 1] = ["SlideBase2LocalInitial"];
 const SLIDE_CURVE_EVENTS: [&str; 1] = ["SlideCurve"];
-/// The rush of air: the boost's own wind, which the game plays over a few seconds.
+/// The rush of air: the boost's own wind, which the game plays over a few seconds. Only used
+/// when the loops below are not there.
 const WIND_EVENTS: [&str; 1] = ["AirBoost"];
+/// The wind of flight: loops the game holds on a sheet of parameters (its speed in the air and
+/// how fast it climbs or falls) instead of on a timeline. `WindLoopMedium` has a gentle and a
+/// strong loop, and the loop of being inside a cloud, which is not the kid's; `WindVertical` a
+/// loop for a dive and one for going up.
+const AIR_EVENTS: [&str; 2] = ["WindLoopMedium", "WindVertical"];
+
+/// The loops of the wind of flight.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Air {
+    Gentle,
+    Strong,
+    Dive,
+    Up,
+}
+
+impl Air {
+    pub const ALL: [Air; 4] = [Air::Gentle, Air::Strong, Air::Dive, Air::Up];
+
+    /// Which loop a recording of the wind events is, by its name (`windM_gentle_loop01`,
+    /// `wind_loop_strong_dive` and so on); `None` for the others, such as the inside of a cloud.
+    pub fn of_name(name: &str) -> Option<Air> {
+        let n = name.to_ascii_lowercase();
+        if n.contains("cloud") {
+            None
+        } else if n.contains("dive") {
+            Some(Air::Dive)
+        } else if n.contains("upward") {
+            Some(Air::Up)
+        } else if n.contains("gentle") {
+            Some(Air::Gentle)
+        } else if n.contains("strong") {
+            Some(Air::Strong)
+        } else {
+            None
+        }
+    }
+}
 
 /// What one event gave: for the user to see which of the game's events were found.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -58,6 +96,8 @@ pub struct Kit {
     pub slide_starts: Vec<Arc<Pcm>>,
     pub slide_curves: Vec<Arc<Pcm>>,
     pub winds: Vec<Arc<Pcm>>,
+    /// The loops of the wind of flight, as [`Air`] orders them.
+    pub airs: [Option<Arc<Pcm>>; 4],
     pub report: Vec<Report>,
     /// Recordings that could not be decoded.
     pub failed: usize,
@@ -191,6 +231,22 @@ impl Kit {
         }
         // Tell the report about the wind too, whose recordings the boost shares.
         kit.report.push(Report { event: "windrush (of AirBoost)".to_owned(), found: kit.winds.len(), kept: kit.winds.len() });
+        for event in AIR_EVENTS {
+            progress.check_cancelled()?;
+            let found = index.sounds_of_event(event);
+            let mut kept = 0;
+            for &i in &found {
+                let Some(air) = Air::of_name(&index.sounds[i].info.name) else { continue };
+                if !index.sounds[i].playable() || kit.airs[air as usize].is_some() {
+                    continue;
+                }
+                if let Some(pcm) = get(&mut kit, i, 0.8).filter(|p| p.duration_secs() > 1.0) {
+                    kit.airs[air as usize] = Some(pcm);
+                    kept += 1;
+                }
+            }
+            kit.report.push(Report { event: event.to_owned(), found: found.len(), kept });
+        }
         kit.boosts.retain(|p| p.duration_secs() > 2.0);
         Ok(kit)
     }
@@ -254,5 +310,11 @@ impl Kit {
         kit.winds = winds.into_iter().map(|p| level(p, 0.8)).collect();
         kit.flaps = vec![level(Pcm::new(32_000, 1, vec![0.5; 3_200]), 0.8)];
         kit
+    }
+
+    /// The same with loops for the wind of flight, in the order of [`Air::ALL`], for tests.
+    pub fn with_airs(mut self, airs: [Option<Pcm>; 4]) -> Kit {
+        self.airs = airs.map(|a| a.map(|p| level(p, 0.8)));
+        self
     }
 }

@@ -478,7 +478,7 @@ impl Pane for Spaces {
 
     fn hint(&self, cx: &Cx, stage: &Stage) -> String {
         if stage.walk.is_some() {
-            return "W A S D walk, Space jumps and glides, Shift runs, Esc stops".into();
+            return "W A S D run, Shift walks, Space jumps and flies, Esc stops".into();
         }
         let scene = cx.session.project.scene();
         match cx.prefs.spaces.mode {

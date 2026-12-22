@@ -108,9 +108,9 @@ fn walking_moves_the_kid_and_stopping_returns_the_camera() {
     b.frame(0.016);
     let cam = b.stage.camera.clone();
     b.stage.toggle_walk(&mut b.project);
-    let go = play::Input { forward: 1.0, sprint: true, ..Default::default() };
+    let go = play::Input { forward: 1.0, ..Default::default() };
     for _ in 0..90 {
-        b.stage.step_walk(&mut b.project, &b.lib, &go, false, 1.0 / 60.0);
+        b.stage.step_walk(&mut b.project, &b.lib, &go, feel::Heard::NONE, 1.0 / 60.0);
         b.frame(1.0 / 60.0);
     }
     let at = Vec3::from(b.project.kid().unwrap().at.offset);
@@ -281,7 +281,7 @@ fn a_walk_in_pictures() {
     b.stage.toggle_walk(&mut b.project);
     let plan: [(&str, play::Input, f32, f32); 8] = [
         ("walk", play::Input { forward: 1.0, ..Default::default() }, 2.4, 0.2),
-        ("run", play::Input { forward: 1.0, sprint: true, ..Default::default() }, 3.0, 0.25),
+        ("run", play::Input { forward: 1.0, ..Default::default() }, 3.0, 0.25),
         ("stop", play::Input::default(), 0.9, 0.1),
         ("jump", play::Input { jump_just_pressed: true, ..Default::default() }, 0.02, 0.1),
         ("air", play::Input::default(), 0.3, 0.1),
@@ -294,7 +294,7 @@ fn a_walk_in_pictures() {
         let mut next = 0.0;
         let mut t = 0.0;
         while t < secs {
-            b.stage.step_walk(&mut b.project, &b.lib, &input, false, 1.0 / 60.0);
+            b.stage.step_walk(&mut b.project, &b.lib, &input, feel::Heard::NONE, 1.0 / 60.0);
             let mut show = b.frame(1.0 / 60.0);
             t += 1.0 / 60.0;
             if t >= next {
@@ -332,16 +332,16 @@ fn movement_in_pictures() {
     b.stage.toggle_walk(&mut b.project);
     let go = |forward: f32| play::Input { forward, ..Default::default() };
     let plan: Vec<(&str, play::Input, f32, f32)> = vec![
-        ("run", play::Input { sprint: true, ..go(1.0) }, 1.6, 0.08),
+        ("run", go(1.0), 1.6, 0.08),
         ("hop", play::Input { jump_just_pressed: true, ..go(1.0) }, 0.02, 0.1),
         ("fall", go(1.0), 1.2, 0.08),
-        ("walk", go(1.0), 1.0, 0.1),
+        ("walk", play::Input { walk: true, ..go(1.0) }, 1.0, 0.1),
         ("jump", play::Input { jump_just_pressed: true, jump_held: true, ..go(1.0) }, 0.02, 0.1),
         ("rise", play::Input { jump_held: true, ..go(1.0) }, 0.5, 0.1),
         ("flap", play::Input { jump_just_pressed: true, jump_held: true, ..go(1.0) }, 0.02, 0.1),
         ("fly", play::Input { jump_held: true, ..go(1.0) }, 1.6, 0.1),
         ("glide", go(1.0), 1.5, 0.1),
-        ("boost", play::Input { sprint: true, endless_flaps: true, ..go(1.0) }, 1.0, 0.1),
+        ("boost", play::Input { boost: true, endless_flaps: true, ..go(1.0) }, 1.0, 0.1),
         ("dive", play::Input { dive_held: true, ..go(1.0) }, 1.2, 0.1),
         ("level", go(1.0), 1.5, 0.1),
         ("stop", play::Input::default(), 1.0, 0.1),
@@ -351,7 +351,7 @@ fn movement_in_pictures() {
         let mut next = 0.0;
         let mut t = 0.0;
         while t < secs {
-            b.stage.step_walk(&mut b.project, &b.lib, &input, false, 1.0 / 60.0);
+            b.stage.step_walk(&mut b.project, &b.lib, &input, feel::Heard::NONE, 1.0 / 60.0);
             let mut show = b.frame(1.0 / 60.0);
             t += 1.0 / 60.0;
             if t >= next {
@@ -383,8 +383,8 @@ fn a_slide_in_pictures() {
     b.stage.toggle_walk(&mut b.project);
     let go = |forward: f32, right: f32, icy: bool| play::Input { forward, right, icy_ground: icy, ..Default::default() };
     let plan: Vec<(&str, play::Input, f32, f32)> = vec![
-        ("run", play::Input { sprint: true, ..go(1.0, 0.0, false) }, 1.4, 0.2),
-        ("onto-ice", play::Input { sprint: true, ..go(1.0, 0.0, true) }, 1.2, 0.1),
+        ("run", go(1.0, 0.0, false), 1.4, 0.2),
+        ("onto-ice", go(1.0, 0.0, true), 1.2, 0.1),
         ("slide", go(1.0, 0.0, true), 1.0, 0.2),
         ("steer", go(1.0, 1.0, true), 1.6, 0.2),
         ("coast", go(0.0, 0.0, true), 0.8, 0.2),
@@ -398,7 +398,7 @@ fn a_slide_in_pictures() {
         let mut next = 0.0;
         let mut t = 0.0;
         while t < secs {
-            b.stage.step_walk(&mut b.project, &b.lib, &input, true, 1.0 / 60.0);
+            b.stage.step_walk(&mut b.project, &b.lib, &input, feel::Heard::ALL, 1.0 / 60.0);
             let mut show = b.frame(1.0 / 60.0);
             t += 1.0 / 60.0;
             if t >= next {

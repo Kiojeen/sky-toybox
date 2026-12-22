@@ -37,8 +37,12 @@ pub struct Prefs {
     pub keys: Keys,
     /// Walking as the kid: the cape's light never runs out.
     pub endless_flaps: bool,
-    /// Footsteps, flaps and wind while walking and flying as the kid.
+    /// Footsteps, flaps and wind while walking and flying as the kid: the speaker on the walk's
+    /// bar, over the switches of [`MoveSounds`].
     pub movement_sounds: bool,
+    pub move_sounds: MoveSounds,
+    /// The card of the walk's keys is shown on the stage.
+    pub walk_keys: bool,
     /// Where pictures, films and models go unless the user picks a place.
     pub export_dir: Option<PathBuf>,
     /// The render styles a Blender export puts in the file.
@@ -78,6 +82,8 @@ impl Default for Prefs {
             keys: Keys::default(),
             endless_flaps: false,
             movement_sounds: true,
+            move_sounds: MoveSounds::default(),
+            walk_keys: true,
             export_dir: None,
             blend_styles: BlendStyles::All,
             volume: 0.8,
@@ -97,6 +103,26 @@ impl Default for Prefs {
 
             level_music: LevelMusicPrefs::default(),
         }
+    }
+}
+
+/// Which sounds of walking and flying are heard, and how loud.
+#[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct MoveSounds {
+    /// Footsteps, landings and jumps; also the steps of walkers in an exported film.
+    pub footsteps: bool,
+    /// Flaps, the take-off, wind, boosts and dives.
+    pub flight: bool,
+    /// The slide's loop, its start and its sharp turns.
+    pub slides: bool,
+    /// 0 to 1.
+    pub volume: f32,
+}
+
+impl Default for MoveSounds {
+    fn default() -> Self {
+        Self { footsteps: true, flight: true, slides: true, volume: 1.0 }
     }
 }
 

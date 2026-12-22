@@ -14,6 +14,19 @@ const VOICES: usize = 24;
 const GRAINS: usize = 3;
 /// Seconds of one piece of wind.
 const GRAIN_SECS: f32 = 1.1;
+/// What the whole of it is played at before the volume: footsteps, the wind and a slide can
+/// sound together, and at this they stay under the soft ceiling instead of being squashed by it.
+const HEADROOM: f32 = 0.7;
+/// The wind and the slide are asked for every frame; asked for nothing this long, the app has
+/// stopped drawing the walk, and they fade away instead of blowing on.
+const STALE_SECS: f32 = 0.4;
+/// The slide's loop runs its end into its start over this long, so that it goes round with no
+/// click, and a loop for other ground takes over from the last one over this long.
+const SEAM_SECS: f32 = 0.03;
+const SWAP_SECS: f32 = 0.08;
+/// Each loop of the wind of flight at full: two can sound at once, and with a footstep and a
+/// flap they stay under the ceiling.
+const AIR_GAIN: f32 = 0.4;
 
 pub(super) struct Shot {
     pub pcm: Arc<Pcm>,
@@ -26,9 +39,13 @@ pub(super) struct Shot {
 
 pub(super) enum Ask {
     Play(Shot),
-    Wind { level: f32, bright: f32 },
+    /// The wind: `level` and `bright` for the pieces of rushing air, and the loudness of each of
+    /// the loops of flight with their pitch, when the kit has them.
+    Wind { level: f32, bright: f32, airs: [f32; 4], pitch: f32 },
     /// The loop of a slide, which plays while `level` is above nothing.
     Slide { pcm: Option<Arc<Pcm>>, level: f32, pitch: f32 },
+    /// Loudness of everything, 0 to 1.
+    Volume(f32),
     Hush,
 }
 
@@ -58,6 +75,13 @@ pub(super) struct Engine {
     rate: f32,
     voices: [Voice; VOICES],
     winds: Vec<Arc<Pcm>>,
+    /// The loops of the wind of flight, where each is, how loud it is and is asked to be, and
+    /// their pitch. With none, the wind is made of pieces of `winds`.
+    airs: [Option<Arc<Pcm>>; 4],
+    air_at: [f64; 4],
+    air_gain: [f32; 4],
+    air_want: [f32; 4],
+    air_pitch: f32,
     grains: [Grain; GRAINS],
     /// Output frames until the next piece of wind starts, and which one is next.
     next_grain: usize,
@@ -75,10 +99,20 @@ pub(super) struct Engine {
     slide_pitch: f32,
     slide_level: f32,
     slide_want: f32,
+    /// The loop the slide had before, going on from where it was and fading out from 1 to 0
+    /// while the new one fades in.
+    slide_old: Option<(Arc<Pcm>, f64, f32)>,
+    /// Loudness of everything, and what it is easing to.
+    volume: f32,
+    volume_want: f32,
+    /// Output frames since the wind or the slide was last asked for.
+    stale: usize,
 }
 
 impl Engine {
-    pub fn new(winds: Vec<Arc<Pcm>>) -> (Self, SyncSender<Ask>, Receiver<Arc<Pcm>>) {
+    pub fn new(winds: Vec<Arc<Pcm>>, airs: [Option<Arc<Pcm>>; 4]) -> (Self, SyncSender<Ask>, Receiver<Arc<Pcm>>) {
+        // Each loop starts somewhere of its own, so that two never line up.
+        let air_at = std::array::from_fn(|i| airs[i].as_ref().map_or(0.0, |p| p.frames() as f64 * (0.13 + 0.21 * i as f64)));
         let (tx, rx) = sync_channel(QUEUE);
         let (spent_tx, spent) = sync_channel(QUEUE * 2);
         let engine = Self {
@@ -87,6 +121,11 @@ impl Engine {
             rate: 48_000.0,
             voices: Default::default(),
             winds,
+            airs,
+            air_at,
+            air_gain: [0.0; 4],
+            air_want: [0.0; 4],
+            air_pitch: 1.0,
             grains: Default::default(),
             next_grain: 0,
             pick: 0,
@@ -101,6 +140,10 @@ impl Engine {
             slide_pitch: 1.0,
             slide_level: 0.0,
             slide_want: 0.0,
+            slide_old: None,
+            volume: 1.0,
+            volume_want: 1.0,
+            stale: 0,
         };
         (engine, tx, spent)
     }
@@ -118,20 +161,43 @@ impl Engine {
         while let Ok(ask) = self.rx.try_recv() {
             match ask {
                 Ask::Play(shot) => self.start(shot),
-                Ask::Wind { level, bright } => (self.want_level, self.want_bright) = (level, bright),
+                Ask::Wind { level, bright, airs, pitch } => {
+                    let ok = |x: f32| if x.is_finite() { x.clamp(0.0, 1.0) } else { 0.0 };
+                    (self.want_level, self.want_bright) = (ok(level), ok(bright));
+                    self.air_want = airs.map(ok);
+                    self.air_pitch = if pitch.is_finite() { pitch.clamp(0.5, 2.0) } else { 1.0 };
+                    if self.has_airs() {
+                        // The loops are the wind; the pieces of rushing air are for a kit without them.
+                        self.want_level = 0.0;
+                    }
+                    self.stale = 0;
+                }
+                Ask::Volume(v) => self.volume_want = if v.is_finite() { v.clamp(0.0, 1.0) } else { 0.0 },
                 Ask::Slide { pcm, level, pitch } => {
+                    self.stale = 0;
                     let same = match (&pcm, &self.slide) {
                         (Some(a), Some(b)) => Arc::ptr_eq(a, b),
                         (None, None) => true,
                         _ => false,
                     };
-                    if !same
-                        && let Some(old) = self.slide.take()
-                        && let Err(TrySendError::Full(p) | TrySendError::Disconnected(p)) = self.spent.try_send(old)
-                    {
-                        std::mem::forget(p);
-                    }
-                    if !same {
+                    let back = match (&pcm, &self.slide_old) {
+                        (Some(a), Some((b, ..))) => Arc::ptr_eq(a, b),
+                        _ => false,
+                    };
+                    if !same && back {
+                        // Back to the loop that was fading out, as on the edge between two
+                        // grounds: the two change places and the fade turns round.
+                        if let (Some(cur), Some((old, at, fade))) = (self.slide.take(), self.slide_old.take()) {
+                            self.slide_old = Some((cur, self.slide_at, 1.0 - fade));
+                            self.slide = Some(old);
+                            self.slide_at = at;
+                        }
+                    } else if !same {
+                        // The old loop fades out where it is while the new one comes in.
+                        let old = self.slide.take().map(|p| (p, self.slide_at, 1.0));
+                        if let Some((p, ..)) = std::mem::replace(&mut self.slide_old, old) {
+                            give_back(&self.spent, p);
+                        }
                         self.slide = pcm;
                         self.slide_at = 0.0;
                     }
@@ -143,19 +209,21 @@ impl Engine {
                         Self::finish(&self.spent, v);
                     }
                     self.want_level = 0.0;
+                    self.air_want = [0.0; 4];
                     self.slide_want = 0.0;
                 }
             }
         }
     }
 
+    fn has_airs(&self) -> bool {
+        self.airs.iter().any(Option::is_some)
+    }
+
     /// Hands a recording back to the app to free.
     fn finish(spent: &SyncSender<Arc<Pcm>>, v: &mut Voice) {
-        if let Some(p) = v.pcm.take()
-            && let Err(TrySendError::Full(p) | TrySendError::Disconnected(p)) = spent.try_send(p)
-        {
-            // No room to hand it back: keeping it alive is better than freeing it here.
-            std::mem::forget(p);
+        if let Some(p) = v.pcm.take() {
+            give_back(spent, p);
         }
     }
 
@@ -185,7 +253,9 @@ impl Engine {
         if self.winds.is_empty() {
             return;
         }
-        self.pick = (self.pick + 1 + (self.rand() * 3.0) as usize) % self.winds.len();
+        // Never the piece that played last, when there are others.
+        let r = self.rand();
+        self.pick = super::choose(r, self.winds.len(), Some(self.pick));
         let pcm = Arc::clone(&self.winds[self.pick]);
         let rate = f64::from(pcm.sample_rate.max(1)) / f64::from(self.rate);
         let len = (GRAIN_SECS * self.rate) as usize;
@@ -211,6 +281,37 @@ fn tap(pcm: &Pcm, at: f64, channel: usize) -> f32 {
     a + (b - a) * f
 }
 
+/// Hands a recording back to the app to free, or keeps it alive when there is no room: freeing
+/// it here could take longer than the callback has.
+fn give_back(spent: &SyncSender<Arc<Pcm>>, p: Arc<Pcm>) {
+    if let Err(TrySendError::Full(p) | TrySendError::Disconnected(p)) = spent.try_send(p) {
+        std::mem::forget(p);
+    }
+}
+
+/// Frames over which a loop's end runs into its start: [`SEAM_SECS`], or a quarter of a short one.
+fn seam(pcm: &Pcm) -> f64 {
+    (f64::from(pcm.sample_rate.max(1)) * f64::from(SEAM_SECS)).min(pcm.frames() as f64 / 4.0).max(1.0)
+}
+
+/// A sample of a loop at `at`, with its last [`seam`] frames faded into its first ones.
+fn loop_tap(pcm: &Pcm, at: f64, channel: usize) -> f32 {
+    let (n, xf) = (pcm.frames() as f64, seam(pcm));
+    let from = n - xf;
+    if at < from {
+        return tap(pcm, at, channel);
+    }
+    let f = ((at - from) / xf) as f32;
+    tap(pcm, at, channel) * (1.0 - f) + tap(pcm, at - from, channel) * f
+}
+
+/// Moves a place in a loop on by `step`, going round past the seam.
+fn loop_on(pcm: &Pcm, at: f64, step: f64) -> f64 {
+    let (n, xf) = (pcm.frames() as f64, seam(pcm));
+    let next = at + step;
+    if next + 1.0 >= n { next - (n - xf) } else { next }
+}
+
 impl Live for Engine {
     fn set_rate(&mut self, rate: u32) {
         self.rate = rate.max(1) as f32;
@@ -223,6 +324,12 @@ impl Live for Engine {
     fn add(&mut self, out: &mut [[f32; 2]], _heard: u64) {
         self.asks();
         let rate = self.rate;
+        if self.stale as f32 > STALE_SECS * rate {
+            self.want_level = 0.0;
+            self.air_want = [0.0; 4];
+            self.slide_want = 0.0;
+        }
+        self.stale = self.stale.saturating_add(out.len());
         for frame in out.iter_mut() {
             let (mut l, mut r) = (0.0f32, 0.0f32);
             for v in &mut self.voices {
@@ -273,24 +380,52 @@ impl Live for Engine {
             } else {
                 self.lp = [0.0; 2];
             }
+            for i in 0..4 {
+                self.air_gain[i] += (self.air_want[i] - self.air_gain[i]) * k;
+                let Some(pcm) = &self.airs[i] else { continue };
+                if self.air_gain[i] < 1e-4 || pcm.frames() <= 8 {
+                    continue;
+                }
+                let a = loop_tap(pcm, self.air_at[i], 0);
+                let b = if pcm.channels > 1 { loop_tap(pcm, self.air_at[i], 1) } else { a };
+                let g = self.air_gain[i] * AIR_GAIN;
+                l += a * g;
+                r += b * g;
+                let step = f64::from(pcm.sample_rate.max(1)) / f64::from(rate) * f64::from(self.air_pitch);
+                self.air_at[i] = loop_on(pcm, self.air_at[i], step);
+            }
             // The slide eases in and out over a fifth of a second, and its loop goes round.
             let k = 1.0 / (0.2 * rate);
             self.slide_level += (self.slide_want - self.slide_level) * k;
+            let fade = self.slide_old.as_ref().map_or(0.0, |o| o.2);
             if let (Some(pcm), true) = (&self.slide, self.slide_level > 0.002) {
-                let frames = pcm.frames() as f64;
-                if frames > 2.0 {
-                    if self.slide_at + 1.0 >= frames {
-                        self.slide_at -= frames - 1.0;
-                    }
-                    let a = tap(pcm, self.slide_at, 0);
-                    let b = if pcm.channels > 1 { tap(pcm, self.slide_at, 1) } else { a };
+                if pcm.frames() > 8 {
+                    let a = loop_tap(pcm, self.slide_at, 0);
+                    let b = if pcm.channels > 1 { loop_tap(pcm, self.slide_at, 1) } else { a };
                     let step = f64::from(pcm.sample_rate.max(1)) / f64::from(rate) * f64::from(self.slide_pitch);
-                    let g = self.slide_level.min(1.0) * 0.45;
+                    let g = self.slide_level.min(1.0) * 0.45 * (1.0 - fade);
                     l += a * g;
                     r += b * g;
-                    self.slide_at += step;
+                    self.slide_at = loop_on(pcm, self.slide_at, step);
                 }
             }
+            if let Some((pcm, at, g)) = &mut self.slide_old {
+                if pcm.frames() > 8 && *g > 0.0 {
+                    let a = loop_tap(pcm, *at, 0);
+                    let b = if pcm.channels > 1 { loop_tap(pcm, *at, 1) } else { a };
+                    let gain = self.slide_level.min(1.0) * 0.45 * *g;
+                    l += a * gain;
+                    r += b * gain;
+                    let step = f64::from(pcm.sample_rate.max(1)) / f64::from(rate) * f64::from(self.slide_pitch);
+                    *at = loop_on(pcm, *at, step);
+                    *g -= 1.0 / (SWAP_SECS * rate);
+                } else if let Some((p, ..)) = self.slide_old.take() {
+                    give_back(&self.spent, p);
+                }
+            }
+            self.volume += (self.volume_want - self.volume) * (1.0 / (0.05 * rate));
+            let gain = self.volume * HEADROOM;
+            (l, r) = (l * gain, r * gain);
             // Soft ceiling, so that many steps at once do not clip.
             frame[0] += soft(l);
             frame[1] += soft(r);
@@ -298,7 +433,7 @@ impl Live for Engine {
     }
 
     fn sounding(&self) -> bool {
-        self.level > 0.001 || self.want_level > 0.0 || self.slide_want > 0.0 || self.slide_level > 0.002 || self.voices.iter().any(|v| v.pcm.is_some()) || self.grains.iter().any(|g| g.pcm.is_some())
+        self.level > 0.001 || self.want_level > 0.0 || self.air_gain.iter().chain(&self.air_want).any(|g| *g > 1e-4) || self.slide_want > 0.0 || self.slide_level > 0.002 || self.slide_old.is_some() || self.voices.iter().any(|v| v.pcm.is_some()) || self.grains.iter().any(|g| g.pcm.is_some())
     }
 }
 

@@ -25,6 +25,8 @@ pub mod portrait;
 mod pose_gizmo;
 pub mod record;
 #[cfg(test)]
+mod bar_tests;
+#[cfg(test)]
 mod tests;
 #[cfg(test)]
 mod film_match;
@@ -214,6 +216,7 @@ impl Stage {
         self.worn.clear();
         self.selection = Selection::Kid;
         self.walk = None;
+        self.feel.stop();
         self.open = 0;
         // Scene ids start again in the new project; level pieces are told apart by level id.
         self.set.scene = 0;
@@ -230,7 +233,9 @@ impl Stage {
             self.open = scene.id;
             self.camera = self.cameras.remove(&scene.id).unwrap_or_else(|| camera_of(&scene.camera));
             self.selection = Selection::Kid;
-            self.walk = None;
+            if self.walk.take().is_some() {
+                self.feel.stop();
+            }
         }
         let gone = match self.selection {
             Selection::Kid => false,

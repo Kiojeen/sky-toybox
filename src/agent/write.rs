@@ -189,8 +189,8 @@ impl Director {
         let fps = if format == VideoFormat::Gif { film.fps.min(50) } else { film.fps }.max(1);
         let total = ((film.secs() * fps as f32).round() as u64).max(1);
         let size = film.aspect.pixels(short);
-        let steps = self.prefs.movement_sounds && crate::stage::steps::has_walkers(film) && self.lib.sounds.is_some();
-        let heard = format.has_sound() && (steps || film.sounds.iter().any(|t| !t.mute && !t.clips.is_empty()));
+        let steps = crate::stage::steps::loudness(&self.prefs).filter(|_| crate::stage::steps::has_walkers(film) && self.lib.sounds.is_some());
+        let heard = format.has_sound() && (steps.is_some() || film.sounds.iter().any(|t| !t.mute && !t.clips.is_empty()));
         let settings = VideoSettings { width: size[0], height: size[1], fps: Fps::whole(fps), quality, format, audio: heard.then(AudioSettings::default), ..Default::default() };
         let missing: Arc<Mutex<Vec<String>>> = Arc::default();
         let sound = heard.then(|| {

@@ -103,8 +103,8 @@ impl Export {
         let fps = rate(s.format, film.fps);
         let total = ((film.secs() * fps as f32).round() as u64).max(1);
         let size = film.aspect.pixels(s.short);
-        let steps = cx.prefs.movement_sounds && crate::stage::steps::has_walkers(film) && cx.lib.sounds.is_some();
-        let heard = s.sound && s.format.has_sound() && (steps || film.sounds.iter().any(|t| !t.mute && !t.clips.is_empty()));
+        let steps = crate::stage::steps::loudness(cx.prefs).filter(|_| crate::stage::steps::has_walkers(film) && cx.lib.sounds.is_some());
+        let heard = s.sound && s.format.has_sound() && (steps.is_some() || film.sounds.iter().any(|t| !t.mute && !t.clips.is_empty()));
         let settings = VideoSettings {
             width: size[0],
             height: size[1],
