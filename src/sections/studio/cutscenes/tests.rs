@@ -222,7 +222,7 @@ fn the_games_timelines_are_mostly_shown() {
     let (mut acts, mut by_npc, mut guests, mut plain, mut sounds, mut words) = (0, 0, 0, 0, 0, 0);
     // Timelines whose characters do something, those where a stand-in is seen, stand-ins never seen.
     let (mut with_cast, mut cast_seen, mut unseen_guests, mut crowded) = (0, 0, 0, 0);
-    let (mut cues, mut music) = (0, 0);
+    let (mut cues, mut music, mut placed, mut far) = (0, 0, 0, 0);
     let mut looks = std::collections::BTreeMap::<&str, usize>::new();
     let mut out = super::plan::LeftOut::default();
     for info in infos.iter() {
@@ -244,6 +244,14 @@ fn the_games_timelines_are_mostly_shown() {
             let acting = t.steps.iter().any(|s| matches!(&s.what, What::Emote { who: Who::Npc { .. }, .. } | What::Anim { who: Who::Npc { .. }, .. } | What::Move { who: Who::Npc { .. }, .. } | What::Turn { who: Who::Npc { .. }, .. }));
             let seen: Vec<bool> = plan.guests.iter().map(|g| (0..=40).any(|i| g.track.there_at(t.secs * i as f32 / 40.0, g.there))).collect();
             unseen_guests += seen.iter().filter(|s| !**s).count();
+            // Stand-ins far from every camera of their timeline, when first there.
+            let eyes: Vec<glam::Vec3> = plan.shots.iter().flat_map(|s| s.camera.keys.iter().map(|k| k.pos)).collect();
+            for g in plan.guests.iter().filter(|_| !eyes.is_empty()) {
+                let Some(t0) = (0..=40).map(|i| t.secs * i as f32 / 40.0).find(|&u| g.track.there_at(u, g.there)) else { continue };
+                let at = plan.to_studio.inverse().transform_point3(glam::Vec3::from(g.track.place_at(t0, g.kid.at).offset));
+                placed += 1;
+                far += usize::from(eyes.iter().all(|e| e.distance(at) > 60.0));
+            }
             if acting {
                 with_cast += 1;
                 crowded += usize::from(plan.left_out.characters > 0);
@@ -282,9 +290,13 @@ fn the_games_timelines_are_mostly_shown() {
     eprintln!("left out: {out:?}");
     eprintln!("{cast_seen} of {with_cast} timelines whose characters act show a stand-in, {crowded} have more than there is room for; {unseen_guests} stand-ins never seen");
     eprintln!("{music} of {cues} pieces of music found; words by look: {looks:?}");
+    eprintln!("{far} of {placed} stand-ins first seen more than 60 m from every camera of their timeline");
     // Stand-ins stayed hidden when the level had their characters switched off as it starts.
     assert!(cast_seen * 100 >= with_cast * 97, "{cast_seen} of {with_cast}");
     assert!(unseen_guests * 20 < guests, "{unseen_guests} of {guests} never seen");
+    // Most of the level's characters are parked under the ground until a quest sends them where
+    // their cut scene is: 1,674 of 3,234 stood there before the quests' places were used.
+    assert!(far * 5 < placed, "{far} of {placed} far from the cameras");
     // What is left are cues the banks have no recording for (`ap15intro` and other old intros).
     assert!(music * 100 >= cues * 95, "{music} of {cues}");
     assert!(looks.len() == 5, "every look is used: {looks:?}");
@@ -311,9 +323,11 @@ fn open_timeline(w: &mut Window, level: &str, name: &str) {
     w.settle();
     w.tab("Cut scenes");
     w.settle();
+    w.app.sections.studio.panels.cutscenes.find = name.to_lowercase();
+    w.frames(3);
     w.hit(name);
     w.frames(3);
-    assert!(w.app.sections.studio.cut_scenes().is_chosen());
+    assert!(w.app.sections.studio.cut_scenes().is_chosen(), "{name} is listed");
 }
 
 /// Near-white pixels in a box of the picture, as a share of it.
@@ -364,9 +378,13 @@ fn a_spirit_speaks_over_its_head_and_the_music_plays() {
     let p = w.app.sections.studio.panels.cutscenes.player.as_ref().unwrap();
     let rect = p.drawn_in().expect("drawn");
     let head = p.head(line.who.as_ref().unwrap(), &w.app.stage.camera, rect).expect("the speaker is there");
-    assert!(rect.contains(head), "{head:?} in {rect:?}");
+    for g in &p.plan.guests {
+        eprintln!("{} {:?} there {} at {:?} moves {:?} shown {:?}", g.name, g.node, g.track.there_at(mid, g.there), g.track.place_at(mid, g.kid.at), g.track.moves, g.track.shown);
+    }
+    eprintln!("camera {:?} -> {:?}; kid {:?}", w.app.stage.camera.eye(), w.app.stage.camera.target, w.app.session.project.kid().map(|k| k.at));
     let ppp = w.ctx.pixels_per_point();
     let shot = w.shot("cut-scene-words-bubble");
+    assert!(rect.contains(head), "{head:?} in {rect:?}");
     // The bubble sits just over the head: much of the box above it is white.
     let above = egui::Rect::from_center_size(head - egui::vec2(0.0, rect.height() * 0.06), egui::vec2(rect.width() * 0.06, rect.height() * 0.03));
     let share = white_in(&shot, above, ppp);

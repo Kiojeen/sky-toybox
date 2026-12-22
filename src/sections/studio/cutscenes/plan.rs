@@ -16,6 +16,8 @@ use glam::{Mat4, Vec3};
 
 /// The name of the sound track the timeline's music goes on.
 pub const MUSIC: &str = "Cut scene music";
+/// Metres ahead of the first camera that a character is looked for.
+const FOCUS: f32 = 8.0;
 /// Characters stood in for at most: each is a kid to dress and draw. With 12, 44 of the 2,716
 /// timelines whose characters act have more.
 pub const MOST_GUESTS: usize = 12;
@@ -258,6 +260,8 @@ impl Plan {
             }
         }
         let scale = ground.player.map_or(1.0, |k| k.at.scale);
+        // What the timeline's first camera looks at, a few metres ahead of it.
+        let focus = plan.shots.first().and_then(|s| s.camera.keys.first()).map(|k| k.pos + k.look.normalize_or_zero() * FOCUS);
         let mut music = SoundTrack::new(MUSIC);
         let mut effects = SoundTrack::new("Cut scene sounds");
         for step in &timeline.steps {
@@ -275,7 +279,7 @@ impl Plan {
                         None if plan.guests.len() < MOST_GUESTS => {
                             let c = ground.characters.iter().find(|c| c.node == *node);
                             let def = dressed_as.iter().find(|(n, _)| n == node).map(|(_, d)| *d).or_else(|| c.and_then(|c| chosen_def(c, &timeline.id, world.as_deref()))).unwrap_or(def);
-                            plan.guests.push(guest(plan.guests.len(), *node, def, c, to_studio, scale, lib, world.as_deref()));
+                            plan.guests.push(guest(plan.guests.len(), *node, def, c, focus, to_studio, scale, lib, world.as_deref()));
                             Some(plan.guests.len() - 1)
                         }
                         None => None,
@@ -436,7 +440,7 @@ fn sound_clip(names: &EventSounds, index: &audio::bank::AudioIndex, event: &str,
 /// A kid standing in for a character: dressed as the spirit the level names, or in the pieces the
 /// object lists, where the level puts it.
 #[allow(clippy::too_many_arguments)]
-fn guest(n: usize, node: usize, def: &str, c: Option<&Character>, to_studio: Mat4, scale: f32, lib: &Library, world: Option<&data::world::World>) -> Guest {
+fn guest(n: usize, node: usize, def: &str, c: Option<&Character>, focus: Option<Vec3>, to_studio: Mat4, scale: f32, lib: &Library, world: Option<&data::world::World>) -> Guest {
     let mut kid = Kid { id: GUEST_IDS - n as u64, ..Kid::default() };
     let spirit = world.and_then(|w| w.spirit(def));
     let mut dressed = false;
@@ -454,7 +458,7 @@ fn guest(n: usize, node: usize, def: &str, c: Option<&Character>, to_studio: Mat
     let size = c.map(|c| c.scale).filter(|s| (s - 1.0).abs() > 0.01).or(spirit.map(|s| s.scale)).unwrap_or(1.0).clamp(0.3, 4.0);
     kid.at.scale = scale * size;
     if let Some(c) = c {
-        let pos = to_studio.transform_point3(c.at.w_axis.truncate());
+        let pos = to_studio.transform_point3(start(c, focus));
         let face = -c.at.z_axis.truncate();
         (kid.at.offset, kid.at.yaw_deg) = (pos.to_array(), (-face.x).atan2(-face.z).to_degrees());
         if spirit.is_none() {
@@ -493,4 +497,12 @@ fn caption(w: &Words, at: f32, end: f32, world: Option<&data::world::World>) -> 
     let at = at + w.delay;
     let secs = if w.secs > 0.0 { w.secs } else { super::words::natural_secs(&w.look, &data::world::strings::strip_markup(&text), end - at) };
     Some(Caption { at, until: at + secs, fade_in: w.fade_in, fade_out: w.fade_out, text, second, speaker, who: w.who.clone(), look: w.look.clone(), typed: w.typed })
+}
+
+/// Where a character stands as the timeline starts, before the timeline moves it: of the place the
+/// level gives it and those its quests send it to, the nearest to what the first camera looks at.
+fn start(c: &Character, focus: Option<Vec3>) -> Vec3 {
+    let own = c.at.w_axis.truncate();
+    let Some(f) = focus else { return own };
+    c.places.iter().copied().fold(own, |best, p| if p.distance(f) < best.distance(f) { p } else { best })
 }
