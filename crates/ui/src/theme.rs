@@ -109,6 +109,12 @@ pub fn semibold() -> egui::FontFamily {
     egui::FontFamily::Name("semibold".into())
 }
 
+/// The typeface the game sets its words in (Lato, light, as its font list names it), for showing
+/// them as the game does; `bold` is the weight it uses for `<b>`.
+pub fn game_type(bold: bool) -> egui::FontFamily {
+    egui::FontFamily::Name(if bold { "game-bold" } else { "game" }.into())
+}
+
 /// The type scale. Sizes are relative to the body size from Preferences.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Type {
@@ -161,7 +167,11 @@ pub fn install_fonts(ctx: &egui::Context) {
     add("plex", include_bytes!("../assets/fonts/IBMPlexSans-Regular.ttf"));
     add("plex-semibold", SEMIBOLD);
     add("mono", include_bytes!("../assets/fonts/JetBrainsMono.ttf"));
+    add("lato-light", include_bytes!("../assets/fonts/Lato-Light.ttf"));
+    add("lato", include_bytes!("../assets/fonts/Lato-Regular.ttf"));
     fonts.families.insert(FontFamily::Proportional, vec!["plex".into(), "mono".into()]);
+    fonts.families.insert(game_type(false), vec!["lato-light".into(), "plex".into()]);
+    fonts.families.insert(game_type(true), vec!["lato".into(), "plex".into()]);
     fonts.families.insert(semibold(), vec!["plex-semibold".into(), "plex".into()]);
     fonts.families.insert(FontFamily::Monospace, vec!["mono".into(), "plex".into()]);
     ctx.set_fonts(fonts);

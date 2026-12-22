@@ -12,11 +12,13 @@ mod name;
 mod read;
 #[cfg(test)]
 mod tests;
+mod words;
 
 pub use camera::{CameraAt, Shot};
 pub use cast::{Character, characters};
 pub use name::readable;
 pub use read::{CLASSES, read};
+pub use words::{Anchor, Look, Placed, Style, Words};
 
 use crate::world::camera_spots::CameraSpot;
 use glam::{Mat4, Vec3};
@@ -106,8 +108,9 @@ pub enum What {
     Move { who: Who, to: Place, secs: f32 },
     /// Turns to face something.
     Turn { who: Who, toward: Vec3 },
-    /// Objects of the level carried to a place over `secs` seconds (`TransformObject`).
-    Carry { objects: Vec<usize>, to: Mat4, secs: f32 },
+    /// Objects of the level carried to a place over `secs` seconds (`TransformObject`): to its
+    /// position, turn and size as `takes` says, slowing at the start and the end as `ease` says.
+    Carry { objects: Vec<usize>, to: Mat4, secs: f32, takes: [bool; 3], ease: [bool; 2] },
     /// Objects of the level carried along a rail of points over `secs` seconds.
     Rail { objects: Vec<usize>, points: Vec<Vec3>, secs: f32 },
     /// One of the level's characters comes or goes.
@@ -116,11 +119,12 @@ pub enum What {
     /// off, `count` of one class at a time.
     Switch { class: String, count: usize, on: bool },
     /// A sound event by the last part of its FMOD path, or a music cue; music with no event stops
-    /// the music.
-    Sound { event: String, music: bool, volume: f32 },
-    /// Words on the screen or over a character: a key of the game's strings, or the text itself
-    /// when it is not one. Shown for `secs`, 0 for as long as the game decides.
-    Text { key: String, who: Option<Who>, secs: f32 },
+    /// the music. Music comes in over `fade` seconds, and what played before goes over `cut`.
+    Sound { event: String, music: bool, volume: f32, fade: f32, cut: f32 },
+    /// Words on the screen or over a character.
+    Text(Words),
+    /// A character is made into another (`Npc_SetDef`): the `NpcDefs` name it wears from then on.
+    Dress { who: Who, def: String },
     /// A node this reader does not follow, by its index in the file.
     Other(usize),
 }
@@ -159,6 +163,7 @@ impl What {
                 | Self::Move { who: Who::Player, .. }
                 | Self::Turn { who: Who::Player, .. }
                 | Self::Appear { who: Who::Player, .. }
+                | Self::Dress { who: Who::Player, .. }
         )
     }
 }
@@ -172,6 +177,8 @@ pub struct Holds {
     pub npc: usize,
     pub moves: usize,
     pub sounds: usize,
+    /// Music started; stops are not counted.
+    pub music: usize,
     pub texts: usize,
     /// Things switched that the app does not draw.
     pub unseen: usize,
@@ -186,11 +193,12 @@ impl Timeline {
                 What::Camera(_) => h.cameras += 1,
                 What::Show { .. } | What::Light { .. } => h.shown += 1,
                 w @ (What::Emote { .. } | What::Anim { .. }) if w.by_player() => h.emotes += 1,
-                What::Emote { .. } | What::Anim { .. } | What::Stance { .. } | What::Turn { .. } | What::Appear { .. } => h.npc += 1,
+                What::Emote { .. } | What::Anim { .. } | What::Stance { .. } | What::Turn { .. } | What::Appear { .. } | What::Dress { .. } => h.npc += 1,
                 w @ What::Move { .. } if !w.by_player() => h.npc += 1,
                 What::Move { .. } | What::Carry { .. } | What::Rail { .. } => h.moves += 1,
+                What::Sound { music: true, event, .. } => h.music += usize::from(!event.is_empty()),
                 What::Sound { .. } => h.sounds += 1,
-                What::Text { .. } => h.texts += 1,
+                What::Text(_) => h.texts += 1,
                 What::Switch { .. } => h.unseen += 1,
                 What::Other(_) => h.other += 1,
             }

@@ -131,26 +131,33 @@ impl Timeline {
     /// where the player stands, for cameras that look at the player.
     pub fn camera_at(&self, shots: &[Shot], t: f32, player: Vec3) -> Option<CameraAt> {
         // The shot on top: the last started of those running.
-        let top = shots.iter().rposition(|s| s.start <= t && t < s.end);
-        let Some(i) = top else {
+        let Some(i) = shots.iter().rposition(|s| s.start <= t && t < s.end) else {
             // Just after the last shot, blending back to the player's camera.
             let (last, s) = shots.iter().enumerate().filter(|(_, s)| s.end <= t).max_by(|a, b| a.1.end.total_cmp(&b.1.end))?;
             let out = s.camera.blend_out;
             if out <= 0.0 || t >= s.end + out || shots.iter().skip(last + 1).any(|o| o.start <= t) {
                 return None;
             }
-            let c = s.at(s.end, player)?;
-            return Some(CameraAt { weight: 1.0 - smooth((t - s.end) / out), ..c });
+            // From the picture as it was when the shot ended, its own blend in included, so that a
+            // shot that ends while it is still blending in does not jump to its own camera first.
+            let c = on_top(shots, last, s.end, player)?;
+            return Some(CameraAt { weight: c.weight * (1.0 - smooth((t - s.end) / out)), ..c });
         };
-        let shot = &shots[i];
-        let own = shot.at(t, player)?;
-        let blend = shot.camera.blend_in;
-        if blend <= 0.0 || t >= shot.start + blend {
-            return Some(own);
-        }
-        // What was on screen when it began: the shot below, or the player's camera.
-        let before = shots[..i].iter().rposition(|s| s.start <= shot.start && shot.start < s.end).and_then(|b| shots[b].at(t, player));
-        let from = before.unwrap_or(CameraAt { weight: 0.0, ..own });
-        Some(from.mix(own, smooth((t - shot.start) / blend)))
+        on_top(shots, i, t, player)
     }
+}
+
+/// The picture while shot `i` is on top at `t`: its own camera, mixed in from what was on screen
+/// when it began for as long as it blends in.
+fn on_top(shots: &[Shot], i: usize, t: f32, player: Vec3) -> Option<CameraAt> {
+    let shot = &shots[i];
+    let own = shot.at(t, player)?;
+    let blend = shot.camera.blend_in;
+    if blend <= 0.0 || t >= shot.start + blend {
+        return Some(own);
+    }
+    // What was on screen when it began: the shot below, or the player's camera.
+    let before = shots[..i].iter().rposition(|s| s.start <= shot.start && shot.start < s.end).and_then(|b| shots[b].at(t, player));
+    let from = before.unwrap_or(CameraAt { weight: 0.0, ..own });
+    Some(from.mix(own, smooth((t - shot.start) / blend)))
 }

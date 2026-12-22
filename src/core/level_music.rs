@@ -157,6 +157,9 @@ pub struct Input {
     pub section: Section,
     /// A deck, a film or a sheet is sounding.
     pub busy: bool,
+    /// Something plays music of its own in its place, as a level's cut scene does: the game's
+    /// music stops for it, so this fades out until it is over.
+    pub quiet: bool,
 }
 
 /// Sections that show a level and let the user look around in it.
@@ -185,7 +188,7 @@ impl LevelMusic {
         let heard = prefs.on && cx.prefs.volume > 0.0;
         let here = self.level.is_some() && shows_levels(input.section);
         let track = self.chosen.and_then(|i| self.tracks.get(i)).cloned();
-        let play = heard && here && !self.paused && track.is_some();
+        let play = heard && here && !self.paused && !input.quiet && track.is_some();
         let (audio, now) = (cx.audio, cx.now);
         let bed = &audio.player.bed;
         // A track that failed is tried again when the user picks it once more.
@@ -239,7 +242,7 @@ impl LevelMusic {
             bed.duck(input.busy);
             self.sent_duck = input.busy;
         }
-        let state = self.state(heard, here, input.busy, bed.is_playing());
+        let state = self.state(heard, here, input.busy || input.quiet, bed.is_playing());
         let at = self.ready.as_ref().filter(|(r, _)| self.on_bed.as_ref() == Some(r)).map(|(_, pcm)| (bed.position(), pcm.duration_secs()));
         let view = View {
             level: self.level.clone(),

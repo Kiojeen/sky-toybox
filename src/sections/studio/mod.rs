@@ -272,7 +272,9 @@ impl Pane for Studio {
         props::take_files(cx, stage);
         let frozen = panels.capture.frozen(&cx.session.project);
         let recording = frozen.is_some();
-        let opts = ViewOpts { tools: !recording, pose: pose::posing(&cx.session.project), steer: !recording, actor: None, show: frozen };
+        // The user's hand would fight a timeline's camera, which puts it back every frame.
+        let steer = !recording && !panels.cutscenes.holds_view();
+        let opts = ViewOpts { tools: !recording, pose: pose::posing(&cx.session.project), steer, actor: None, show: frozen };
         let picked = stage.selection;
         let out = stage.view(&mut view, cx, opts);
         // A thing or a piece of the level clicked in the picture brings its panel forward, so
@@ -280,7 +282,7 @@ impl Pane for Studio {
         if out.response.clicked() && stage.selection != picked && stage.selection != Selection::Kid && dock.contains(P::Selected) && !dock.is_showing(P::Selected) {
             dock.reveal(P::Selected, home(P::Selected));
         }
-        panels.cutscenes.overlay(&view, out.rect);
+        panels.cutscenes.overlay(&view, out.rect, &stage.camera);
         if dock.is_showing(P::Capture) {
             panels.capture.draw_frame(&view, out.rect, &cx.prefs.capture);
         }

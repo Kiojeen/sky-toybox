@@ -43,6 +43,8 @@ pub const CLASSES: &[&str] = &[
     "Npc_ComeFromSkyAsStar",
     "TransformNpc",
     "Npc_WalkTo",
+    "Npc_SetDef",
+    "Npc_Hide",
 ];
 
 /// Things of a level that a timeline may switch on and off and that the app does not draw. Setting
@@ -396,7 +398,11 @@ impl Walk<'_> {
                     .map(|node| What::Move { who: Who::Npc { node, def: self.def_of(node) }, to: self.place(target).unwrap_or(Place { pos: to.w_axis.truncate(), yaw: None }), secs })
                     .collect();
                 if !objects.is_empty() {
-                    all.push(What::Carry { objects, to, secs });
+                    let flag = |k: &str, or: bool| f.bool(k).unwrap_or(or);
+                    let takes = [flag("transformPos", true), flag("transformRot", false), flag("transformScale", false)];
+                    // `smooth` eases both ends.
+                    let ease = [flag("easeIn", false) || flag("smooth", false), flag("easeOut", false) || flag("smooth", false)];
+                    all.push(What::Carry { objects, to, secs, takes, ease });
                 }
                 (!all.is_empty()).then_some(all)
             }
@@ -404,23 +410,31 @@ impl Walk<'_> {
                 let objects = self.objects(&refs(f, "objects"));
                 let points = refs(f, "rail").first().map(|&r| self.rail(r)).unwrap_or_default();
                 (!objects.is_empty() && points.len() > 1).then_some(())?;
-                one(What::Rail { objects, points, secs: secs("time") })
+                // At a speed in metres a second, or in a time.
+                let length: f32 = points.windows(2).map(|w| w[0].distance(w[1])).sum();
+                let speed = f.f32("speed").filter(|s| *s > 0.01 && f.bool("useSpeed") == Some(true));
+                one(What::Rail { objects, points, secs: speed.map_or(secs("time"), |s| length / s) })
             }
-            "PlaySound2D" | "PlaySound3D" => one(What::Sound { event: text("sound")?, music: false, volume: f.f32("volume").unwrap_or(1.0) }),
-            "SoundEmitter" => one(What::Sound { event: text("soundName")?, music: false, volume: f.f32("volume").unwrap_or(1.0) }),
+            "PlaySound2D" | "PlaySound3D" => one(What::Sound { event: text("sound")?, music: false, volume: f.f32("volume").unwrap_or(1.0), fade: 0.0, cut: 0.0 }),
+            "SoundEmitter" => one(What::Sound { event: text("soundName")?, music: false, volume: f.f32("volume").unwrap_or(1.0), fade: 0.0, cut: 0.0 }),
             "PlayMusic" => {
                 let event = text("music").filter(|m| m != "null").unwrap_or_default();
-                one(What::Sound { event, music: true, volume: f.f32("volume").unwrap_or(1.0) })
+                one(What::Sound { event, music: true, volume: f.f32("volume").unwrap_or(1.0), fade: secs("fadeTime"), cut: secs("prevFadeOutTime") })
             }
-            "DisplayText" => one(What::Text { key: text("text")?, who: None, secs: secs("duration") }),
-            "DialogHintTimed" => one(What::Text { key: text("text")?, who: None, secs: secs("lifeTime") }),
-            "Npc_Chat" => one(What::Text { key: text("message")?, who: Some(self.who(f, "npc")), secs: secs("displayTime") }),
-            "DisplayTextStandard" => one(What::Text { key: text("text")?, who: refs(f, "npc").first().map(|_| self.who(f, "npc")), secs: secs("duration") }),
-            "AvatarSpeak" => one(What::Text { key: text("message")?, who: Some(Who::Player), secs: 0.0 }),
-            "DisplayTitleCard" => {
-                let all: Vec<What> = [text("mainTitle"), text("subTitle")].into_iter().flatten().map(|key| What::Text { key, who: None, secs: 0.0 }).collect();
+            "DisplayText" | "DialogHintTimed" | "Npc_Chat" | "DisplayTextStandard" | "AvatarSpeak" | "DisplayTitleCard" => {
+                let who = |k: &str| refs(f, k).first().map(|_| self.who(f, k));
+                let place = |k: &str| self.place_of(f, k).map(|p| p.pos);
+                one(What::Text(super::words::read(class, f, who, place)?))
+            }
+            "Npc_SetDef" => {
+                let def = text("defName")?;
+                let mut all: Vec<What> = self.each_npc(f, |who| What::Dress { who, def: def.clone() }).unwrap_or_default();
+                if let Some(&node) = refs(f, "npc").first().filter(|&&n| self.nodes.get(n).is_some_and(|o| o.class == "Npc")) {
+                    all.push(What::Dress { who: Who::Npc { node, def: self.def_of(node) }, def: def.clone() });
+                }
                 (!all.is_empty()).then_some(all)
             }
+            "Npc_Hide" => self.each_npc(f, |who| What::Appear { who, on: false }),
             _ => None,
         }
     }

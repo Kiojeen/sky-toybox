@@ -147,7 +147,8 @@ impl App {
     /// The level on the stage has music of its own, which goes on behind what the sections do.
     fn play_level_music(&mut self, ctx: &egui::Context, dt: f32) {
         let busy = self.audio.player.is_playing() || self.sections.music.sounding();
-        let input = level_music::Input { section: self.section, busy };
+        let quiet = self.sections.studio.cut_scenes().has_music();
+        let input = level_music::Input { section: self.section, busy, quiet };
         let mut music = std::mem::take(&mut self.level_music);
         self.with_cx(ctx, dt, |cx, _, _, _| music.update(cx, &input));
         self.level_music = music;

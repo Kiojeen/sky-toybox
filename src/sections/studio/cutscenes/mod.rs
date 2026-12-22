@@ -2,11 +2,14 @@
 //! `docs/timelines.md` says what of them is followed.
 
 mod film;
+mod music;
+pub mod pieces;
 mod names;
 pub mod plan;
 pub mod play;
 #[cfg(test)]
 mod tests;
+pub mod words;
 
 use crate::core::{Cx, Section};
 use crate::stage::Stage;
@@ -152,6 +155,7 @@ impl CutScenes {
             self.make_film(cx, stage, &t);
         }
         if let Some(p) = &self.player {
+            music(ui, &p.plan);
             left_out(ui, &p.plan);
         }
     }
@@ -215,6 +219,11 @@ impl CutScenes {
         self.player.is_some()
     }
 
+    /// The timeline's camera has the picture now.
+    pub fn holds_view(&self) -> bool {
+        self.player.as_ref().is_some_and(|p| p.holds_view)
+    }
+
     pub fn is_playing(&self) -> bool {
         self.player.as_ref().is_some_and(|p| p.playing)
     }
@@ -223,10 +232,15 @@ impl CutScenes {
         self.chosen.is_some()
     }
 
-    pub fn overlay(&self, ui: &egui::Ui, rect: egui::Rect) {
+    pub fn overlay(&self, ui: &egui::Ui, rect: egui::Rect, camera: &render::camera::OrbitCamera) {
         if let Some(p) = &self.player {
-            p.overlay(ui, rect);
+            p.overlay(ui, rect, camera);
         }
+    }
+
+    /// A timeline plays music of its own, so the level's own should keep quiet.
+    pub fn has_music(&self) -> bool {
+        self.player.as_ref().is_some_and(Player::has_music)
     }
 }
 
@@ -277,6 +291,7 @@ pub fn holds(h: &Holds) -> String {
         n(h.emotes, "emote", "emotes"),
         n(h.npc, "step of characters", "steps of characters"),
         n(h.shown, "change to the level", "changes to the level"),
+        n(h.music, "piece of music", "pieces of music"),
         n(h.sounds, "sound", "sounds"),
         n(h.texts, "line of words", "lines of words"),
     ]
@@ -300,6 +315,17 @@ fn entry_row(ui: &mut egui::Ui, e: &Entry, on: bool) -> egui::Response {
     }
     r.widget_info(|| egui::WidgetInfo::selected(egui::Role::ListBoxOption, true, on, &e.name));
     r.on_hover_text(&e.holds)
+}
+
+/// The music the timeline starts, by name, and when.
+fn music(ui: &mut egui::Ui, plan: &Plan) {
+    for m in &plan.music {
+        let line = match &m.found {
+            Some((_, label)) => format!("Music at {:.1} s: {label}", m.at),
+            None => format!("Music at {:.1} s: {}, which the game's banks do not have", m.at, m.name),
+        };
+        ui.label(Type::Caption.weak(line));
+    }
 }
 
 /// What the stage does not show of the playing timeline, said plainly.

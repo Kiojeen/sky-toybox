@@ -43,7 +43,7 @@ pub struct Made {
 }
 
 /// Nodes a reference field points at (`Ref` or `Refs`).
-pub(super) fn refs(f: &Fields, key: &str) -> Vec<usize> {
+pub(crate) fn refs(f: &Fields, key: &str) -> Vec<usize> {
     match f.get(key) {
         Some(Value::Ref(r)) if *r != u32::MAX => vec![*r as usize],
         Some(Value::Refs(rs)) => rs.iter().filter(|&&r| r != u32::MAX).map(|&r| r as usize).collect(),

@@ -126,6 +126,8 @@ pub struct Acting {
     pub kid: u64,
     /// The clip in place of the kid's own emote; `None` keeps the emote.
     pub clip: Option<Playing>,
+    /// The clip before, while `clip` blends in over it, and how much of it is left.
+    pub fade: Option<(Playing, f32)>,
     /// Where it stands in place of its own place; `None` keeps the place.
     pub at: Option<AvatarSceneTransform>,
     pub hidden: bool,
@@ -308,7 +310,7 @@ impl Stage {
             let (mut at, mut visible) = (k.at, k.visible);
             if let Some(a) = self.acting.iter().find(|a| a.kid == k.id) {
                 if a.clip.is_some() {
-                    (clip, fade, layers) = (a.clip.clone(), None, Vec::new());
+                    (clip, fade, layers) = (a.clip.clone(), a.fade.clone(), Vec::new());
                 }
                 at = a.at.unwrap_or(at);
                 visible &= !a.hidden;
