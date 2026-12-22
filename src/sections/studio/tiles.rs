@@ -52,6 +52,61 @@ pub fn grid(ui: &mut egui::Ui, salt: &str, n: usize, least: f32, shape: f32, mut
     });
 }
 
+/// Tiles in rows that take the whole width, without a scroll area of their own, for lists made
+/// of several groups in one scroll. Rows out of sight are only spaces.
+pub fn flow(ui: &mut egui::Ui, n: usize, least: f32, shape: f32, mut add: impl FnMut(&mut egui::Ui, usize, egui::Vec2)) {
+    let avail = ui.available_width().max(least);
+    let cols = ((avail + GAP) / (least + GAP)).floor().max(1.0);
+    let w = ((avail - GAP * (cols - 1.0)) / cols).floor();
+    let size = vec2(w, (w * shape).round() + LABEL);
+    let cols = cols as usize;
+    ui.scope(|ui| {
+        ui.spacing_mut().item_spacing.y = GAP;
+        for row in 0..n.div_ceil(cols) {
+            let (rect, _) = ui.allocate_exact_size(vec2(avail, size.y), Sense::hover());
+            if !ui.is_rect_visible(rect) {
+                continue;
+            }
+            let mut line = ui.new_child(egui::UiBuilder::new().max_rect(rect).layout(egui::Layout::left_to_right(egui::Align::Min)));
+            line.spacing_mut().item_spacing = vec2(GAP, GAP);
+            for i in row * cols..((row + 1) * cols).min(n) {
+                add(&mut line, i, size);
+            }
+        }
+    });
+}
+
+/// Small dots along the top of a tile, one for each of an emote's levels, lit up to `lit`.
+/// Returns the level whose dot was clicked.
+pub fn level_dots(ui: &egui::Ui, rect: Rect, name: &str, levels: &[u8], lit: usize) -> Option<u8> {
+    let count = levels.len();
+    let p = palette();
+    // Wide enough apart to be clicked one by one, as the game's are.
+    let step = 9.0;
+    let left = rect.center().x - step * (count as f32 - 1.0) * 0.5;
+    let mut clicked = None;
+    for k in 0..count {
+        let at = pos2(left + step * k as f32, rect.top() + 7.0);
+        let r = ui.interact(Rect::from_center_size(at, vec2(step, 12.0)), ui.scope_id().with(("level-dot", rect.min.x as i32, rect.min.y as i32, k)), Sense::click());
+        r.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, format!("{name} at level {}", levels[k])));
+        let c = if k < lit { p.accent } else { p.text_weak.gamma_multiply(0.7) };
+        ui.painter().circle_filled(at, if r.hovered() { 3.0 } else { 2.2 }, c);
+        if r.clicked() {
+            clicked = Some(levels[k]);
+        }
+        r.on_hover_text(format!("Play at level {}", levels[k]));
+    }
+    clicked
+}
+
+/// A small sign at the bottom right of a tile's picture, such as a clock on a recent one.
+pub fn badge(ui: &egui::Ui, rect: Rect, icon: Icon) {
+    let p = palette();
+    let c = pos2(rect.right() - 10.0, rect.bottom() - LABEL - 8.0);
+    ui.painter().circle_filled(c, 7.5, p.window);
+    ui::icon::paint_icon(ui.painter(), Rect::from_center_size(c, vec2(11.0, 11.0)), icon, p.text_weak);
+}
+
 /// Draws a tile and returns its response; the whole tile can be clicked and dragged.
 pub fn tile(ui: &mut egui::Ui, size: egui::Vec2, t: &Tile) -> Response {
     let (rect, r) = ui.allocate_exact_size(size, Sense::click_and_drag());

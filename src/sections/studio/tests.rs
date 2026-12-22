@@ -138,3 +138,53 @@ fn the_pieces_of_a_level_come_in_groups_and_can_be_gone_to_moved_and_hidden() {
     assert!(hidden(&w).contains(&i));
     assert!(w.find("Show").is_some());
 }
+
+#[test]
+fn the_emote_menu_has_tabs_recent_emotes_and_groups_that_fold() {
+    let Some(mut w) = avatar("studio-emote-menu") else { return };
+    w.tab("Emotes");
+    w.settle();
+    w.pictures();
+    w.shot("emotes-menu");
+    // The game's groups, each a heading that folds.
+    let heading = |w: &mut Window, name: &str| w.find(name).is_some() || (1..400).any(|n| w.find(&format!("{name} ({n})")).is_some());
+    assert!(heading(&mut w, "Gestures"), "no Gestures group");
+    let gestures = (1..400).map(|n| format!("Gestures ({n})")).find(|l| w.find(l).is_some()).unwrap();
+    // A tile of the first group plays when clicked and is then the first under Recent.
+    let names: Vec<String> = w.app.lib.anims.as_ref().unwrap().browser_items.iter().filter(|i| i.is_emote_anim()).map(|i| i.display_name().to_owned()).collect();
+    let first = names.into_iter().find(|n| w.find(n).is_some()).expect("an emote tile on screen");
+    assert!(w.find("Recent").is_none());
+    w.hit(&first);
+    w.frames(4);
+    assert!(!w.app.session.project.kid().unwrap().play.clips.is_empty());
+    assert!(w.find("Recent").is_some(), "no Recent row after playing {first}");
+    assert_eq!(w.app.prefs.recent_emotes.first(), Some(&first));
+    w.pictures();
+    w.shot("emotes-recent");
+    // Each dot on a tile plays the emote at its own level: the lowest and the highest differ in
+    // their clips or their effects.
+    let dots: Vec<String> = (1..=4).map(|n| format!("{first} at level {n}")).filter(|d| w.find(d).is_some()).collect();
+    if dots.len() > 1 {
+        let mut played = Vec::new();
+        for d in [&dots[0], dots.last().unwrap()] {
+            w.hit(d);
+            w.frames(4);
+            let p = &w.app.session.project.kid().unwrap().play;
+            played.push((p.clips.clone(), p.effects));
+        }
+        assert_ne!(played[0], played[1], "{} and {} played the same", dots[0], dots.last().unwrap());
+    }
+    // Folding a group away and back.
+    w.hit(&gestures);
+    w.frames(3);
+    w.hit(&gestures);
+    w.frames(3);
+    // Stances have a tab of their own, and search looks through everything.
+    w.hit("Stances");
+    w.frames(4);
+    w.shot("emotes-stances");
+    assert!(w.find("Gestures").is_none() && !heading(&mut w, "Gestures"));
+    w.hit("More");
+    w.frames(3);
+    assert!(w.find("Everything").is_some() && w.find("Your own").is_some());
+}

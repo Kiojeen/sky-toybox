@@ -47,6 +47,8 @@ pub struct Prefs {
     /// An emote plays its sounds with it.
     pub emote_sounds: bool,
     pub favourite_emotes: BTreeSet<String>,
+    /// The emotes last played from the emote menu, newest first, by name.
+    pub recent_emotes: Vec<String>,
     pub favourite_sounds: BTreeSet<String>,
     /// Tips the user has dismissed.
     pub seen: BTreeSet<String>,
@@ -83,6 +85,7 @@ impl Default for Prefs {
             volume: 0.8,
             emote_sounds: true,
             favourite_emotes: BTreeSet::new(),
+            recent_emotes: Vec::new(),
             favourite_sounds: BTreeSet::new(),
             seen: BTreeSet::new(),
             window: None,

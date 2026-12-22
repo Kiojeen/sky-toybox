@@ -10,7 +10,7 @@ use egui::Color32;
 use data::kid::anim::{AnimBrowserItem, AnimCategory, own_id};
 use film::ClipRef;
 use ui::icon::Icon;
-use ui::theme::{Type, space};
+use ui::theme::{Type, height, space};
 use ui::widgets::{empty_state, search_field_id};
 use ui::palette;
 use ui::widgets::segmented;
@@ -61,12 +61,10 @@ struct Lesson {
     kind: String,
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Default)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum Group {
     Favourites,
     Own,
-    #[default]
-    Picks,
     Emotes,
     /// An emote group of the game's: gestures, dances...
     Game(Kind),
@@ -74,42 +72,32 @@ enum Group {
     Everything,
 }
 
-impl Group {
-    const ALL: [Group; 15] = [
-        Self::Favourites,
-        Self::Own,
-        Self::Picks,
-        Self::Emotes,
-        Self::Game(Kind::Gesture),
-        Self::Game(Kind::Somber),
-        Self::Game(Kind::Cheerful),
-        Self::Game(Kind::Performance),
-        Self::Game(Kind::Dance),
-        Self::Game(Kind::Together),
-        Self::Of(AnimCategory::Stance),
-        Self::Of(AnimCategory::Action),
-        Self::Of(AnimCategory::Flight),
-        Self::Of(AnimCategory::Closet),
-        Self::Everything,
-    ];
-
-    fn label(self) -> &'static str {
-        match self {
-            Self::Favourites => "Favourites",
-            Self::Own => "Your own",
-            Self::Picks => "Best known",
-            Self::Emotes => "Emotes",
-            Self::Game(k) => k.label(),
-            Self::Of(AnimCategory::Closet) => "Closet poses",
-            Self::Of(c) => c.label(),
-            Self::Everything => "Everything",
-        }
-    }
+/// The tabs along the top, as the game's own menu has emotes, stances and the rest.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Default)]
+enum Tab {
+    #[default]
+    Emotes,
+    Stances,
+    More,
 }
+
+/// What More shows.
+const MORE: [(Group, &str); 5] = [
+    (Group::Of(AnimCategory::Action), "Actions"),
+    (Group::Of(AnimCategory::Flight), "Flight"),
+    (Group::Of(AnimCategory::Closet), "Closet poses"),
+    (Group::Own, "Your own"),
+    (Group::Everything, "Everything"),
+];
+
+/// Most emotes kept under Recent.
+const RECENT: usize = 10;
 
 #[derive(Default)]
 pub struct Emotes {
-    group: Group,
+    tab: Tab,
+    /// What More shows: one of [`MORE`].
+    more: usize,
     text: String,
     /// Only the game's: an animation cannot start from itself.
     without_own: bool,
@@ -128,7 +116,7 @@ fn shown(group: Group, level: Option<u8>, kind: Option<&str>, favourite: bool, i
     let in_group = match group {
         Group::Favourites => favourite,
         Group::Own => false,
-        Group::Picks | Group::Everything => true,
+        Group::Everything => true,
         Group::Emotes => i.is_emote_anim(),
         Group::Game(k) => kind == Some(k.key()),
         Group::Of(c) => i.category() == c,
@@ -170,40 +158,44 @@ impl Emotes {
 
     /// Returns an emote that was picked: its name and clips.
     /// `now` is what plays, and whether its effects are shown.
+    ///
+    /// Laid out as the game's own emote menu: emotes, stances and the rest in tabs, the emotes
+    /// last played in a row of their own, then the game's groups, each of which folds.
     pub fn browse(&mut self, ui: &mut egui::Ui, cx: &mut Cx, now: &[ClipRef], effects: bool) -> Option<Pick> {
         if cx.lib.anims.is_none() {
             super::waiting(ui, cx);
             return None;
         }
-        ui.horizontal(|ui| {
-            let w = ui.available_width() - 132.0;
-            search_field_id(ui, &mut self.text, "Search", Some(egui::Id::unique("emote-search")), w);
-            egui::ComboBox::from_id_salt("emote-group").width(124.0).height(400.0).selected_text(self.group.label()).show_ui(ui, |ui| {
-                for g in Group::ALL.into_iter().filter(|g| !(self.without_own && *g == Group::Own)) {
-                    if g == Group::Game(Kind::Gesture) || g == Group::Of(AnimCategory::Stance) {
-                        ui.separator();
-                    }
-                    let tip = if matches!(g, Group::Game(_)) { "As Sky's own emote menu groups it" } else { "" };
-                    ui.selectable_value(&mut self.group, g, g.label()).on_hover_text(tip);
-                }
-            });
-        });
+        search_field_id(ui, &mut self.text, "Search emotes and spirits", Some(egui::Id::unique("emote-search")), ui.available_width());
         ui.add_space(space::XS);
-        ui.horizontal(|ui| {
-            ui.label(Type::Caption.weak("Level"));
-            let mut at = self.level.unwrap_or(0);
-            segmented(ui, &mut at, &[(0, "All"), (1, "1"), (2, "2"), (3, "3"), (4, "4")]);
-            self.level = (at != 0).then_some(at);
-            ui.add_space(space::S);
-            ui.checkbox(&mut cx.prefs.emote_sounds, "Sounds").on_hover_text("Play the sounds an emote has with it, in the Avatar section and in films");
-        })
-        .response
-        .on_hover_text("Levels 1 and 3 are animations of their own. Levels 2 and 4 are the same with particle effects. An emote with fewer levels only shows at its own");
+        let searching = !self.text.trim().is_empty();
+        if !searching {
+            segmented(ui, &mut self.tab, &[(Tab::Emotes, "Emotes"), (Tab::Stances, "Stances"), (Tab::More, "More")]);
+            if self.tab == Tab::More {
+                ui.horizontal_wrapped(|ui| {
+                    for (k, (g, label)) in MORE.iter().enumerate() {
+                        if self.without_own && *g == Group::Own {
+                            continue;
+                        }
+                        if ui.selectable_label(self.more == k, *label).clicked() {
+                            self.more = k;
+                        }
+                    }
+                });
+            }
+            ui.add_space(space::XS);
+        }
+        // Stances have no levels.
+        if self.tab == Tab::Stances && !searching {
+            self.level = None;
+        } else {
+            self.level_row(ui, cx);
+        }
         if self.families.is_none() {
             self.families = Families::build(cx.lib);
         }
         let mut out = None;
-        let strip = self.families.as_ref().and_then(|f| f.of_clip(&now.last()?.pack, &now.last()?.name)).filter(|_| self.group != Group::Own);
+        let strip = self.families.as_ref().and_then(|f| f.of_clip(&now.last()?.pack, &now.last()?.name));
         if let Some(f) = strip {
             let at = f.level_of(now, effects).map(|l| l.number);
             ui.horizontal(|ui| {
@@ -230,114 +222,133 @@ impl Emotes {
             self.teachers = Some(t);
         }
         let mine: Vec<(String, ClipRef)> = if self.without_own { Vec::new() } else { cx.lib.own().map(|(n, c)| (n.to_owned(), c)).collect() };
-        let lib = &mut *cx.lib;
-        let anims = lib.anims.take()?;
+        let anims = cx.lib.anims.take()?;
         let q = self.text.trim().to_lowercase();
-        let teacher = |i: &AnimBrowserItem| self.teachers.as_ref().and_then(|t| t.get(&i.icon_entry().name));
-        let level = self.level;
-        let families = self.families.as_ref();
-        let base = if self.group == Group::Picks && q.is_empty() { &anims.curated_browser_items } else { &anims.browser_items };
-        let found: Vec<&AnimBrowserItem> = base
-            .iter()
-            .filter(|i| {
-                // An emote with levels is one tile; the others go by the level of their clips.
-                let family = families.and_then(|f| f.of(i));
-                shown(self.group, level.filter(|_| family.is_none()), teacher(i).map(|t| t.kind.as_str()), cx.prefs.favourite_emotes.contains(i.display_name()), i)
-                    && family.is_none_or(|f| stands_for(f, i, level))
-            })
-            .filter(|i| q.is_empty() || i.matches_search(&q) || teacher(i).is_some_and(|t| t.spirit.to_lowercase().contains(&q)))
-            .collect();
-        // The user's own come first wherever emotes are.
-        let mine: Vec<&(String, ClipRef)> = mine
-            .iter()
-            .filter(|_| matches!(self.group, Group::Own | Group::Picks | Group::Emotes | Group::Everything))
-            .filter(|(n, _)| q.is_empty() || n.to_lowercase().contains(&q))
-            .collect();
-        if found.is_empty() && mine.is_empty() {
-            if self.group == Group::Own && q.is_empty() {
-                if empty_state(ui, Icon::Animate, "No animations yet", "Make your own movements from poses.", Some("Make one")) {
-                    cx.actions.push(crate::core::Action::Go(crate::core::Section::Animate));
+        let mut look = Look {
+            lib: &mut *cx.lib,
+            prefs: &mut *cx.prefs,
+            actions: &mut cx.actions,
+            families: self.families.as_ref(),
+            teachers: self.teachers.as_ref(),
+            level: self.level,
+            now,
+            effects,
+        };
+        // The tiles of a group: an emote with levels is one tile; the others go by the level of
+        // their clips.
+        let of = |look: &Look, group: Group, also: &dyn Fn(&AnimBrowserItem) -> bool| -> Vec<&AnimBrowserItem> {
+            anims
+                .browser_items
+                .iter()
+                .filter(|i| {
+                    let family = look.families.and_then(|f| f.of(i));
+                    let fav = look.prefs.favourite_emotes.contains(i.display_name());
+                    shown(group, look.level.filter(|_| family.is_none()), look.kind(i), fav, i) && family.is_none_or(|f| stands_for(f, i, look.level)) && also(i)
+                })
+                .collect()
+        };
+        let footer = height::CONTROL;
+        egui::ScrollArea::vertical().id_salt("emote-menu").auto_shrink(false).max_height((ui.available_height() - footer).max(80.0)).show(ui, |ui| {
+            if searching {
+                let found = of(&look, Group::Everything, &|i| i.matches_search(&q) || look_teacher(self.teachers.as_ref(), i).is_some_and(|t| t.spirit.to_lowercase().contains(&q)));
+                let mine: Vec<&(String, ClipRef)> = mine.iter().filter(|(n, _)| n.to_lowercase().contains(&q)).collect();
+                if found.is_empty() && mine.is_empty() {
+                    empty_state(ui, Icon::Search, "Nothing matches", "No emote, stance or spirit has that name.", None);
                 }
-            } else if self.group == Group::Favourites && q.is_empty() {
-                empty_state(ui, Icon::Star, "No favourites yet", "Right-click an emote to keep it here.", None);
-            } else if empty_state(ui, Icon::Search, "Nothing matches", "No emote in this group has that name.", Some("Search everything")) {
-                self.group = Group::Everything;
-            }
-        }
-        tiles::grid(ui, "emotes", mine.len() + found.len(), 66.0, 1.0, |ui, i, size| {
-            let Some(item) = i.checked_sub(mine.len()).map(|i| found[i]) else {
-                let (name, clip) = mine[i];
-                let t = Tile { name, face: Face::Icon(None, Color32::WHITE), on: now.last() == Some(clip), dot: None, mark: Some(Icon::Animate) };
-                let r = tiles::tile(ui, size, &t);
-                r.dnd_set_drag_payload(Dragged::Emote { label: name.clone(), clips: vec![clip.clone()], effects: true });
-                if r.clicked() {
-                    out = Some(Pick { label: name.clone(), clips: vec![clip.clone()], effects: true });
-                }
-                r.context_menu(|ui| {
-                    if ui.button("Change it in Animate").clicked() {
-                        if let Some(id) = own_id(&clip.pack) {
-                            cx.actions.push(crate::core::Action::OpenAnimation(id));
-                        }
-                        ui.close();
-                    }
-                });
-                r.on_hover_text("Your own animation");
+                out = out.take().or(look.own_tiles(ui, &mine)).or(look.tiles(ui, &found, None));
                 return;
-            };
-            let fav = cx.prefs.favourite_emotes.contains(item.display_name());
-            let family = families.and_then(|f| f.of(item));
-            let on = match family {
-                Some(f) => f.level_of(now, effects).is_some(),
-                None => now.last().is_some_and(|c| item.contains_clip(&c.pack, &c.name)),
-            };
-            // What a click plays: the level asked for, or the lowest the emote has. Anything else
-            // is the clip as it is, with the effects it lists.
-            let pick = family
-                .and_then(|f| f.pick(level.or(f.levels().first().map(|l| l.number))?))
-                .unwrap_or_else(|| Pick { label: item.display_name().to_owned(), clips: clips_of(item), effects: true });
-            let t = Tile {
-                name: item.display_name(),
-                face: face(ui.ctx(), lib, item, size.x),
-                on,
-                dot: None,
-                mark: if fav { Some(Icon::StarFilled) } else { item.is_sequence().then_some(Icon::Loop) },
-            };
-            let r = tiles::tile(ui, size, &t);
-            r.dnd_set_drag_payload(Dragged::Emote { label: pick.label.clone(), clips: pick.clips.clone(), effects: pick.effects });
-            if r.clicked() {
-                out = Some(pick);
             }
-            r.context_menu(|ui| {
-                if ui.button(if fav { "Remove from favourites" } else { "Add to favourites" }).clicked() {
-                    if !cx.prefs.favourite_emotes.remove(item.display_name()) {
-                        cx.prefs.favourite_emotes.insert(item.display_name().into());
+            match self.tab {
+                Tab::Emotes => {
+                    let recent: Vec<&AnimBrowserItem> = look
+                        .prefs
+                        .recent_emotes
+                        .clone()
+                        .iter()
+                        .filter_map(|n| anims.browser_items.iter().find(|i| i.display_name() == n && look.families.and_then(|f| f.of(i)).is_none_or(|f| stands_for(f, i, None))))
+                        .take(RECENT)
+                        .collect();
+                    if !recent.is_empty() {
+                        heading(ui, "Recent");
+                        out = out.take().or(look.tiles(ui, &recent, Some(Icon::Clock)));
+                    } else {
+                        // Before anything was played, a few well-known ones stand where recent ones go.
+                        let known: Vec<&AnimBrowserItem> = anims
+                            .curated_browser_items
+                            .iter()
+                            .filter(|i| i.category() == AnimCategory::Emote && look.families.and_then(|f| f.of(i)).is_none_or(|f| stands_for(f, i, None)))
+                            .collect();
+                        if !known.is_empty() {
+                            heading(ui, "Well known");
+                            out = out.take().or(look.tiles(ui, &known, None));
+                        }
                     }
-                    ui.close();
-                }
-            });
-            r.on_hover_ui(|ui| {
-                ui.label(Type::Strong.text(item.display_name()));
-                if let Some(t) = teacher(item) {
-                    ui.label(format!("Taught by {}", t.spirit));
-                    if let Some(k) = Kind::ALL.into_iter().find(|k| k.key() == t.kind) {
-                        ui.label(Type::Body.weak(k.label().trim_end_matches('s')));
+                    let favourites = of(&look, Group::Favourites, &|_| true);
+                    if !favourites.is_empty() {
+                        heading(ui, "Favourites");
+                        out = out.take().or(look.tiles(ui, &favourites, None));
+                    }
+                    if !mine.is_empty() {
+                        heading(ui, "Your own");
+                        let mine: Vec<&(String, ClipRef)> = mine.iter().collect();
+                        out = out.take().or(look.own_tiles(ui, &mine));
+                    }
+                    for k in Kind::ALL {
+                        let items = of(&look, Group::Game(k), &|_| true);
+                        if !items.is_empty() && fold_heading(ui, k.label(), items.len(), true) {
+                            out = out.take().or(look.tiles(ui, &items, None));
+                        }
+                    }
+                    let rest = of(&look, Group::Emotes, &|i| look.kind(i).is_none());
+                    if !rest.is_empty() && fold_heading(ui, "Other emotes", rest.len(), false) {
+                        out = out.take().or(look.tiles(ui, &rest, None));
                     }
                 }
-                if let Some(f) = family {
-                    ui.label(Type::Body.weak(format!("Levels {}", f.describe())));
+                Tab::Stances => {
+                    let items = of(&look, Group::Of(AnimCategory::Stance), &|_| true);
+                    out = out.take().or(look.tiles(ui, &items, None));
                 }
-                let kind = if !item.is_animated() {
-                    "A still pose"
-                } else if item.is_sequence() {
-                    "Starts, then repeats"
-                } else {
-                    "Moves"
-                };
-                ui.label(Type::Body.weak(kind));
-            });
+                Tab::More => {
+                    let group = MORE.get(self.more).map_or(Group::Everything, |m| m.0);
+                    if group == Group::Own {
+                        if mine.is_empty() {
+                            if empty_state(ui, Icon::Animate, "No animations yet", "Make your own movements from poses.", Some("Make one")) {
+                                look.actions.push(crate::core::Action::Go(crate::core::Section::Animate));
+                            }
+                        } else {
+                            let mine: Vec<&(String, ClipRef)> = mine.iter().collect();
+                            out = out.take().or(look.own_tiles(ui, &mine));
+                        }
+                    } else {
+                        let items = of(&look, group, &|_| true);
+                        out = out.take().or(look.tiles(ui, &items, None));
+                    }
+                }
+            }
         });
-        lib.anims = Some(anims);
+        ui.label(Type::Caption.weak("Right-click a tile to keep it as a favourite")).on_hover_text("Click a tile to play it. Drag it onto the picture, or onto a shot in Film.");
+        cx.lib.anims = Some(anims);
+        if let Some(p) = &out {
+            let recent = &mut cx.prefs.recent_emotes;
+            recent.retain(|n| *n != p.label);
+            recent.insert(0, p.label.clone());
+            recent.truncate(RECENT * 2);
+        }
         out
+    }
+
+    /// The level to show emotes at, and whether their sounds play.
+    fn level_row(&mut self, ui: &mut egui::Ui, cx: &mut Cx) {
+        ui.horizontal(|ui| {
+            ui.label(Type::Caption.weak("Level"));
+            let mut at = self.level.unwrap_or(0);
+            segmented(ui, &mut at, &[(0, "All"), (1, "1"), (2, "2"), (3, "3"), (4, "4")]);
+            self.level = (at != 0).then_some(at);
+            ui.add_space(space::S);
+            ui.checkbox(&mut cx.prefs.emote_sounds, "Sounds").on_hover_text("Play the sounds an emote has with it, in the Avatar section and in films");
+        })
+        .response
+        .on_hover_text("Levels 1 and 3 are animations of their own. Levels 2 and 4 are the same with particle effects. An emote with fewer levels only shows at its own");
     }
 
     pub fn show(&mut self, ui: &mut egui::Ui, cx: &mut Cx, stage: &mut Stage) {
@@ -349,6 +360,172 @@ impl Emotes {
             stage.restart(kid.id);
         }
     }
+}
+
+/// What drawing the tiles of the menu needs, for one frame.
+struct Look<'a> {
+    lib: &'a mut Library,
+    prefs: &'a mut crate::core::prefs::Prefs,
+    actions: &'a mut Vec<crate::core::Action>,
+    families: Option<&'a Families>,
+    teachers: Option<&'a HashMap<String, Lesson>>,
+    level: Option<u8>,
+    now: &'a [ClipRef],
+    effects: bool,
+}
+
+fn look_teacher<'a>(teachers: Option<&'a HashMap<String, Lesson>>, i: &AnimBrowserItem) -> Option<&'a Lesson> {
+    teachers.and_then(|t| t.get(&i.icon_entry().name))
+}
+
+impl Look<'_> {
+    /// The game's group of an emote a spirit teaches.
+    fn kind(&self, i: &AnimBrowserItem) -> Option<&str> {
+        look_teacher(self.teachers, i).map(|t| t.kind.as_str())
+    }
+
+    /// The game's tiles; returns the one clicked. `badge` marks each, as the clock marks a recent one.
+    fn tiles(&mut self, ui: &mut egui::Ui, items: &[&AnimBrowserItem], badge: Option<Icon>) -> Option<Pick> {
+        let mut out = None;
+        tiles::flow(ui, items.len(), 66.0, 1.0, |ui, k, size| {
+            if let Some(p) = self.tile(ui, size, items[k], badge) {
+                out = Some(p);
+            }
+        });
+        out
+    }
+
+    fn tile(&mut self, ui: &mut egui::Ui, size: egui::Vec2, item: &AnimBrowserItem, badge: Option<Icon>) -> Option<Pick> {
+        let mut out = None;
+        let fav = self.prefs.favourite_emotes.contains(item.display_name());
+        let family = self.families.and_then(|f| f.of(item));
+        let playing = family.and_then(|f| f.level_of(self.now, self.effects));
+        let on = match family {
+            Some(_) => playing.is_some(),
+            None => self.now.last().is_some_and(|c| item.contains_clip(&c.pack, &c.name)),
+        };
+        // What a click plays: the level asked for, or the lowest the emote has. Anything else
+        // is the clip as it is, with the effects it lists.
+        let first = family.and_then(|f| f.levels().first().map(|l| l.number));
+        let pick = family
+            .and_then(|f| f.pick(self.level.or(first)?))
+            .unwrap_or_else(|| Pick { label: item.display_name().to_owned(), clips: clips_of(item), effects: true });
+        let t = Tile {
+            name: item.display_name(),
+            face: face(ui.ctx(), self.lib, item, size.x),
+            on,
+            dot: None,
+            mark: if fav { Some(Icon::StarFilled) } else { item.is_sequence().then_some(Icon::Loop) },
+        };
+        let r = tiles::tile(ui, size, &t);
+        if let Some(f) = family {
+            // As many dots as the emote has levels, lit up to the one it plays at.
+            let levels = f.levels();
+            let at = playing.map(|l| l.number).or(self.level).or(first);
+            let lit = at.and_then(|n| levels.iter().position(|l| l.number == n)).map_or(0, |k| k + 1);
+            let numbers: Vec<u8> = levels.iter().map(|l| l.number).collect();
+            if let Some(n) = tiles::level_dots(ui, r.rect, item.display_name(), &numbers, lit) {
+                out = f.pick(n);
+            }
+        }
+        if let Some(b) = badge {
+            tiles::badge(ui, r.rect, b);
+        }
+        r.dnd_set_drag_payload(Dragged::Emote { label: pick.label.clone(), clips: pick.clips.clone(), effects: pick.effects });
+        if r.clicked() {
+            out = out.or(Some(pick));
+        }
+        r.context_menu(|ui| {
+            if ui.button(if fav { "Remove from favourites" } else { "Add to favourites" }).clicked() {
+                if !self.prefs.favourite_emotes.remove(item.display_name()) {
+                    self.prefs.favourite_emotes.insert(item.display_name().into());
+                }
+                ui.close();
+            }
+        });
+        r.on_hover_ui(|ui| {
+            ui.label(Type::Strong.text(item.display_name()));
+            if let Some(t) = look_teacher(self.teachers, item) {
+                ui.label(format!("Taught by {}", t.spirit));
+                if let Some(k) = Kind::ALL.into_iter().find(|k| k.key() == t.kind) {
+                    ui.label(Type::Body.weak(k.label().trim_end_matches('s')));
+                }
+            }
+            if let Some(f) = family {
+                ui.label(Type::Body.weak(format!("Levels {}", f.describe())));
+            }
+            let kind = if !item.is_animated() {
+                "A still pose"
+            } else if item.is_sequence() {
+                "Starts, then repeats"
+            } else {
+                "Moves"
+            };
+            ui.label(Type::Body.weak(kind));
+        });
+        out
+    }
+
+    /// The user's own animations; returns the one clicked.
+    fn own_tiles(&mut self, ui: &mut egui::Ui, mine: &[&(String, ClipRef)]) -> Option<Pick> {
+        let mut out = None;
+        tiles::flow(ui, mine.len(), 66.0, 1.0, |ui, k, size| {
+            let (name, clip) = mine[k];
+            let t = Tile { name, face: Face::Icon(None, Color32::WHITE), on: self.now.last() == Some(clip), dot: None, mark: Some(Icon::Animate) };
+            let r = tiles::tile(ui, size, &t);
+            r.dnd_set_drag_payload(Dragged::Emote { label: name.clone(), clips: vec![clip.clone()], effects: true });
+            if r.clicked() {
+                out = Some(Pick { label: name.clone(), clips: vec![clip.clone()], effects: true });
+            }
+            let actions = &mut *self.actions;
+            r.context_menu(|ui| {
+                if ui.button("Change it in Animate").clicked() {
+                    if let Some(id) = own_id(&clip.pack) {
+                        actions.push(crate::core::Action::OpenAnimation(id));
+                    }
+                    ui.close();
+                }
+            });
+            r.on_hover_text("Your own animation");
+        });
+        out
+    }
+}
+
+/// The name of a row of the menu.
+fn heading(ui: &mut egui::Ui, title: &str) {
+    ui.add_space(space::S);
+    ui.label(Type::Strong.text(title));
+    ui.add_space(space::XS);
+}
+
+/// A group's name with a line after it, as the game draws them, that folds the group away when
+/// clicked. Returns whether it is open.
+fn fold_heading(ui: &mut egui::Ui, title: &str, n: usize, open_at_first: bool) -> bool {
+    let p = palette();
+    let id = ui.make_persistent_id(("emote-group", title));
+    let mut open = ui.data_mut(|d| *d.get_persisted_mut_or(id, open_at_first));
+    ui.add_space(space::S);
+    let (rect, r) = ui.allocate_exact_size(egui::vec2(ui.available_width(), height::CONTROL), egui::Sense::click());
+    let name = format!("{title} ({n})");
+    r.widget_info(|| egui::WidgetInfo::selected(egui::Role::DisclosureTriangle, true, open, &name));
+    if r.clicked() {
+        open = !open;
+        ui.data_mut(|d| d.insert_persisted(id, open));
+    }
+    let text = ui.painter().layout_no_wrap(name, Type::Strong.font(), if r.hovered() { p.text } else { p.text.gamma_multiply(0.9) });
+    let tw = text.size().x;
+    ui.painter().galley(egui::pos2(rect.left(), rect.center().y - text.size().y * 0.5), text, p.text);
+    let chev = egui::Rect::from_center_size(egui::pos2(rect.right() - 8.0, rect.center().y), egui::vec2(12.0, 12.0));
+    let line_y = rect.center().y;
+    if chev.left() - 6.0 > rect.left() + tw + 8.0 {
+        ui.painter().line_segment([egui::pos2(rect.left() + tw + 8.0, line_y), egui::pos2(chev.left() - 6.0, line_y)], egui::Stroke::new(1.0, p.text_weak.gamma_multiply(0.45)));
+    }
+    ui::icon::paint_icon(ui.painter(), chev, if open { Icon::ChevronDown } else { Icon::ChevronRight }, p.text_weak);
+    if open {
+        ui.add_space(space::XS);
+    }
+    open
 }
 
 fn face(ctx: &egui::Context, lib: &mut Library, i: &AnimBrowserItem, points: f32) -> Face<'static> {

@@ -74,6 +74,13 @@ wrong and what was done. The last part lists what was found and left alone.
   the scene as an offset from where the level has it; Put back and Put all back undo it. Terrain
   and cloud banks are part of the ground and can only be hidden. The game's files are not
   changed. The tutorial "Find, move and hide things in a level" walks through it.
+- **Emotes are laid out like the game's menu, in the app's own look.** One long picker with a
+  group menu became three tabs: Emotes, Stances and More (actions, flight, closet poses, your own,
+  everything). Emotes starts with the last ten played (a clock on each), or a row of well-known
+  ones before anything was played, then favourites and your own, then the game's groups
+  (Gestures, Somber, Cheerful and so on) as headings with their number that fold away. Each tile
+  has a dot for each of its levels, lit up to the one playing; a dot plays the emote at its level.
+  Searching shows one list of everything that matches.
 - **Switching scenes in Film works.** The Film section opens the scene of the shot under the
   playhead, so the top bar's scene menu used to snap back. Choosing a scene there now moves the
   playhead to the first shot filmed in it, or says that none is yet. Shot blocks on the timeline
