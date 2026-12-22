@@ -416,10 +416,6 @@ fn a_spirit_speaks_over_its_head_and_the_music_plays() {
     let p = w.app.sections.studio.panels.cutscenes.player.as_ref().unwrap();
     let rect = p.drawn_in().expect("drawn");
     let head = p.head(line.who.as_ref().unwrap(), &w.app.stage.camera, rect).expect("the speaker is there");
-    for g in &p.plan.guests {
-        eprintln!("{} {:?} there {} at {:?} moves {:?} shown {:?}", g.name, g.node, g.track.there_at(mid, g.there), g.track.place_at(mid, g.kid.at), g.track.moves, g.track.shown);
-    }
-    eprintln!("camera {:?} -> {:?}; kid {:?}", w.app.stage.camera.eye(), w.app.stage.camera.target, w.app.session.project.kid().map(|k| k.at));
     let ppp = w.ctx.pixels_per_point();
     let shot = w.shot("cut-scene-words-bubble");
     assert!(rect.contains(head), "{head:?} in {rect:?}");
