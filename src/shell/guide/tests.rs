@@ -80,6 +80,11 @@ fn every_step_finds_its_control() {
                     w.settle();
                 }
                 if (g.id, i) == ("atlas", 2) {
+                    // The atlas list is read on its own worker, which a busy machine makes slow.
+                    let start = std::time::Instant::now();
+                    while w.find("UIPackedAtlas1").is_none() && start.elapsed().as_secs() < 120 {
+                        w.wait(10);
+                    }
                     w.hit("UIPackedAtlas1");
                     w.settle();
                 }
