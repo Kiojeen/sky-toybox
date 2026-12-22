@@ -274,7 +274,7 @@ impl Pane for Studio {
         let recording = frozen.is_some();
         let opts = ViewOpts { tools: !recording, pose: pose::posing(&cx.session.project), steer: !recording, actor: None, show: frozen };
         let out = stage.view(&mut view, cx, opts);
-        panels.cutscenes.overlay(&view, out.rect);
+        panels.cutscenes.overlay(&view, out.rect, &stage.camera);
         if dock.is_showing(P::Capture) {
             panels.capture.draw_frame(&view, out.rect, &cx.prefs.capture);
         }

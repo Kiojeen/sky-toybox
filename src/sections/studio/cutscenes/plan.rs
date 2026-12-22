@@ -8,16 +8,17 @@ use crate::core::project::Kid;
 use crate::stage::GUEST_IDS;
 use crate::stage::clips;
 use audio::clip_sound::EventSounds;
-use data::game::timeline::{Character, Place, Shot, Timeline, What, Who};
+use data::game::timeline::{Character, Look, Place, Shot, Timeline, What, Who, Words};
 use data::scene::{AvatarSceneTransform, level_to_studio};
 use film::model::SoundTrack;
 use film::{ClipRef, SoundClip, SoundSource};
 use glam::{Mat4, Vec3};
 
-/// Characters stood in for at most: each is a kid to dress and draw.
-pub const MOST_GUESTS: usize = 8;
-/// Seconds words stay up when the game leaves it to the text's length.
-const WORDS: f32 = 4.0;
+/// The name of the sound track the timeline's music goes on.
+pub const MUSIC: &str = "Cut scene music";
+/// Characters stood in for at most: each is a kid to dress and draw. With 12, 44 of the 2,716
+/// timelines whose characters act have more.
+pub const MOST_GUESTS: usize = 12;
 
 /// Something a kid does from `at` until `until`, seconds of the timeline.
 #[derive(Clone, Debug, PartialEq)]
@@ -98,18 +99,40 @@ pub struct Guest {
     pub name: String,
     pub kid: Kid,
     pub track: Track,
+    /// There as the timeline starts. The level keeps nearly all its characters switched off until
+    /// something brings them in, so what counts is the timeline: one that it brings in is not there
+    /// before, one that it sends away is, and one it only moves or animates is there throughout.
     pub there: bool,
     /// Dressed as the game dresses it; otherwise in the closet's first outfit.
     pub dressed: bool,
 }
 
-/// Words on the screen.
+/// Words on the screen, from `at` to `until` seconds of the timeline, fades included.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Caption {
     pub at: f32,
     pub until: f32,
+    pub fade_in: f32,
+    pub fade_out: f32,
+    /// As the game's strings have it, markup and all.
     pub text: String,
-    pub who: Option<String>,
+    pub second: Option<String>,
+    /// The name shown over the words.
+    pub speaker: Option<String>,
+    /// Who the words come from, for a bubble over them.
+    pub who: Option<Who>,
+    pub look: Look,
+    pub typed: bool,
+}
+
+/// A piece of music the timeline starts, or asks for and the game's banks do not have.
+#[derive(Clone, Debug, PartialEq)]
+pub struct MusicCue {
+    pub at: f32,
+    /// The cue as the timeline names it.
+    pub name: String,
+    /// Its event and a name a person can read, when the banks have it.
+    pub found: Option<(String, String)>,
 }
 
 /// What the stage does not show of a timeline, counted by step.
@@ -129,6 +152,8 @@ pub struct LeftOut {
     pub clips: usize,
     /// Sound events the banks have no sound for.
     pub sounds: usize,
+    /// Music the banks have no recording for.
+    pub music: usize,
     /// Words the game's strings do not have.
     pub words: usize,
 }
@@ -147,6 +172,7 @@ impl LeftOut {
             say(self.stances, "1 change of stance, sitting or lying down", "# changes of stance, sitting or lying down"),
             say(self.unseen, "1 particle, bird, light or marker switched", "# particles, birds, lights or markers switched"),
             say(self.sounds, "1 sound the game's banks do not have", "# sounds the game's banks do not have"),
+            say(self.music, "1 piece of music the game's banks do not have", "# pieces of music the game's banks do not have"),
             say(self.words, "1 line of words the game's strings do not have", "# lines of words the game's strings do not have"),
             say(self.other, "1 step this app does not read", "# steps this app does not read"),
         ]
@@ -189,6 +215,8 @@ pub struct Plan {
     pub player: Track,
     pub guests: Vec<Guest>,
     pub sounds: Vec<SoundTrack>,
+    /// The music it starts, in time order.
+    pub music: Vec<MusicCue>,
     pub captions: Vec<Caption>,
     pub left_out: LeftOut,
 }
@@ -216,16 +244,26 @@ impl Plan {
             player: Track::default(),
             guests: Vec::new(),
             sounds: Vec::new(),
+            music: Vec::new(),
             captions: Vec::new(),
             left_out: LeftOut::default(),
         };
+        // What the timeline makes each character into, the first time it does.
+        let mut dressed_as: Vec<(usize, &str)> = Vec::new();
+        for s in &timeline.steps {
+            if let What::Dress { who: Who::Npc { node, .. }, def } = &s.what
+                && !dressed_as.iter().any(|(n, _)| n == node)
+            {
+                dressed_as.push((*node, def));
+            }
+        }
         let scale = ground.player.map_or(1.0, |k| k.at.scale);
-        let mut music = SoundTrack::new("Cut scene music");
+        let mut music = SoundTrack::new(MUSIC);
         let mut effects = SoundTrack::new("Cut scene sounds");
         for step in &timeline.steps {
             let at = step.at;
             let who = match &step.what {
-                What::Emote { who, .. } | What::Anim { who, .. } | What::Stance { who, .. } | What::Move { who, .. } | What::Turn { who, .. } | What::Appear { who, .. } => Some(who),
+                What::Emote { who, .. } | What::Anim { who, .. } | What::Stance { who, .. } | What::Move { who, .. } | What::Turn { who, .. } | What::Appear { who, .. } | What::Dress { who, .. } => Some(who),
                 _ => None,
             };
             let track = match who {
@@ -236,6 +274,7 @@ impl Plan {
                         Some(i) => Some(i),
                         None if plan.guests.len() < MOST_GUESTS => {
                             let c = ground.characters.iter().find(|c| c.node == *node);
+                            let def = dressed_as.iter().find(|(n, _)| n == node).map(|(_, d)| *d).or_else(|| c.and_then(|c| chosen_def(c, &timeline.id, world.as_deref()))).unwrap_or(def);
                             plan.guests.push(guest(plan.guests.len(), *node, def, c, to_studio, scale, lib, world.as_deref()));
                             Some(plan.guests.len() - 1)
                         }
@@ -283,40 +322,44 @@ impl Plan {
                     track.moves.push(Go { at, to: None, yaw: None, toward: Some(to_studio.transform_point3(*toward)), secs: 0.0 });
                 }
                 (What::Appear { on, .. }, Some(track)) => track.shown.push((at, *on)),
-                (What::Sound { event, music: m, volume }, _) => {
-                    let into = if *m { &mut music } else { &mut effects };
-                    if *m {
-                        // A new cue, or none, ends the one before.
-                        if let Some(last) = into.clips.last_mut() {
-                            last.secs = last.secs.min((at - last.start).max(0.0));
-                        }
-                        if event.is_empty() {
-                            continue;
-                        }
+                (What::Sound { event, music: true, volume, fade, cut }, _) => {
+                    // A new cue, or none, ends the one before over its own fade.
+                    if let Some(last) = music.clips.last_mut()
+                        && last.start + last.secs > at
+                    {
+                        last.secs = (at + cut - last.start).max(0.05);
+                        last.fade_out = cut.min(last.secs);
                     }
+                    if event.is_empty() {
+                        continue;
+                    }
+                    let found = match (world.as_deref(), names.as_ref(), index.as_deref()) {
+                        (Some(w), Some(n), Some(i)) => super::music::clip(&w.sounds, n, i, event, at, *volume, *fade, timeline.secs),
+                        _ => None,
+                    };
+                    plan.music.push(MusicCue { at, name: event.clone(), found: found.as_ref().map(|(c, path)| (path.clone(), c.label.clone())) });
+                    match found {
+                        Some((mut c, _)) => {
+                            c.id = music.clips.len() as u64 + 1;
+                            music.clips.push(c);
+                        }
+                        None => plan.left_out.music += 1,
+                    }
+                }
+                (What::Sound { event, volume, .. }, _) => {
                     let found = names.as_ref().zip(index.as_deref()).and_then(|(n, i)| sound_clip(n, i, event, at, *volume, timeline.secs));
                     match found {
                         Some(mut c) => {
-                            c.id = into.clips.len() as u64 + 1;
-                            into.clips.push(c);
+                            c.id = effects.clips.len() as u64 + 1;
+                            effects.clips.push(c);
                         }
                         None => plan.left_out.sounds += 1,
                     }
                 }
-                (What::Text { key, who, secs }, _) => {
-                    let text = world.as_deref().and_then(|w| w.strings.plain(key)).or_else(|| key.contains(' ').then(|| key.clone()));
-                    match text {
-                        Some(text) => {
-                            let who = who.as_ref().and_then(|w| match w {
-                                Who::Player => None,
-                                Who::Npc { def, .. } => world.as_deref().and_then(|w| w.spirit(def)).map(|s| s.name.clone()),
-                            });
-                            let secs = if *secs > 0.0 { *secs } else { WORDS };
-                            plan.captions.push(Caption { at, until: at + secs, text, who });
-                        }
-                        None => plan.left_out.words += 1,
-                    }
-                }
+                (What::Text(words), _) => match caption(words, at, timeline.secs, world.as_deref()) {
+                    Some(c) => plan.captions.push(c),
+                    None => plan.left_out.words += 1,
+                },
                 (What::Carry { .. } | What::Rail { .. }, _) => plan.left_out.carried += 1,
                 (What::Switch { count, .. }, _) => plan.left_out.unseen += count,
                 (What::Other(_), _) => plan.left_out.other += 1,
@@ -326,6 +369,10 @@ impl Plan {
         for t in std::iter::once(&mut plan.player).chain(plan.guests.iter_mut().map(|g| &mut g.track)) {
             ends(t, timeline.secs);
         }
+        for g in &mut plan.guests {
+            g.there = g.track.shown.first().is_none_or(|(_, on)| !on);
+        }
+        super::words::settle(&mut plan.captions);
         plan.sounds = [effects, music].into_iter().filter(|t| !t.clips.is_empty()).collect();
         plan
     }
@@ -415,6 +462,35 @@ fn guest(n: usize, node: usize, def: &str, c: Option<&Character>, to_studio: Mat
         }
     }
     kid.name = name.clone();
-    let there = c.is_none_or(|c| c.there);
-    Guest { node, name, kid, track: Track::default(), there, dressed }
+    Guest { node, name, kid, track: Track::default(), there: true, dressed }
+}
+
+/// The `NpcDefs` name a character stands for in `timeline`, when the level makes it into someone
+/// else first. One name is that one; of several, the one the timeline's name points to, as
+/// `questap22` for `Ap22_Intro_Beginning`. A character the game knows as it is stays itself.
+fn chosen_def<'a>(c: &'a Character, timeline: &str, world: Option<&data::world::World>) -> Option<&'a str> {
+    if world.is_some_and(|w| w.spirit(&c.def).is_some()) || c.defs.is_empty() {
+        return None;
+    }
+    if let [one] = c.defs.as_slice() {
+        return Some(one);
+    }
+    let id = super::music::season_digits(&timeline.to_ascii_lowercase());
+    c.defs.iter().find(|d| {
+        let core = super::music::season_digits(d.to_ascii_lowercase().trim_start_matches("quest"));
+        core.len() > 2 && id.contains(&core)
+    }).map(String::as_str)
+}
+
+/// Words made ready to show: their text from the game's strings, the name of who says them, and
+/// when they come and go.
+fn caption(w: &Words, at: f32, end: f32, world: Option<&data::world::World>) -> Option<Caption> {
+    let strings = world.map(|w| &w.strings);
+    let text_of = |key: &str| strings.and_then(|s| s.get(key)).map(str::to_owned).or_else(|| key.contains(' ').then(|| key.to_owned()));
+    let text = text_of(&w.key)?;
+    let second = w.second.as_deref().and_then(text_of);
+    let speaker = (!w.speaker.is_empty()).then(|| strings.and_then(|s| s.plain(&w.speaker)).unwrap_or_else(|| w.speaker.clone()));
+    let at = at + w.delay;
+    let secs = if w.secs > 0.0 { w.secs } else { super::words::natural_secs(&w.look, &data::world::strings::strip_markup(&text), end - at) };
+    Some(Caption { at, until: at + secs, fade_in: w.fade_in, fade_out: w.fade_out, text, second, speaker, who: w.who.clone(), look: w.look.clone(), typed: w.typed })
 }

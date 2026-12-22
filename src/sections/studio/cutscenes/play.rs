@@ -2,24 +2,27 @@
 //! the camera, what the level shows, what the kids do and the stand-ins, and the sound player's
 //! mix. Stopping gives all of it back.
 
-use super::plan::Plan;
+use super::plan::{MUSIC, Plan};
+use super::words;
 use crate::core::Cx;
 use crate::core::audio::FilmSound;
 use crate::stage::clips::{self, CLIP_RATE};
 use crate::stage::{Acting, Stage};
-use data::game::timeline::CameraAt;
+use data::game::timeline::{CameraAt, Who};
 use data::scene::{AvatarSceneTransform, LEVEL_SCALE};
-use egui::{Align2, Color32, Rect, vec2};
+use egui::{Color32, Pos2, Rect, pos2};
 use film::Film;
 use glam::Vec3;
 use render::camera::OrbitCamera;
+use std::cell::Cell;
 use std::sync::atomic::Ordering;
-use ui::theme::Type;
 
 /// Metres ahead of the lens the studio camera turns about while it looks through the game's.
 const AHEAD: f32 = 3.0;
 /// Seconds the sound may run apart from the picture before it is put back in step.
 const DRIFT: f64 = 0.25;
+/// Studio units from a kid's feet to just over its head, at its own size.
+const HEAD: f32 = 17.0;
 
 pub struct Player {
     pub plan: Plan,
@@ -35,6 +38,7 @@ pub struct Player {
     heard: bool,
     /// What the level was last told to show and light.
     forced: (Vec<(usize, bool)>, Vec<(usize, bool)>),
+    drawn: Cell<Option<Rect>>,
 }
 
 impl Player {
@@ -42,7 +46,7 @@ impl Player {
         let kid = cx.session.project.scene().active_kid().map(|k| (k.id, k.at));
         stage.guests = plan.guests.iter().map(|g| g.kid.clone()).collect();
         let sounds = Film { sounds: plan.sounds.clone(), ..Film::default() };
-        Self { plan, t: 0.0, playing: false, before: stage.camera.clone(), kid, sounds, sound: FilmSound::default(), heard: false, forced: Default::default() }
+        Self { plan, t: 0.0, playing: false, before: stage.camera.clone(), kid, sounds, sound: FilmSound::default(), heard: false, forced: Default::default(), drawn: Cell::new(None) }
     }
 
     pub fn secs(&self) -> f32 {
@@ -160,35 +164,54 @@ impl Player {
         self.plan
     }
 
-    /// Paints the fades and the words over the picture.
-    pub fn overlay(&self, ui: &egui::Ui, rect: Rect) {
+    /// Paints the fades and the words over the picture, as seen through `camera`.
+    pub fn overlay(&self, ui: &egui::Ui, rect: Rect, camera: &OrbitCamera) {
+        self.drawn.set(Some(rect));
         let painter = ui.painter_at(rect);
         let (cover, white) = self.plan.timeline.fade_at(self.t);
         if cover > 0.0 {
             let c = if white { Color32::WHITE } else { Color32::BLACK };
             painter.rect_filled(rect, 0.0, c.gamma_multiply(cover.clamp(0.0, 1.0)));
         }
-        let lines: Vec<String> = self
-            .plan
-            .captions
-            .iter()
-            .filter(|c| c.at <= self.t && self.t < c.until)
-            .map(|c| match &c.who {
-                Some(w) => format!("{w}: {}", c.text),
-                None => c.text.clone(),
-            })
-            .collect();
-        if lines.is_empty() {
+        if !self.plan.captions.iter().any(|c| c.at <= self.t && self.t < c.until) {
             return;
         }
-        let text = lines.join("\n");
-        let font = Type::Body.font();
-        let galley = painter.layout(text, font, Color32::WHITE, (rect.width() - 80.0).max(120.0));
-        let at = rect.center_bottom() - vec2(0.0, 36.0);
-        let r = Align2::CENTER_BOTTOM.anchor_size(at, galley.size()).expand2(vec2(12.0, 6.0));
-        painter.rect_filled(r, 6.0, Color32::from_black_alpha(160));
-        painter.galley(r.min + vec2(12.0, 6.0), galley, Color32::WHITE);
+        let head = |who: &Who| self.head(who, camera, rect);
+        let place = |p: Vec3| screen(camera, rect, self.plan.to_studio.transform_point3(p));
+        words::paint(&painter, &words::View { rect, place: &place, head: &head }, &self.plan.captions, self.t);
     }
+
+    /// Where just over the head of someone is on the picture in `rect`, while they are there.
+    pub fn head(&self, who: &Who, camera: &OrbitCamera, rect: Rect) -> Option<Pos2> {
+        let t = self.t;
+        let at = match who {
+            Who::Player => {
+                let (_, start) = self.kid?;
+                self.plan.player.place_at(t, start)
+            }
+            Who::Npc { node, .. } => {
+                let g = self.plan.guests.iter().find(|g| g.node == *node && g.track.there_at(t, g.there))?;
+                g.track.place_at(t, g.kid.at)
+            }
+        };
+        screen(camera, rect, Vec3::from(at.offset) + Vec3::Y * HEAD * at.scale)
+    }
+
+    /// Where the picture was last drawn.
+    pub fn drawn_in(&self) -> Option<Rect> {
+        self.drawn.get()
+    }
+
+    /// The timeline is playing music of its own, which the level's music gives way to.
+    pub fn has_music(&self) -> bool {
+        self.playing && self.plan.sounds.iter().any(|s| s.name == MUSIC)
+    }
+}
+
+/// A point of the studio on the picture in `rect`; `None` behind the camera.
+fn screen(camera: &OrbitCamera, rect: Rect, p: Vec3) -> Option<Pos2> {
+    let c = camera.view_proj(rect.aspect_ratio().max(0.01)) * p.extend(1.0);
+    (c.w > 1e-3).then(|| pos2(rect.center().x + c.x / c.w * rect.width() * 0.5, rect.center().y - c.y / c.w * rect.height() * 0.5))
 }
 
 /// The clip a cue plays at `t`.

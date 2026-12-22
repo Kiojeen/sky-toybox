@@ -1,4 +1,5 @@
 use super::*;
+use glam::Vec3;
 use crate::game::events::Made;
 use crate::game::tgcl::{Fields, Object, Value};
 use std::collections::BTreeMap;
@@ -182,7 +183,8 @@ fn the_games_timelines_read() {
                     What::Carry { .. } => "carry",
                     What::Rail { .. } => "rail",
                     What::Sound { .. } => "sound",
-                    What::Text { .. } => "text",
+                    What::Text(_) => "text",
+                    What::Dress { .. } => "dress",
                     What::Appear { .. } => "appear",
                     What::Switch { .. } => "switch",
                     What::Other(n) => {
@@ -206,4 +208,83 @@ fn the_games_timelines_read() {
     assert!(worth * 2 > timelines, "{worth} of {timelines} have something to see");
     assert!(known * 10 > steps * 6, "{known} of {steps} steps understood");
     assert!(shots > 3000 && keys > 3000, "{shots} shots, {keys} key frames");
+}
+
+fn word(class: &str, fields: &[(&str, Value)]) -> Words {
+    let objects = vec![
+        node("Timeline", &[("duration", f32s(&[10.0])), ("timeNodes", Value::Array(vec![at(1.0, 1)]))]),
+        node(class, fields),
+        node("Npc", &[("defName", Value::Str("bow".into()))]),
+        node("Marker", &[("pos", f32s(&[1.0, 2.0, 3.0, 1.0]))]),
+    ];
+    match read(&objects, &Made::default()).remove(0).steps.remove(0).what {
+        What::Text(w) => w,
+        other => panic!("{other:?}"),
+    }
+}
+
+#[test]
+fn words_are_shown_as_the_game_shows_them() {
+    // A spirit says something in a bubble kept on the screen.
+    let chat = word("Npc_Chat", &[("message", Value::Str("hello_key".into())), ("npc", Value::Ref(2)), ("chatType", Value::Raw(2u32.to_le_bytes().to_vec())), ("displayTime", f32s(&[6.0]))]);
+    assert_eq!(chat.look, Look::Bubble { clamp: true });
+    assert_eq!(chat.who, Some(Who::Npc { node: 2, def: "bow".into() }));
+    assert_eq!(chat.secs, 6.0);
+    // The same as a subtitle.
+    let sub = word("Npc_Chat", &[("message", Value::Str("k".into())), ("chatType", Value::Raw(1u32.to_le_bytes().to_vec()))]);
+    assert_eq!((sub.look, sub.who), (Look::Subtitle, None));
+    // A hint, and a hint as a subtitle.
+    let hint = word("DialogHintTimed", &[("text", Value::Str("k".into())), ("lifeTime", f32s(&[10.0]))]);
+    assert_eq!((hint.look, hint.secs), (Look::Hint, 10.0));
+    assert_eq!(word("DialogHintTimed", &[("text", Value::Str("k".into())), ("hintType", Value::Raw(2u32.to_le_bytes().to_vec()))]).look, Look::Subtitle);
+    // A title card is one step of two lines.
+    let title = word("DisplayTitleCard", &[("mainTitle", Value::Str("name_dawn".into())), ("subTitle", Value::Str("intro_dawn_01".into()))]);
+    assert_eq!((title.look, title.key.as_str(), title.second.as_deref()), (Look::Title, "name_dawn", Some("intro_dawn_01")));
+    assert!(title.secs > title.fade_in + title.fade_out);
+    // Text placed low on the screen, white on a dark ground, two seconds between its fades.
+    let placed = word(
+        "DisplayText",
+        &[
+            ("text", Value::Str("home_intro_02".into())),
+            ("y", f32s(&[-1.0])),
+            ("scale", f32s(&[0.07])),
+            ("background", flag(true)),
+            ("shadow", flag(true)),
+            ("fadeInTime", f32s(&[2.0])),
+            ("fadeOutTime", f32s(&[5.0])),
+            ("duration", f32s(&[2.0])),
+            ("hAlign", Value::Raw(1u32.to_le_bytes().to_vec())),
+            ("vAlign", Value::Raw(0u32.to_le_bytes().to_vec())),
+        ],
+    );
+    let Look::Placed(p) = &placed.look else { panic!("{:?}", placed.look) };
+    assert_eq!((p.at, p.align, p.ground, p.size), (Anchor::Screen([0.0, -1.0]), [0, -1], true, 0.07));
+    assert_eq!((placed.fade_in, placed.fade_out, placed.secs), (2.0, 5.0, 9.0));
+    // In points with `usePixelSizeFont`, and in the level at a marker.
+    let world = word("DisplayText", &[("text", Value::Str("k".into())), ("worldSpace", flag(true)), ("worldSpaceAnchor", Value::Ref(3)), ("usePixelSizeFont", flag(true)), ("scale", f32s(&[18.0]))]);
+    let Look::Placed(p) = &world.look else { panic!() };
+    assert_eq!(p.at, Anchor::Level(Vec3::new(1.0, 2.0, 3.0)));
+    assert!((p.size - 0.05).abs() < 1e-6, "{}", p.size);
+    // `DisplayTextStandard` typed out at the foot of the screen, and as a title card.
+    let typed = word("DisplayTextStandard", &[("text", Value::Str("k".into())), ("posType", Value::Raw(vec![2])), ("style", Value::Raw(vec![2])), ("duration", f32s(&[7.0]))]);
+    assert_eq!((typed.look, typed.typed, typed.secs), (Look::Subtitle, true, 7.0));
+    assert_eq!(word("DisplayTextStandard", &[("text", Value::Str("k".into())), ("style", Value::Raw(vec![4]))]).look, Look::Title);
+}
+
+#[test]
+fn characters_are_made_into_someone() {
+    let objects = vec![
+        node("Timeline", &[("duration", f32s(&[5.0])), ("timeNodes", Value::Array(vec![at(0.0, 1), at(2.0, 4)]))]),
+        node("Npc_SetDef", &[("defName", Value::Str("questap22".into())), ("npc", Value::Ref(2))]),
+        node("Npc", &[("defName", Value::Str("season_03".into())), ("transform", f32s(&Mat4::IDENTITY.to_cols_array()))]),
+        node("Npc_SetDef", &[("defName", Value::Str("questap23".into())), ("npcs", Value::Ref(5))]),
+        node("Npc_Hide", &[("npcs", Value::Ref(5))]),
+        node("Clump", &[("data", Value::Refs(vec![2]))]),
+    ];
+    let t = read(&objects, &Made::default()).remove(0);
+    let who = Who::Npc { node: 2, def: "season_03".into() };
+    assert_eq!(t.steps[0].what, What::Dress { who: who.clone(), def: "questap22".into() });
+    assert_eq!(t.steps[1].what, What::Appear { who, on: false });
+    let c = characters(&objects);
+    assert_eq!(c[0].defs, ["questap22", "questap23"], "every name the level gives it, once");
 }
