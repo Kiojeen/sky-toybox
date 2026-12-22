@@ -111,15 +111,32 @@ Playing one changes only the stage, never the project, and Stop gives all of it 
   ends them. One key frame stands and drifts as it says; several are travelled through at an even
   pace, or the rail when there is one. `lookAtPlayer` and `lookAtMarker` keep turning the camera.
   Blending in mixes from the shot under it, or from the user's camera; after the last shot
-  `fadeOutDuration` hands back to the user's. Between the game's cameras the view is the user's to
-  move.
+  `fadeOutDuration` hands back to the user's, from the picture as it was when the shot ended (a
+  shot can end while it is still blending in). Between the game's cameras the view is the user's to
+  move; while one of them has the picture, dragging, zooming and walking leave the view alone, as
+  the timeline would put it back the next frame and the picture would shake. Sampled 30 times a
+  second, the 1.46 million frames of the game's shots move smoothly; 2,958 of them move faster than
+  90 m/s, the drift of a few key frames (`panSpeed` up to 820 m/s once directions are multiplied
+  out), which is fast but not a jump.
 - **The level.** Meshes, candles and flames come and go, and areas light up, as the steps by then
-  have it, over what the user hid.
+  have it, over what the user hid. Pieces the timeline moves (`TransformObject`, to the place,
+  turn and size the node says it takes, easing as `easeIn`, `easeOut` and `smooth` say;
+  `MoveObjectAlongRail`, along the rail over `time` or at `speed`) move with the timeline: each
+  group as one, by its first drawn piece, so the halves of a gate go together. All 2,255 such moves
+  in the game's timelines are of things the app draws. They are moved on the stage only and go
+  back where the level and the user put them on Stop.
 - **The player.** The scene's active kid plays the player's emotes and clips, goes where it is sent
-  and is hidden when the timeline hides the player. Between them it stands.
+  and is hidden when the timeline hides the player. Between them it stands. A clip blends into the
+  next over 0.3 s, as in a film, rather than jumping.
 - **Characters.** Up to twelve characters a timeline uses are played by kids that are not in the
-  project, dressed as their spirit (or in the pieces the object names), where the level puts them,
-  as big as the object or spirit says. They come and go, move, turn and play their emotes and clips.
+  project, dressed as their spirit (or in the pieces the object names), as big as the object or
+  spirit says. Many characters stand parked under the ground until a quest sends them somewhere
+  (`Npc_Teleport`, `Npc_Appear`, `TransformNpc`, `Npc_WalkTo` outside the timeline): of the level's
+  own place and those, a stand-in starts at the one nearest to what the timeline's first camera
+  looks at, 8 m in front of it. Size is in the game's measure, in which a kid is about 2.6: the
+  176 players' kids the game keeps among its characters have 2.4 to 2.8, most spirits 3 to 5.6. A
+  stand-in is that share of a kid, from 0.75 to 2.2; the few later spirits of 0.3 to 1.2 would
+  otherwise be a fraction of a kid. They come and go, move, turn and play their emotes and clips.
   One the timeline brings in is not there before it does, one it sends away is there until then, and
   one it only moves or animates is there throughout; the level's own `enabled` is not used. Who a
   character is comes from the timeline's own `Npc_SetDef` when it has one, else from the level's:
@@ -200,15 +217,27 @@ show a stand-in at some time; 82 stand-ins are never there. 6,030 sounds are fou
 (`ap15intro` and the other early season intros, `S31FQ6StarryNight`); 2,536 lines of words are
 found in the strings and 19 are not.
 
-Not shown: stances (sitting, lying down), things carried or moved along rails, particles, birds and
-lights, everything the app does not read, and the characters' faces and expressions.
+Not shown: stances (sitting, lying down), animations of the level's own meshes (`PlayAnimation`,
+2,697 nodes), things fastened to a character or another piece (`Parent`, 5,038 nodes), particles,
+birds and lights, everything the app does not read, and the characters' faces and expressions.
+
+## What a frame costs
+
+Measured headless at 1600 by 900 (`cut_scene_frame_times`, run by hand). The timeline's own work
+each frame, the camera, the level's switches, the stand-ins' clips and the sound, takes about 0.03
+ms; what costs is drawing the stand-ins, as any kid on the stage costs. In Sunset Theater's Outro,
+twelve spirits close to the game's camera took the graphics card 40 ms a frame while they were four
+kids tall, and 23 to 25 ms at their size; the same frames with no stand-ins take 8 ms. Much of
+the rest is the soft shadows the level works out for each kid near each pixel: at four kids tall,
+leaving them out took the frame from 40 to 24 ms.
 
 ## Making a film
 
 Make a film adds the timeline to the end of the project's film. The picture is cut wherever the
 camera on top changes: each of the game's cameras becomes a shot with up to eight keys along its
 way, and time without one is a still shot from the user's view. A fade from black or white at the
-start becomes the join from whatever comes before it in the film. The player's emotes become acts of the scene's active kid,
-split across the cuts with the part already over left as trim, and its moves become marks of a path.
-Sounds go on a sound track of their own, and music on one called Cut scene music, with its fades. Characters, what the level shows and the fades
+start becomes the join from whatever comes before it in the film. The player's emotes become acts
+of the scene's active kid, split across the cuts with the part already over left as trim, and its
+moves become marks of a path. Sounds go on a sound track of their own, and music on one called Cut
+scene music, with its fades. Characters, what the level shows, the pieces it moves and the fades
 inside the timeline stay behind: a film has no place for them yet.
