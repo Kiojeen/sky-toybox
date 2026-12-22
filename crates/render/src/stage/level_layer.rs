@@ -15,6 +15,7 @@ use glam::{Mat4, Vec3};
 use data::game::env::{EnvZone, Environment};
 use data::game::flames;
 use data::game::events::{self, LevelEvent};
+use data::game::timeline::{Character, Timeline};
 use data::game::terrain::TerrainKind;
 use crate::level::scene::{SceneData, event_state};
 use crate::level::light_field::{LightField, LocalLight};
@@ -79,6 +80,11 @@ struct Loaded {
     presets: Vec<(String, Environment)>,
     events: Vec<LevelEvent>,
     places: Vec<Option<EventPlace>>,
+    timelines: Vec<Timeline>,
+    characters: Vec<Character>,
+    /// What a playing timeline has switched, by level object and by area: on or off.
+    forced: std::collections::HashMap<usize, bool>,
+    forced_areas: Vec<(usize, bool)>,
     /// Per scene object: its index in the level and whether the level starts with it.
     starts: Vec<(usize, bool)>,
     /// Objects of the level, drawn or not.
@@ -128,14 +134,19 @@ pub struct EventPlace {
 
 impl Loaded {
     fn light_at(&self, look: &LevelLook, p: Vec3) -> Environment {
-        let zones = events::areas(&self.zones, &self.events, |e| look.is_running(e));
+        let mut zones = events::areas(&self.zones, &self.events, |e| look.is_running(e));
+        for &(area, lit) in &self.forced_areas {
+            if zones.get(area).is_some_and(|z| z.enabled != lit) {
+                zones.to_mut()[area].enabled = lit;
+            }
+        }
         look.environment_in(&self.id, &self.env, &zones, &self.presets, p)
     }
 
     /// Per scene object: what the user hid, then what the running events bring and take away.
     fn hidden_now(&self, look: &LevelLook) -> Vec<bool> {
         let state = event_state(&self.events, self.level_objects, |e| look.is_running(e));
-        let one = |(&hidden, &(object, starts)): (&bool, &(usize, bool))| match state.get(object).copied().flatten() {
+        let one = |(&hidden, &(object, starts)): (&bool, &(usize, bool))| match self.forced.get(&object).copied().or(state.get(object).copied().flatten()) {
             Some(false) => true,
             Some(true) if !starts => false,
             _ if starts => hidden,
@@ -193,6 +204,10 @@ impl LevelLayer {
             presets: scene.level.env_presets.clone(),
             events: scene.level.events.clone(),
             places: scene.level.events.iter().map(|e| place_of(scene, e, to_studio)).collect(),
+            timelines: scene.level.timelines.clone(),
+            characters: scene.level.characters.clone(),
+            forced: Default::default(),
+            forced_areas: Vec::new(),
             starts: scene.objects.iter().map(|o| (o.object, scene.level.objects[o.object].enabled)).collect(),
             level_objects: scene.level.objects.len(),
             to_level: to_studio.inverse(),
@@ -335,6 +350,31 @@ impl LevelLayer {
     pub fn choices(&self) -> Option<LevelChoices<'_>> {
         let l = self.level.as_ref()?;
         Some(LevelChoices { areas: l.zones.iter().filter(|z| z.enabled).count(), presets: &l.presets, events: &l.events, places: &l.places })
+    }
+
+    /// The loaded level's timelines.
+    pub fn timelines(&self) -> &[Timeline] {
+        self.level.as_ref().map_or(&[], |l| &l.timelines)
+    }
+
+    /// The loaded level's characters, for the timelines that move them.
+    pub fn characters(&self) -> &[Character] {
+        self.level.as_ref().map_or(&[], |l| &l.characters)
+    }
+
+    /// Shows and hides objects of the level (indices into its objects) and lights or darkens areas,
+    /// over what its events and the user say, as a playing timeline has them. Empty lists give the
+    /// level back as it was.
+    pub fn force(&mut self, objects: &[(usize, bool)], areas: &[(usize, bool)]) {
+        if let Some(l) = self.level.as_mut() {
+            l.forced = objects.iter().copied().collect();
+            l.forced_areas = areas.to_vec();
+        }
+    }
+
+    /// Whether a timeline has switched anything.
+    pub fn is_forced(&self) -> bool {
+        self.level.as_ref().is_some_and(|l| !l.forced.is_empty() || !l.forced_areas.is_empty())
     }
 
     /// Height and direction of the sun at the studio point `at`, degrees.

@@ -109,6 +109,26 @@ pub struct Stage {
     in_the_way: indoors::InTheWay,
     /// Size of the last piece drawn by itself.
     portrait_bounds: (Vec3, Vec3),
+    /// Kids played for a while by something other than their own emote and place, as a level's
+    /// timeline plays them. Nothing of it is kept in the project.
+    pub acting: Vec<Acting>,
+    /// Kids drawn after the scene's own for as long as something needs them, standing in for the
+    /// characters of a level's timeline. Not in the project; ids from [`GUEST_IDS`] down.
+    pub guests: Vec<Kid>,
+}
+
+/// The first id of [`Stage::guests`], counting down; far above any id a project gives out.
+pub const GUEST_IDS: u64 = u64::MAX - 1;
+
+/// What a kid does while a timeline plays it.
+#[derive(Clone, Debug)]
+pub struct Acting {
+    pub kid: u64,
+    /// The clip in place of the kid's own emote; `None` keeps the emote.
+    pub clip: Option<Playing>,
+    /// Where it stands in place of its own place; `None` keeps the place.
+    pub at: Option<AvatarSceneTransform>,
+    pub hidden: bool,
 }
 
 /// A kid's outfit as catalogue indices.
@@ -204,6 +224,8 @@ impl Stage {
             view: Default::default(),
             in_the_way: Default::default(),
             portrait_bounds: Default::default(),
+            acting: Vec::new(),
+            guests: Vec::new(),
         }
     }
 
@@ -217,6 +239,8 @@ impl Stage {
         self.selection = Selection::Kid;
         self.walk = None;
         self.feel.stop();
+        self.acting.clear();
+        self.guests.clear();
         self.open = 0;
         // Scene ids start again in the new project; level pieces are told apart by level id.
         self.set.scene = 0;
@@ -262,6 +286,7 @@ impl Stage {
     /// Whether something moves by itself, so the next frame differs from this one.
     pub fn is_moving(&self, scene: &Scene) -> bool {
         self.walk.is_some()
+            || !self.acting.is_empty()
             || self.camera.auto_rotate
             || scene.level.is_some()
             || self.imports.is_loading()
@@ -276,13 +301,23 @@ impl Stage {
         if self.camera.auto_rotate {
             self.camera.yaw += dt * 0.35;
         }
-        let mut kids = Vec::with_capacity(scene.kids.len());
-        for k in &scene.kids {
-            let (clip, fade, layers) = self.clocks.entry(k.id).or_default().step(&k.play, lib, dt);
-            let wind = self.step_wind(k.id, &scene.wind, k.at, dt, true);
-            kids.push(KidShow { visible: k.visible, clip, fade, layers, at: k.at, wind, pose: None });
+        let mut kids = Vec::with_capacity(scene.kids.len() + self.guests.len());
+        let guests = std::mem::take(&mut self.guests);
+        for k in scene.kids.iter().chain(&guests) {
+            let (mut clip, mut fade, mut layers) = self.clocks.entry(k.id).or_default().step(&k.play, lib, dt);
+            let (mut at, mut visible) = (k.at, k.visible);
+            if let Some(a) = self.acting.iter().find(|a| a.kid == k.id) {
+                if a.clip.is_some() {
+                    (clip, fade, layers) = (a.clip.clone(), None, Vec::new());
+                }
+                at = a.at.unwrap_or(at);
+                visible &= !a.hidden;
+            }
+            let wind = self.step_wind(k.id, &scene.wind, at, dt, true);
+            kids.push(KidShow { visible, clip, fade, layers, at, wind, pose: None });
         }
-        self.clocks.retain(|id, _| scene.kids.iter().any(|k| k.id == *id) || self.parked.iter().any(|(s, _)| s.scene != scene.id));
+        self.clocks.retain(|id, _| scene.kids.iter().chain(&guests).any(|k| k.id == *id) || self.parked.iter().any(|(s, _)| s.scene != scene.id));
+        self.guests = guests;
         Show {
             camera: self.camera.clone(),
             lighting: if self.build.as_ref().is_some_and(|b| b.bright) { LightingPreset::StudioNeutral } else { scene.lighting },
@@ -373,21 +408,23 @@ impl Stage {
         }
         self.render.set_drag_ghost(&gpu.device, &gpu.queue, &catalog, self.ghost.as_ref());
 
-        // Outfits.
-        for k in &scene.kids {
+        // Outfits. Guests are drawn only with a picture of their own to go with.
+        let guests: &[Kid] = if show.kids.len() == scene.kids.len() + self.guests.len() { &self.guests } else { &[] };
+        let all: Vec<&Kid> = scene.kids.iter().chain(guests).collect();
+        for k in &all {
             if self.worn.get(&k.id).is_none_or(|w| w.outfit != k.outfit || !Arc::ptr_eq(&w.catalog, &catalog)) {
                 self.worn.insert(k.id, Worn::new(&k.outfit, &catalog));
             }
         }
-        let worn: Vec<&Worn> = scene.kids.iter().filter_map(|k| self.worn.get(&k.id)).collect();
+        self.worn.retain(|id, _| *id < GUEST_IDS - 64 || all.iter().any(|k| k.id == *id));
+        let worn: Vec<&Worn> = all.iter().filter_map(|k| self.worn.get(&k.id)).collect();
         let sync: Vec<AvatarSyncInput> = worn
             .iter()
             .map(|w| AvatarSyncInput { equipped: &w.items, primary_dyes: &w.primary, secondary_dyes: &w.secondary })
             .collect();
         self.render.sync_avatars(&gpu.device, &gpu.queue, &catalog, &sync);
 
-        let kids: Vec<AvatarRenderInput> = scene
-            .kids
+        let kids: Vec<AvatarRenderInput> = all
             .iter()
             .zip(&worn)
             .zip(&show.kids)

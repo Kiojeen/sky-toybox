@@ -11,6 +11,7 @@ use super::install::LevelInfo;
 use super::plants::PlantPatch;
 use super::shaders::{Defines, ShaderDefs};
 use super::tgcl::{self, FieldsExt, Object, Value};
+use super::timeline::{self, Timeline};
 use crate::world::tgcl_scan::{Scan, Val};
 
 /// The made-up mesh of a portal: a square about its middle, one unit across, in the plane its
@@ -271,6 +272,10 @@ pub struct Level {
     pub ooze_default: bool,
     /// Scheduled events that change which objects are present, by name.
     pub events: Vec<LevelEvent>,
+    /// Cut scenes and the other timelines, in file order.
+    pub timelines: Vec<Timeline>,
+    /// The spirits and other characters the timelines move.
+    pub characters: Vec<timeline::Character>,
 }
 
 fn non_empty(s: Option<&str>) -> Option<String> {
@@ -329,12 +334,15 @@ fn read_params(arr: &[tgcl::Fields]) -> MaterialParams {
     p
 }
 
-/// Classes [`Level::from_objects`] looks at.
+/// Classes [`Level::from_objects`] looks at, with [`timeline::CLASSES`].
 const CLASSES: [&str; 22] = [
     "LevelMesh", "Beamo", "BeamoDecal", "CloudCard", "LevelMaterial", "Water", "SetOceanRender", "SetEnvDefault", "EnvNode", "FlowerPatch",
     "AvatarSetPos", "Marker", "Clump", "ScheduledEvent", "Enable", "Delay", "IfEnabled", "SetMeshShaderParam", "SetFlame",
     "Flame", "CandleObject", "Portal",
 ];
+
+/// The fields read from every other object: timelines point cameras and characters at all sorts.
+const PLACE_FIELDS: [&str; 4] = ["pos", "quat", "scale", "transform"];
 
 /// The fields read from the two classes that fill most of a level; of the others all are kept.
 fn wanted_field(class: &str, name: &str) -> bool {
@@ -349,16 +357,18 @@ fn wanted_field(class: &str, name: &str) -> bool {
     }
 }
 
-/// The level's objects as [`tgcl::parse`] gives them, with everything a [`Level`] has no use for
-/// left empty: decoding and freeing all of it takes longer than the rest of the file.
+/// The level's objects as [`tgcl::parse`] gives them, with the fields of everything a [`Level`] has
+/// no use for left empty: decoding and freeing all of it takes longer than the rest of the file.
+/// Classes are kept, as timelines tell what they switch on by its class.
 fn read_objects(data: &[u8]) -> Result<Vec<Object>> {
-    let scan = Scan::new(data, |class| CLASSES.contains(&class))?;
-    let mut out = Vec::new();
+    let scan = Scan::new(data, |_| true)?;
+    let mut out = Vec::with_capacity(scan.records.len());
     for r in &scan.records {
         out.resize_with(r.index as usize, || Object { class: String::new(), fields: HashMap::new() });
         let mut fields = tgcl::Fields::new();
+        let all = CLASSES.contains(&r.class) || timeline::CLASSES.contains(&r.class);
         scan.each(r, |name, value| {
-            if wanted_field(r.class, name) {
+            if if all { wanted_field(r.class, name) } else { PLACE_FIELDS.contains(&name) } {
                 fields.insert(name.to_string(), owned(&scan, value));
             }
             true
@@ -664,6 +674,7 @@ impl Level {
 
         open_gates(&mut placed);
         made.off = made.objects.iter().filter(|(_, o)| o.first().is_some_and(|o| !placed[*o].enabled || placed[*o].params.alpha_fade >= 1.0)).map(|(n, _)| *n).collect();
+        let timelines = timeline::read(objects, &made);
         let mut events = events::resolve(objects, &made);
         // Many only confirm what is there anyway.
         let on = |i: &usize| placed[*i].enabled;
@@ -720,6 +731,8 @@ impl Level {
             ocean,
             ooze_default,
             events,
+            timelines,
+            characters: timeline::characters(objects),
         }
     }
 }
@@ -733,7 +746,7 @@ mod tests {
         let mut materials: Vec<_> = l.terrain_materials.iter().collect();
         materials.sort_by_key(|(id, _)| **id);
         let flags = (l.ocean, l.ooze_default);
-        format!("{:?} {materials:?} {:?} {:?} {:?} {:?} {:?} {flags:?} {:?} {:?}", l.objects, l.waters, l.plants, l.spawns, l.env, l.env_zones, l.env_presets, l.events)
+        format!("{:?} {materials:?} {:?} {:?} {:?} {:?} {:?} {flags:?} {:?} {:?} {:?}", l.objects, l.waters, l.plants, l.spawns, l.env, l.env_zones, l.env_presets, l.events, (&l.timelines, &l.characters))
     }
 
     #[test]
@@ -746,7 +759,11 @@ mod tests {
             let data = std::fs::read(info.dir.join("Objects.level.bin")).expect("reads");
             let full = Level::from_objects(info.clone(), &tgcl::parse(&data).expect("parses"));
             let quick = Level::load(info).expect("loads");
-            assert!(describe(&full) == describe(&quick), "{}", info.id);
+            let (f, q) = (describe(&full), describe(&quick));
+            if f != q {
+                let at = f.bytes().zip(q.bytes()).position(|(a, b)| a != b).unwrap_or(0);
+                panic!("{}: {} | {}", info.id, &f[at.saturating_sub(300)..(at + 200).min(f.len())], &q[at.saturating_sub(300)..(at + 200).min(q.len())]);
+            }
         }
     }
 

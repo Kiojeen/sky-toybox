@@ -99,6 +99,15 @@ fn every_step_finds_its_control() {
                 if (g.id, i) == ("level-pieces", 2) {
                     pick_piece(&mut w);
                 }
+                if (g.id, i) == ("cut-scenes", 1) {
+                    open_level(&mut w);
+                }
+                if (g.id, i) == ("cut-scenes", 2) {
+                    w.tab("Cut scenes");
+                    w.settle();
+                    w.hit(CUT_SCENE);
+                    w.settle();
+                }
                 if (g.id, i) == ("film-places", 1) && w.app.session.project.film.is_empty() {
                     w.hit("Add this view as a shot");
                     w.settle();
@@ -262,4 +271,41 @@ fn the_pieces_guide_can_be_followed() {
     }
     assert_eq!(at(&w), None);
     assert!(w.app.prefs.seen.contains("guide:level-pieces"));
+}
+
+/// A cut scene of the level [`open_level`] opens.
+const CUT_SCENE: &str = "Intro (AP15)";
+
+/// The cut scene tutorial from its first step to its last, doing what it says.
+#[test]
+fn the_cut_scene_guide_can_be_followed() {
+    let Some(mut w) = Window::open("guide-cut-scenes", SIZES[1].1) else { return };
+    w.settle();
+    w.app.actions.push(Action::Guide("cut-scenes"));
+    w.settle();
+    assert_eq!((w.app.section, at(&w)), (Section::World, Some(0)));
+    open_level(&mut w);
+    w.frames(90);
+    assert_eq!(at(&w), Some(1), "a finished step goes on by itself");
+    w.tab("Cut scenes");
+    w.settle();
+    w.hit(CUT_SCENE);
+    w.frames(90);
+    assert_eq!(at(&w), Some(2));
+    w.hit("Play");
+    w.frames(90);
+    assert_eq!(at(&w), Some(3));
+    w.hit("Stop and give the level and the camera back");
+    w.frames(4);
+    w.hit("Next");
+    assert_eq!(at(&w), Some(4));
+    w.hit("Make a film");
+    w.frames(90);
+    assert!(!w.app.session.project.film.shots.is_empty());
+    assert!(at(&w).is_none_or(|s| s == 4));
+    if at(&w).is_some() {
+        w.hit("Finish");
+    }
+    assert_eq!(at(&w), None);
+    assert!(w.app.prefs.seen.contains("guide:cut-scenes"));
 }

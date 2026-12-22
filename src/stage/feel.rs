@@ -29,6 +29,7 @@ pub struct Heard {
 
 impl Heard {
     pub const NONE: Heard = Heard { footsteps: false, flight: false, slides: false, volume: 0.0 };
+    #[cfg(test)]
     pub const ALL: Heard = Heard { footsteps: true, flight: true, slides: true, volume: 1.0 };
 
     /// What the preferences say: the speaker of the walk over the switches of each kind.

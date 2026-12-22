@@ -13,6 +13,7 @@
 //! * [`texture`]: every mip/layer of a `.ktx`, formats, channels, `ImageDefs`,
 //!   UI atlas sprites, a texture catalog with usage, PNG export.
 //! * [`shaders`]: `ShaderDefs.lua`, what each material shader is compiled to do.
+//! * [`timeline`]: cut scenes and the other timelines of a level, step by step.
 //! * [`progress`]: progress/cancel shared with a background loader.
 
 pub mod baked;
@@ -30,6 +31,7 @@ pub mod shaders;
 pub mod terrain;
 pub mod texture;
 pub mod tgcl;
+pub mod timeline;
 
 #[cfg(test)]
 mod audit;

@@ -206,23 +206,31 @@ fn key_frame(scan: &Scan, r: &Record, level: &str, kind: SpotKind, subject: Stri
         true
     })
     .ok()?;
-    let m = matrix?;
+    let mut spot = from_parts(&matrix?, preset, fov, pan * pan_speed, focus)?;
+    (spot.level, spot.kind, spot.subject) = (level.to_string(), kind, subject);
+    Some(spot)
+}
+
+/// A key frame from its fields: the matrix as stored, `lensPreset`, `fov`, the drift (pan
+/// direction times pan speed) and the depth of field. `None` for a matrix that looks nowhere.
+/// The spot is a cut scene camera of no level until the caller says otherwise.
+pub fn from_parts(m: &[f32; 16], preset: u32, fov: f32, drift: Vec3, focus: Focus) -> Option<CameraSpot> {
     let row = |i: usize| Vec3::new(m[4 * i], m[4 * i + 1], m[4 * i + 2]);
     let look = -row(2).try_normalize()?;
     let up = row(1);
     let up = (up - look * up.dot(look)).try_normalize()?;
     let lens = Lens::from_preset(preset);
     Some(CameraSpot {
-        level: level.to_string(),
-        kind,
-        subject,
+        level: String::new(),
+        kind: SpotKind::CutScene,
+        subject: String::new(),
         label: String::new(),
         pos: row(3),
         look,
         up,
         fov: lens.map_or(if (5.0..=120.0).contains(&fov) { fov } else { DEFAULT_FOV }, Lens::fov),
         lens,
-        drift: pan * pan_speed,
+        drift,
         focus: (focus.distance > 0.0 && focus.near_blur.max(focus.far_blur) > 0.0).then_some(focus),
     })
 }

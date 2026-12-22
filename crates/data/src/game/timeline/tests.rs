@@ -1,0 +1,209 @@
+use super::*;
+use crate::game::events::Made;
+use crate::game::tgcl::{Fields, Object, Value};
+use std::collections::BTreeMap;
+
+fn node(class: &str, fields: &[(&str, Value)]) -> Object {
+    Object { class: class.into(), fields: fields.iter().map(|(k, v)| (k.to_string(), v.clone())).collect() }
+}
+
+fn f32s(v: &[f32]) -> Value {
+    Value::Raw(v.iter().flat_map(|f| f.to_le_bytes()).collect())
+}
+
+fn flag(b: bool) -> Value {
+    Value::Raw(vec![b as u8])
+}
+
+fn at(time: f32, object: u32) -> Fields {
+    [("time".to_string(), f32s(&[time])), ("object".to_string(), Value::Ref(object))].into()
+}
+
+/// A key frame at `x` along the level's X axis, looking along -Z.
+fn key(x: f32) -> Object {
+    let m = [1., 0., 0., 0., 0., 1., 0., 0., 0., 0., 1., 0., x, 2., 3., 1.];
+    node("CameraKeyFrame", &[("transform", f32s(&m)), ("fov", f32s(&[40.0])), ("lensPreset", Value::Raw(0u32.to_le_bytes().to_vec()))])
+}
+
+/// A timeline that cuts to a camera travelling between two key frames, then through a group and a
+/// pause switches a mesh off and plays an emote, plays a sound, and sets off something unknown.
+fn sample() -> Vec<Object> {
+    vec![
+        node(
+            "Timeline",
+            &[
+                ("debugName", Value::Str("AP28_ShrineLightup".into())),
+                ("duration", f32s(&[6.0])),
+                ("timelinePreset", Value::Raw(vec![1])),
+                ("beginFade", flag(true)),
+                ("beginFadeDur", f32s(&[0.5])),
+                ("beginFadeIn", f32s(&[1.0])),
+                ("beginFadeOut", f32s(&[0.0])),
+                ("beginFadeType", Value::Raw(vec![0])),
+                ("timeNodes", Value::Array(vec![at(0.0, 1), at(1.0, 4), at(2.0, 8), at(3.0, 9), at(9.0, 8)])),
+            ],
+        ),
+        node("SnapToCam", &[("cameras", Value::Refs(vec![2, 3])), ("duration", f32s(&[4.0])), ("fadeInDuration", f32s(&[1.0]))]),
+        key(0.0),
+        key(10.0),
+        node("Clump", &[("data", Value::Refs(vec![5, 7]))]),
+        node("Delay", &[("delay", f32s(&[0.5])), ("events", Value::Ref(6))]),
+        node("Enable", &[("enable", flag(false)), ("objects", Value::Ref(10))]),
+        node("AvatarPlayEmote", &[("name", Value::Str("wave".into())), ("level", Value::Raw(2u32.to_le_bytes().to_vec())), ("npc", Value::Ref(u32::MAX))]),
+        node("PlaySound2D", &[("sound", Value::Str("ShrineLight".into())), ("volume", f32s(&[0.8]))]),
+        node("SomethingElse", &[]),
+        node("LevelMesh", &[]),
+    ]
+}
+
+fn made() -> Made {
+    Made { objects: [(10, vec![0])].into(), ..Default::default() }
+}
+
+#[test]
+fn a_timeline_is_laid_out_flat_in_time() {
+    let t = read(&sample(), &made()).remove(0);
+    assert_eq!((t.name.as_str(), t.secs, t.cutscene), ("Shrine lightup (AP28)", 6.0, true));
+    assert_eq!(t.fade_in, Some(Fade { down: 0.0, hold: 0.5, up: 1.0, white: false }));
+    let kinds: Vec<(f32, &str)> = t
+        .steps
+        .iter()
+        .map(|s| {
+            let k = match &s.what {
+                What::Camera(_) => "camera",
+                What::Show { on: false, .. } => "hide",
+                What::Emote { who: Who::Player, level: 2, .. } => "emote",
+                What::Sound { .. } => "sound",
+                What::Other(9) => "other",
+                _ => "?",
+            };
+            (s.at, k)
+        })
+        .collect();
+    // The sound set off again after the end is not part of it.
+    assert_eq!(kinds, [(0.0, "camera"), (1.0, "emote"), (1.5, "hide"), (2.0, "sound"), (3.0, "other")]);
+    assert_eq!(t.shown_at(1.2), []);
+    assert_eq!(t.shown_at(2.0), [(0, false)]);
+    let h = t.holds();
+    assert_eq!((h.cameras, h.shown, h.emotes, h.sounds, h.other), (1, 1, 1, 1, 1));
+    assert!(t.is_worth_watching());
+}
+
+#[test]
+fn the_camera_blends_in_travels_and_hands_back() {
+    let t = read(&sample(), &made()).remove(0);
+    let shots = t.shots();
+    assert_eq!(shots.len(), 1);
+    assert_eq!((shots[0].start, shots[0].end), (0.0, 4.0));
+    let c = |s: f32| t.camera_at(&shots, s, Vec3::ZERO);
+    // Blending in from the player's camera over the first second.
+    assert_eq!(c(0.0).unwrap().weight, 0.0);
+    assert!(c(0.5).unwrap().weight > 0.3 && c(0.5).unwrap().weight < 0.7);
+    let mid = c(2.0).unwrap();
+    assert_eq!(mid.weight, 1.0);
+    assert!((mid.pos.x - 5.0).abs() < 1e-4, "halfway between the key frames: {}", mid.pos);
+    assert!((mid.look - Vec3::NEG_Z).length() < 1e-4 && (mid.fov - 40.0).abs() < 1e-4);
+    assert!(c(4.5).is_none(), "the player's camera again");
+}
+
+#[test]
+fn the_fade_covers_the_start() {
+    let t = read(&sample(), &made()).remove(0);
+    assert_eq!(t.fade_at(0.2), (1.0, false));
+    assert!((t.fade_at(1.0).0 - 0.5).abs() < 1e-4);
+    assert_eq!(t.fade_at(2.0).0, 0.0);
+}
+
+#[test]
+fn chains_that_lead_back_end() {
+    let mut nodes = sample();
+    // The group sets itself off again, at once and after a pause.
+    nodes[4] = node("Clump", &[("data", Value::Refs(vec![5, 7, 4]))]);
+    nodes[6] = node("Enable", &[("enable", flag(true)), ("objects", Value::Refs(vec![10, 4]))]);
+    let t = read(&nodes, &made()).remove(0);
+    assert!(t.steps.len() < 64, "{} steps", t.steps.len());
+    assert!(t.steps.iter().all(|s| s.at <= t.secs));
+}
+
+#[test]
+fn bad_fields_are_left_out_not_trusted() {
+    let mut nodes = sample();
+    nodes[2] = node("CameraKeyFrame", &[("transform", f32s(&[f32::NAN; 16]))]);
+    nodes[3] = node("CameraKeyFrame", &[("transform", Value::Raw(vec![1, 2, 3]))]);
+    nodes[7] = node("AvatarPlayEmote", &[("name", Value::Raw(vec![0; 2]))]);
+    nodes[0].fields.insert("timeNodes".into(), Value::Array(vec![at(0.0, 1), at(1.0, 4), at(-5.0, 99), at(f32::NAN, 8)]));
+    let t = read(&nodes, &made()).remove(0);
+    let What::Camera(c) = &t.steps[0].what else { panic!("a camera first: {:?}", t.steps) };
+    assert!(c.keys.is_empty());
+    assert!(t.shots().is_empty());
+    assert!(t.steps.iter().any(|s| matches!(s.what, What::Other(7))), "an emote without a name is not understood");
+}
+
+/// Every timeline of every level reads, and most of what they do is understood. Prints the counts
+/// `docs/timelines.md` gives.
+#[test]
+fn the_games_timelines_read() {
+    let Some(root) = crate::testing::game_root("the_games_timelines_read") else { return };
+    let install = crate::game::install::GameInstall::open(&root).expect("install opens");
+    let (mut timelines, mut worth, mut cutscenes, mut steps, mut known) = (0, 0, 0, 0, 0);
+    let mut kinds: BTreeMap<&'static str, usize> = BTreeMap::new();
+    let mut other: BTreeMap<String, usize> = BTreeMap::new();
+    let (mut emotes, mut players, mut keys, mut shots) = (0, 0, 0, 0);
+    let mut levels = 0;
+    for info in &install.levels {
+        let data = std::fs::read(info.dir.join("Objects.level.bin")).expect("reads");
+        let objects = crate::game::tgcl::parse(&data).expect("parses");
+        let level = crate::game::level::Level::from_objects(info.clone(), &objects);
+        levels += usize::from(!level.timelines.is_empty());
+        for t in &level.timelines {
+            timelines += 1;
+            worth += usize::from(t.is_worth_watching());
+            cutscenes += usize::from(t.cutscene);
+            shots += t.shots().len();
+            for s in &t.steps {
+                steps += 1;
+                known += usize::from(s.what.is_known());
+                players += usize::from(s.what.by_player());
+                let k = match &s.what {
+                    What::Camera(c) => {
+                        keys += c.keys.len();
+                        "camera"
+                    }
+                    What::Show { .. } => "show",
+                    What::Light { .. } => "light",
+                    What::Emote { .. } => {
+                        emotes += 1;
+                        "emote"
+                    }
+                    What::Anim { .. } => "anim",
+                    What::Stance { .. } => "stance",
+                    What::Move { .. } => "move",
+                    What::Turn { .. } => "turn",
+                    What::Carry { .. } => "carry",
+                    What::Rail { .. } => "rail",
+                    What::Sound { .. } => "sound",
+                    What::Text { .. } => "text",
+                    What::Appear { .. } => "appear",
+                    What::Switch { .. } => "switch",
+                    What::Other(n) => {
+                        let o = &objects[*n];
+                        let placed = o.fields.contains_key("transform") || o.fields.contains_key("pos");
+                        *other.entry(format!("{}{}", o.class, if placed { "*" } else { "" })).or_default() += 1;
+                        "other"
+                    }
+                };
+                *kinds.entry(k).or_default() += 1;
+            }
+        }
+    }
+    let mut other: Vec<(String, usize)> = other.into_iter().collect();
+    other.sort_by_key(|(_, n)| std::cmp::Reverse(*n));
+    eprintln!("{timelines} timelines in {levels} levels, {cutscenes} cut scenes, {worth} with something to see");
+    eprintln!("{steps} steps, {known} understood, {players} by the player, {emotes} emotes, {shots} shots of {keys} key frames");
+    eprintln!("by kind: {kinds:?}");
+    eprintln!("not understood: {:?}", &other[..other.len().min(150)]);
+    assert!(timelines > 3000, "{timelines} timelines");
+    assert!(worth * 2 > timelines, "{worth} of {timelines} have something to see");
+    assert!(known * 10 > steps * 6, "{known} of {steps} steps understood");
+    assert!(shots > 3000 && keys > 3000, "{shots} shots, {keys} key frames");
+}
