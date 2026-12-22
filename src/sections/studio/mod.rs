@@ -30,7 +30,7 @@ pub mod tiles;
 use super::{Pane, load_dock, store_dock};
 use crate::core::prefs::Keys;
 use crate::core::{Action, Cx, Prefs, Section};
-use crate::stage::{Stage, view::ViewOpts};
+use crate::stage::{Selection, Stage, view::ViewOpts};
 use egui::UiBuilder;
 use serde::{Deserialize, Serialize};
 use ui::dock::{Dock, DockLayout, Edge, Panel, Side, Stack};
@@ -273,7 +273,13 @@ impl Pane for Studio {
         let frozen = panels.capture.frozen(&cx.session.project);
         let recording = frozen.is_some();
         let opts = ViewOpts { tools: !recording, pose: pose::posing(&cx.session.project), steer: !recording, actor: None, show: frozen };
+        let picked = stage.selection;
         let out = stage.view(&mut view, cx, opts);
+        // A thing or a piece of the level clicked in the picture brings its panel forward, so
+        // that what can be done with it is in sight.
+        if out.response.clicked() && stage.selection != picked && stage.selection != Selection::Kid && dock.contains(P::Selected) && !dock.is_showing(P::Selected) {
+            dock.reveal(P::Selected, home(P::Selected));
+        }
         panels.cutscenes.overlay(&view, out.rect);
         if dock.is_showing(P::Capture) {
             panels.capture.draw_frame(&view, out.rect, &cx.prefs.capture);

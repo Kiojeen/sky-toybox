@@ -127,6 +127,18 @@ impl Window {
         self.frames(2);
     }
 
+    /// Keeps several keys down together for `frames` frames, as when running and jumping.
+    pub fn hold_keys(&mut self, keys: &[Key], frames: usize) {
+        for &key in keys {
+            self.events.push(Event::Key { key, physical_key: None, pressed: true, repeat: false, modifiers: Modifiers::NONE });
+        }
+        self.wait(frames);
+        for &key in keys {
+            self.events.push(Event::Key { key, physical_key: None, pressed: false, repeat: false, modifiers: Modifiers::NONE });
+        }
+        self.frames(2);
+    }
+
     /// Frames at the speed a screen shows them, for what moves with the clock.
     pub fn wait(&mut self, frames: usize) {
         for _ in 0..frames {

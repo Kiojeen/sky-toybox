@@ -165,6 +165,9 @@ fn keys(ctx: &egui::Context) -> Input {
     })
 }
 
+/// The slowest and fastest the free camera may be set to fly, times its usual speed.
+pub const CAMERA_SPEEDS: (f32, f32) = (0.05, 10.0);
+
 /// Seconds of the kid's speed the view looks ahead by.
 const LOOK_AHEAD: f32 = 0.10;
 /// How far above the ground the view keeps while following a kid, in studio units.
@@ -229,7 +232,7 @@ impl Stage {
             let input = Input { endless_flaps: cx.prefs.endless_flaps, ..keys(ctx) };
             self.step_walk(&mut cx.session.project, cx.lib, &input, heard, cx.dt);
         } else if self.fly {
-            self.step_fly(ctx, cx.dt);
+            self.step_fly(ctx, cx.dt, cx.prefs.camera_speed);
         }
     }
 
@@ -274,8 +277,9 @@ impl Stage {
     }
 
     /// W A S D moves along the view, E and Q go up and down, Shift is faster. Speed grows with
-    /// the zoom distance, so crossing a level and nudging a close-up both work.
-    fn step_fly(&mut self, ctx: &egui::Context, dt: f32) {
+    /// the zoom distance, so crossing a level and nudging a close-up both work, times `speed`,
+    /// the user's own setting.
+    fn step_fly(&mut self, ctx: &egui::Context, dt: f32, speed: f32) {
         if ctx.egui_wants_keyboard_input() {
             return;
         }
@@ -284,7 +288,7 @@ impl Stage {
         let (right, _, back) = self.camera.basis();
         let go = -back * i.forward + right * i.right + Vec3::Y * up;
         if go.length_squared() > 0.0 {
-            let speed = self.camera.distance.clamp(12.0, 120.0) * if i.boost { 4.0 } else { 1.0 };
+            let speed = self.camera.distance.clamp(12.0, 120.0) * speed.clamp(CAMERA_SPEEDS.0, CAMERA_SPEEDS.1) * if i.boost { 4.0 } else { 1.0 };
             self.camera.target += go.normalize() * speed * dt;
             ctx.request_repaint();
         }

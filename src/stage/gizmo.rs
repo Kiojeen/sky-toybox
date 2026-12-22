@@ -363,6 +363,55 @@ impl Stage {
         }
     }
 
+    /// The renderer's layer under the pointer, as last looked at.
+    pub fn hovered(&self) -> Option<usize> {
+        self.view.hover.layer
+    }
+
+    /// What the pointer is over: a placed thing or a piece of the level, outlined and named so
+    /// that it is plain it can be clicked. The pick looks at the level's triangles, so it is done
+    /// again only when the pointer has moved and a moment has passed.
+    pub(super) fn hover(&mut self, painter: &Painter, lens: &Lens, scene: &Scene, now: f64) -> bool {
+        let Some(p) = lens.pointer.filter(|_| !lens.down && self.build.is_none()) else {
+            self.view.hover = Default::default();
+            return false;
+        };
+        let h = &self.view.hover;
+        let fresh = h.at != Some(p) && now - h.when >= HOVER_EVERY;
+        if fresh {
+            let (from, dir) = lens.ray(p);
+            let kid = scene.kids.iter().filter(|k| k.visible).filter_map(|k| {
+                let (at, s) = (Vec3::from(k.at.offset), k.at.scale.max(0.2));
+                ray_box(from, dir, at + Vec3::new(-2.4, 0.0, -2.4) * s, at + Vec3::new(2.4, 15.0, 2.4) * s)
+            });
+            let kid = kid.min_by(f32::total_cmp);
+            let thing = self.render.pick_without(from, dir, &locked(scene)).filter(|(i, t)| {
+                kid.is_none_or(|k| *t < k) && self.set.composed().get(*i).is_some_and(|m| !is_backdrop(&m.mesh_name))
+            });
+            self.view.hover = Hover { at: Some(p), when: now, layer: thing.map(|(i, _)| i) };
+        }
+        let waiting = !fresh && self.view.hover.at != Some(p);
+        let Some(i) = self.view.hover.layer.filter(|i| Some(*i) != self.set.index_of(self.selection)) else { return waiting };
+        let accent = palette().accent;
+        if let Some((_, lo, hi)) = self.render.map_layer_world_bounds().into_iter().find(|(l, ..)| *l == i) {
+            corners(painter, lens, lo, hi, accent.gamma_multiply(0.45));
+        }
+        if let Some(m) = self.set.composed().get(i) {
+            let name = m.label.clone().unwrap_or_else(|| {
+                let raw = m.mesh_name.rsplit(['/', '\\']).next().unwrap_or(&m.mesh_name);
+                let bare = raw.trim_end_matches(|c: char| c.is_ascii_digit()).trim_end_matches(['_', '-', ' ', '.']);
+                super::place::pretty_name(if bare.is_empty() { raw } else { bare })
+            });
+            let pal = palette();
+            let text = painter.layout_no_wrap(name, ui::theme::Type::Caption.font(), pal.text);
+            let at = p + egui::vec2(14.0, 16.0);
+            let r = Rect::from_min_size(at, text.size()).expand2(egui::vec2(6.0, 3.0));
+            painter.rect_filled(r, ui::theme::RADIUS, pal.window.gamma_multiply(0.92));
+            painter.galley(at, text, pal.text);
+        }
+        waiting
+    }
+
     /// Shows what is selected: corners around a thing, a ring under a kid among others.
     fn mark_selection(&self, painter: &Painter, lens: &Lens, scene: &Scene) {
         let accent = palette().accent;
@@ -383,6 +432,18 @@ impl Stage {
             }
         }
     }
+}
+
+/// Seconds between two looks at what is under a pointer that moves.
+const HOVER_EVERY: f64 = 0.08;
+
+/// The thing under the pointer, as last looked at.
+#[derive(Clone, Copy, Debug, Default)]
+pub(super) struct Hover {
+    at: Option<Pos2>,
+    when: f64,
+    /// The renderer's layer of the thing, if there is one.
+    pub(super) layer: Option<usize>,
 }
 
 /// Props that clicks go through. Props come first in the renderer's list, in the scene's order.

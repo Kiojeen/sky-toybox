@@ -82,6 +82,14 @@ wrong and what was done. The last part lists what was found and left alone.
   has a dot for each of its levels, lit up to the one playing. As in the game, holding a tile
   fills its dots one by one, and letting go plays the level reached; a dot plays its level at once.
   Searching shows one list of everything that matches.
+- **Things in a level say what they are under the pointer.** Doors, gates and the rest of a
+  level's pieces could be clicked, but nothing showed it: a thin set of corners appeared and the
+  panel stayed on Light. The pointer now outlines what it is over and names it, a click brings
+  Selected forward with Look at, Take the kid there, Hide and the handles, and Look at stands far
+  enough back for the whole piece to be in the picture.
+- **The free camera has a speed.** The paper plane flies the camera alone, not the kid; its
+  button says so, and a bar on the stage sets how fast it goes (a twentieth to ten times its usual
+  speed, which still grows with the zoom) and lists its keys.
 - **Switching scenes in Film works.** The Film section opens the scene of the shot under the
   playhead, so the top bar's scene menu used to snap back. Choosing a scene there now moves the
   playhead to the first shot filmed in it, or says that none is yet. Shot blocks on the timeline

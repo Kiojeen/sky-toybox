@@ -43,6 +43,8 @@ pub struct Prefs {
     pub move_sounds: MoveSounds,
     /// The card of the walk's keys is shown on the stage.
     pub walk_keys: bool,
+    /// How fast the free camera flies, times its usual speed (which grows with the zoom).
+    pub camera_speed: f32,
     /// Where pictures, films and models go unless the user picks a place.
     pub export_dir: Option<PathBuf>,
     /// The render styles a Blender export puts in the file.
@@ -86,6 +88,7 @@ impl Default for Prefs {
             movement_sounds: true,
             move_sounds: MoveSounds::default(),
             walk_keys: true,
+            camera_speed: 1.0,
             export_dir: None,
             blend_styles: BlendStyles::All,
             volume: 0.8,

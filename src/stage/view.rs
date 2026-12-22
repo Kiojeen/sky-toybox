@@ -65,6 +65,7 @@ pub(super) struct ViewState {
     pub(super) pose_drag: Option<PoseDrag>,
     /// The size the picture was last drawn at, in pixels.
     pixels: [u32; 2],
+    pub(super) hover: super::gizmo::Hover,
 }
 
 /// What a section wants from the view this frame.
@@ -224,6 +225,16 @@ impl Stage {
             } else {
                 self.handles(&painter, &lens, &mut cx.session.project)
             };
+            if !held && !posing && self.overlays {
+                let now = ui.input(|i| i.time);
+                let scene = cx.session.project.scene();
+                if self.hover(&painter, &lens, scene, now) {
+                    ui.ctx().request_repaint_after(std::time::Duration::from_secs_f64(0.09));
+                }
+                if self.view.hover.layer.is_some() && self.tool == super::Tool::Select {
+                    ui.ctx().set_cursor_icon(CursorIcon::PointingHand);
+                }
+            }
             if !held && out.response.clicked() && !posing
                 && let Some(p) = out.response.interact_pointer_pos()
             {
@@ -238,6 +249,8 @@ impl Stage {
             self.compass(ui, rect);
             if self.walk.is_some() {
                 self.walk_bar(ui, rect, cx);
+            } else if self.fly {
+                self.fly_bar(ui, rect, cx);
             }
         }
         self.level_card(ui, rect, cx);
@@ -372,7 +385,7 @@ impl Stage {
                             if icon_toggle(ui, self.walk.is_some(), Icon::Walk, &format!("Walk and fly as the kid ({})", keys.walk)).clicked() {
                                 walk = true;
                             }
-                            if icon_toggle(ui, self.fly, Icon::Fly, &format!("Fly the camera with W A S D, Q and E ({})", keys.fly)).clicked() {
+                            if icon_toggle(ui, self.fly, Icon::Fly, &format!("Fly the camera alone with W A S D, Q and E; the kid stays where it is ({})", keys.fly)).clicked() {
                                 self.fly = !self.fly;
                             }
                             ui.separator();
@@ -483,6 +496,32 @@ impl Stage {
 
     /// The bar under a walking kid: the cape's light, the speaker and the keys; and the card of
     /// the keys, which can be closed.
+    /// While the camera flies by itself: how fast, and which keys move it. The wheel still zooms,
+    /// and the speed grows with the zoom, so the slider is a share of that.
+    fn fly_bar(&mut self, ui: &mut egui::Ui, rect: Rect, cx: &mut Cx) {
+        let prefs = &mut *cx.prefs;
+        egui::Area::new(egui::Id::unique("fly-bar"))
+            .order(egui::Order::Middle)
+            .pivot(Align2::CENTER_BOTTOM)
+            .fixed_pos(rect.center_bottom() - vec2(0.0, space::M))
+            .constrain_to(rect)
+            .show(ui.ctx(), |ui| {
+                floating_frame().show(ui, |ui| {
+                    ui.horizontal(|ui| {
+                        ui.label(Type::Caption.weak("Camera speed"));
+                        let (lo, hi) = super::play::CAMERA_SPEEDS;
+                        ui.add(egui::Slider::new(&mut prefs.camera_speed, lo..=hi).logarithmic(true).max_decimals(2).suffix("\u{d7}"))
+                            .on_hover_text("How fast W A S D, Q and E move the camera. Shift is four times as fast.");
+                        if ui.add_enabled(prefs.camera_speed != 1.0, egui::Button::new("Usual")).on_hover_text("Back to the usual speed").clicked() {
+                            prefs.camera_speed = 1.0;
+                        }
+                        ui.separator();
+                        ui.label(Type::Caption.weak("W A S D move, Q and E down and up, Shift faster"));
+                    });
+                });
+            });
+    }
+
     fn walk_bar(&mut self, ui: &mut egui::Ui, rect: Rect, cx: &mut Cx) {
         let Some(w) = &self.walk else { return };
         let (left, most) = (w.wing_energy, w.max_wing_energy);

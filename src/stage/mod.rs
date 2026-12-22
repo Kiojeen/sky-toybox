@@ -545,7 +545,9 @@ impl Stage {
     /// Brings a box into view.
     pub fn frame(&mut self, lo: Vec3, hi: Vec3) {
         self.camera.target = (lo + hi) * 0.5;
-        self.camera.distance = ((hi - lo).length() * 1.1).clamp(6.0, 600.0);
+        // Far enough that a ball round the box fits the narrower way of the view, with a margin.
+        let half = (self.camera.fov_deg.to_radians() * 0.5).clamp(0.1, 1.4);
+        self.camera.distance = ((hi - lo).length() * 0.5 / half.tan() * 1.15).clamp(6.0, 900.0);
     }
 }
 
