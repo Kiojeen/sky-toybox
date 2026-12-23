@@ -90,6 +90,12 @@ impl Temporal {
         }
     }
 
+    /// The pixel of each two by two whose cloud is traced in this frame. Every one has its turn in
+    /// four frames, the opposite corner next.
+    pub fn traced_pixel(&self) -> Vec2 {
+        [Vec2::ZERO, Vec2::ONE, Vec2::X, Vec2::Y][self.frame_index as usize % 4]
+    }
+
     /// The camera the history was drawn with (`now` when there is none) and how far the eye
     /// moved since; then `now` becomes the last one. `kept`: this pass's picture stays as
     /// history, `depth`: so does its depth.

@@ -3,6 +3,7 @@
 
 use glam::{Mat3, Mat4, Vec3};
 use std::collections::HashMap;
+use std::hash::{BuildHasherDefault, Hasher};
 
 use data::game::terrain::TerrainKind;
 
@@ -87,10 +88,54 @@ impl LocalLight {
     }
 }
 
+/// Cells of a block along each side. Floors run on, so a cell's neighbours are asked for next to
+/// it: looking up blocks instead of cells is most of what makes filling and reading quick.
+const BLOCK: i32 = 8;
+/// No cell there.
+const NONE: u32 = u32::MAX;
+
+/// The places of a layer of cells in the list: a block is flat, as floors are.
+type Block = [u32; (BLOCK * BLOCK) as usize];
+
 /// The floors' light, in cells.
 #[derive(Clone, Debug, Default)]
 pub struct LightField {
-    cells: HashMap<[i32; 3], (LocalLight, f32)>,
+    /// By block along x, cell along y and block along z, where its cells are in `blocks`.
+    index: HashMap<[i32; 3], u32, BuildHasherDefault<Mix>>,
+    blocks: Vec<Block>,
+    cells: Vec<(LocalLight, f32)>,
+    /// The block written last.
+    last: Option<([i32; 3], u32)>,
+}
+
+/// A quick hash for places, which nobody chooses to collide.
+#[derive(Clone, Copy, Debug, Default)]
+struct Mix(u64);
+
+impl Hasher for Mix {
+    fn finish(&self) -> u64 {
+        self.0 ^ (self.0 >> 32)
+    }
+
+    fn write(&mut self, bytes: &[u8]) {
+        for b in bytes {
+            self.write_u64(u64::from(*b));
+        }
+    }
+
+    fn write_i32(&mut self, v: i32) {
+        self.write_u64(u64::from(v as u32));
+    }
+
+    fn write_u64(&mut self, v: u64) {
+        self.0 = (self.0.rotate_left(5) ^ v).wrapping_mul(0x517c_c1b7_2722_0a95);
+    }
+}
+
+/// The block of a cell, and its place in the block.
+fn split(cell: [i32; 3]) -> ([i32; 3], usize) {
+    let [x, y, z] = cell;
+    ([x.div_euclid(BLOCK), y, z.div_euclid(BLOCK)], (x.rem_euclid(BLOCK) * BLOCK + z.rem_euclid(BLOCK)) as usize)
 }
 
 impl LightField {
@@ -132,6 +177,32 @@ impl LightField {
         out
     }
 
+    fn cell_mut(&mut self, cell: [i32; 3]) -> &mut (LocalLight, f32) {
+        let (key, place) = split(cell);
+        let block = match self.last {
+            Some((k, b)) if k == key => b,
+            _ => {
+                let blocks = &mut self.blocks;
+                let b = *self.index.entry(key).or_insert_with(|| {
+                    blocks.push([NONE; (BLOCK * BLOCK) as usize]);
+                    blocks.len() as u32 - 1
+                });
+                self.last = Some((key, b));
+                b
+            }
+        };
+        let at = &mut self.blocks[block as usize][place];
+        if *at == NONE {
+            *at = self.cells.len() as u32;
+            self.cells.push(Default::default());
+        }
+        &mut self.cells[*at as usize]
+    }
+
+    fn block(&self, key: [i32; 3]) -> Option<&Block> {
+        self.blocks.get(*self.index.get(&key)? as usize)
+    }
+
     /// Spreads a triangle's light over the cells it lies in, if one can stand on it.
     fn floor(&mut self, p: [Vec3; 3], light: [LocalLight; 3]) {
         let across = (p[1] - p[0]).cross(p[2] - p[0]);
@@ -150,7 +221,7 @@ impl LightField {
                 let mut here = light[0].scaled(w);
                 here.add(&light[1], u);
                 here.add(&light[2], v);
-                let cell = self.cells.entry(cell_of(at)).or_default();
+                let cell = self.cell_mut(cell_of(at));
                 cell.0.add(&here, part);
                 cell.1 += part;
             }
@@ -166,9 +237,19 @@ impl LightField {
             let mut weight = 0.0;
             for x in -reach..=reach {
                 for y in -2 * reach..=1 {
+                    let mut block: Option<([i32; 3], Option<&Block>)> = None;
                     for z in -reach..=reach {
                         let key = [mid[0] + x, mid[1] + y, mid[2] + z];
-                        let Some((light, w)) = self.cells.get(&key).filter(|c| c.1 > 0.0) else { continue };
+                        let (of, place) = split(key);
+                        let there = match block {
+                            Some((k, b)) if k == of => b,
+                            _ => {
+                                let b = self.block(of);
+                                block = Some((of, b));
+                                b
+                            }
+                        };
+                        let Some((light, w)) = there.and_then(|b| self.cells.get(b[place] as usize)).filter(|c| c.1 > 0.0) else { continue };
                         let far = ((Vec3::new(key[0] as f32, key[1] as f32, key[2] as f32) + 0.5) * CELL - p) / (CELL * reach as f32);
                         let near = (1.0 - (far * Vec3::new(1.0, 0.5, 1.0)).length() / 1.6).max(0.0).powi(2);
                         sum.add(light, near / w);
@@ -195,6 +276,19 @@ fn cell_of(p: Vec3) -> [i32; 3] {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn cells_on_both_sides_of_nought_keep_apart() {
+        let mut f = LightField::default();
+        let places = [[-9, 0, -1], [-8, 0, -1], [-1, 0, 0], [0, 0, -8], [0, 1, 0], [7, 0, 7], [8, 0, 7]];
+        for (i, c) in places.iter().enumerate() {
+            f.cell_mut(*c).1 = i as f32 + 1.0;
+        }
+        for (i, c) in places.iter().enumerate() {
+            assert_eq!(f.cell_mut(*c).1, i as f32 + 1.0);
+        }
+        assert_eq!(f.cells.len(), places.len());
+    }
 
     #[test]
     fn light_survives_the_files_form() {

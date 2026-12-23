@@ -469,69 +469,6 @@ pub(super) fn world_bbox_of(mesh: &GameMesh, model: Mat4) -> (Vec3, Vec3) {
     (w_min, w_max)
 }
 
-
-impl AvatarRenderState {
-    /// The nearest placed thing along a ray: its index in the list given to `sync_map` and the
-    /// distance. See-through pieces are passed over, as are the faces of a part the ray starts in.
-    pub fn pick(&self, from: Vec3, dir: Vec3) -> Option<(usize, f32)> {
-        self.pick_without(from, dir, &[])
-    }
-
-    /// [`Self::pick`] through the layers in `skip`.
-    pub fn pick_without(&self, from: Vec3, dir: Vec3, skip: &[usize]) -> Option<(usize, f32)> {
-        let mut near: Vec<(f32, &GpuMapPart)> = self
-            .map_parts
-            .iter()
-            .filter(|p| p.custom_layer_idx.is_some_and(|i| !skip.contains(&i)) && !p.blended)
-            .filter_map(|p| Some((ray_box(from, dir, p.world_bbox.0, p.world_bbox.1)?, p)))
-            .collect();
-        near.sort_by(|a, b| a.0.total_cmp(&b.0));
-        let mut best: Option<(usize, f32)> = None;
-        for (enter, p) in near {
-            if best.is_some_and(|(_, t)| enter > t) {
-                break;
-            }
-            let inv = p.world_model.inverse();
-            // Not normalised, so that distances stay in world units.
-            let (o, d) = (inv.transform_point3(from), inv.transform_vector3(dir));
-            let pos = &p.mesh.positions;
-            for tri in p.mesh.indices.as_chunks::<3>().0 {
-                let [Some(a), Some(b), Some(c)] = tri.map(|i| pos.get(i as usize)) else { continue };
-                if let Some(t) = ray_triangle(o, d, *a, *b, *c)
-                    && best.is_none_or(|(_, b)| t < b)
-                {
-                    best = p.custom_layer_idx.map(|i| (i, t));
-                }
-            }
-        }
-        best
-    }
-}
-
-/// Distance at which a ray enters a box; 0 from inside.
-pub fn ray_box(from: Vec3, dir: Vec3, lo: Vec3, hi: Vec3) -> Option<f32> {
-    let inv = dir.recip();
-    let (a, b) = ((lo - from) * inv, (hi - from) * inv);
-    let enter = a.min(b).max_element().max(0.0);
-    (enter <= a.max(b).min_element()).then_some(enter)
-}
-
-/// Both sides count.
-fn ray_triangle(o: Vec3, d: Vec3, a: Vec3, b: Vec3, c: Vec3) -> Option<f32> {
-    let (e1, e2) = (b - a, c - a);
-    let p = d.cross(e2);
-    let det = e1.dot(p);
-    if det.abs() < 1e-12 {
-        return None;
-    }
-    let s = (o - a) / det;
-    let u = s.dot(p);
-    let q = s.cross(e1);
-    let v = d.dot(q);
-    let t = e2.dot(q);
-    (u >= 0.0 && v >= 0.0 && u + v <= 1.0 && t > 1e-4).then_some(t)
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;

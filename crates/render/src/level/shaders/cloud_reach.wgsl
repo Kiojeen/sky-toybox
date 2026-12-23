@@ -18,7 +18,7 @@ fn solid_distance(px: vec2i) -> f32 {
 }
 
 // x: where to start, or minus that less one when that is in a cloud or at its edge; y: where to end. Nothing
-// to see when x >= y.
+// to see when x >= y; y is below zero when that is because something solid is in front.
 @fragment
 fn fs_reach(i: FsOut) -> @location(0) vec4f {
     let corner = vec2i(i.clip.xy) * CLOUD_TILE;
@@ -54,5 +54,8 @@ fn fs_reach(i: FsOut) -> @location(0) vec4f {
         }
         t += room;
     }
-    return vec4f(t, select(0.0, span.y, t <= end), 0.0, 0.0);
+    if t > end {
+        return vec4f(1.0, select(0.0, -1.0, far < span.y), 0.0, 0.0);
+    }
+    return vec4f(t, span.y, 0.0, 0.0);
 }

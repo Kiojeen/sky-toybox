@@ -8,7 +8,7 @@ use data::game::terrain::TerrainKind;
 
 use super::LevelRenderer;
 use super::cull::View;
-use super::input::{BALLS_EACH, Caster, FrameInput};
+use super::input::{BALLS_EACH, Caster, FrameInput, FrameMode};
 use super::plants::GpuMeadow;
 use super::targets::Targets;
 use super::upload::{CloudGpu, DrawItem, GpuScene, TerrainDraw};
@@ -113,6 +113,7 @@ pub(super) struct CloudParams {
     pub size: [f32; 4],
     pub wind: [f32; 4],
     pub mat: [f32; 4],
+    pub trace: [f32; 4],
 }
 
 pub(super) fn bind_group(
@@ -303,10 +304,14 @@ impl LevelRenderer {
         let reflects = input.screen_reflections && visible.water.is_some() && self.scene.as_ref().is_some_and(|s| s.clear_water);
         let burning = burning(&[(self.scene.as_ref(), input.hidden, input.show_disabled), (self.guests.as_ref(), &[], true)], input.eye);
         let plan = self.temporal.plan(input, reflects);
+        // Every pixel of a cloud is traced only where the picture is kept: in a live view the
+        // anti-aliasing puts four frames together.
+        let quarter = self.quarter_clouds && input.taa && matches!(input.mode, FrameMode::Live);
         if let Some(c) = visible.clouds {
             let wind = CLOUD_WIND * input.time;
             set_buffer(device, encoder, &c.params_buf, bytemuck::bytes_of(&CloudParams {
                 wind: wind.extend(CLOUD_NOISE).to_array(),
+                trace: self.temporal.traced_pixel().extend(0.0).extend(0.0).to_array(),
                 ..c.params
             }));
         }
@@ -327,7 +332,7 @@ impl LevelRenderer {
             uniform.shade(input.casters, input.eye);
             set_buffer(device, encoder, &self.frame_buf, bytemuck::bytes_of(&uniform));
             self.temporal.last_shift = Vec2::new(pass.jitter.x, -pass.jitter.y);
-            self.draw_scene(encoder, targets, &visible, &guests, input.eye, reflects);
+            self.draw_scene(encoder, targets, &visible, &guests, input.eye, reflects, quarter);
             self.full(encoder, "taa", &targets.taa_view, &self.pipelines.taa, &targets.taa_bg);
             if keep {
                 encoder.copy_texture_to_texture(
@@ -387,8 +392,8 @@ impl LevelRenderer {
         pass.draw(0..3, 0..1);
     }
 
-    /// Passes 1 to 4.
-    fn draw_scene(&self, encoder: &mut wgpu::CommandEncoder, targets: &Targets, visible: &Visible, guests: &Visible, eye: Vec3, keep_depth: bool) {
+    /// Passes 1 to 4. `quarter`: clouds are traced for one pixel in four.
+    fn draw_scene(&self, encoder: &mut wgpu::CommandEncoder, targets: &Targets, visible: &Visible, guests: &Visible, eye: Vec3, keep_depth: bool, quarter: bool) {
         // 1-2: opaque scene into HDR.
         {
             let depth = Some((&targets.depth_view, Some(wgpu::LoadOp::Clear(0.0))));
@@ -407,10 +412,16 @@ impl LevelRenderer {
                 pass.set_bind_group(2, &targets.solid_bg, &[]);
                 self.triangle(&mut pass, &self.pipelines.cloud_reach, &c.bind_group);
             }
+            if quarter {
+                let mut pass = color_pass(encoder, "clouds traced", &targets.cloud_view, CLEAR, None);
+                pass.set_bind_group(2, &targets.cloud_reach_bg, &[]);
+                self.triangle(&mut pass, &self.pipelines.clouds_quarter, &c.bind_group);
+            }
             let depth = Some((&targets.depth_view, Some(wgpu::LoadOp::Load)));
+            let (pipe, from) = if quarter { (&self.pipelines.clouds_join, &targets.cloud_bg) } else { (&self.pipelines.clouds, &targets.cloud_reach_bg) };
             let mut pass = color_pass(encoder, "clouds", &targets.hdr_view, wgpu::LoadOp::Load, depth);
-            pass.set_bind_group(2, &targets.cloud_reach_bg, &[]);
-            self.triangle(&mut pass, &self.pipelines.clouds, &c.bind_group);
+            pass.set_bind_group(2, from, &[]);
+            self.triangle(&mut pass, pipe, &c.bind_group);
         }
         if keep_depth {
             // For the next pass's water reflections.

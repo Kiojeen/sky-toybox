@@ -40,6 +40,9 @@ pub(super) struct Pipelines {
     /// Finds where clouds may begin, a tile of pixels at a time.
     pub cloud_reach: wgpu::RenderPipeline,
     pub clouds: wgpu::RenderPipeline,
+    /// The clouds of one pixel in four, and the picture made of them.
+    pub clouds_quarter: wgpu::RenderPipeline,
+    pub clouds_join: wgpu::RenderPipeline,
     pub water: wgpu::RenderPipeline,
     pub atmosphere: wgpu::RenderPipeline,
     pub copy_depth: wgpu::RenderPipeline,
@@ -269,6 +272,7 @@ impl Pipelines {
         let plants_sh = shader("plants.wgsl", include_str!("shaders/plants.wgsl"));
         let cloud_shader = |label: &str, body: &str| shader(label, &format!("{}\n{body}", include_str!("shaders/cloud_field.wgsl")));
         let clouds_sh = cloud_shader("clouds.wgsl", include_str!("shaders/clouds.wgsl"));
+        let join_sh = cloud_shader("cloud_join.wgsl", include_str!("shaders/cloud_join.wgsl"));
         let reach_sh = cloud_shader("cloud_reach.wgsl", include_str!("shaders/cloud_reach.wgsl"));
         let post_sh = shader("post.wgsl", &format!("{}\n{}", super::TONE_WGSL, include_str!("shaders/post.wgsl")));
 
@@ -387,6 +391,30 @@ impl Pipelines {
                 module: &clouds_sh,
                 vs: "vs_fullscreen",
                 fs: Some("fs_clouds"),
+                buffers: &[],
+                format: HDR_FORMAT,
+                blend: None,
+                depth: depth_state(true, Greater),
+                constants: &[],
+            }),
+            clouds_quarter: pipeline(device, PipeDesc {
+                label: "clouds traced",
+                layout: &clouds_layout,
+                module: &clouds_sh,
+                vs: "vs_fullscreen",
+                fs: Some("fs_quarter"),
+                buffers: &[],
+                format: HDR_FORMAT,
+                blend: None,
+                depth: None,
+                constants: &[],
+            }),
+            clouds_join: pipeline(device, PipeDesc {
+                label: "clouds joined",
+                layout: &clouds_layout,
+                module: &join_sh,
+                vs: "vs_fullscreen",
+                fs: Some("fs_join"),
                 buffers: &[],
                 format: HDR_FORMAT,
                 blend: None,

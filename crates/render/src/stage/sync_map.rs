@@ -345,6 +345,7 @@ pub(super) fn cpu_part(
         world_bbox,
         floor_grid: if blended { None } else { FloorGrid::build(&mesh, model) },
         walls: solid_walls(&mesh, model, alpha_mode, world_bbox),
+        runs: Default::default(),
         mesh,
         world_model: model,
         stage_clearance: None,

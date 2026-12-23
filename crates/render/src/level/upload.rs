@@ -318,6 +318,7 @@ impl LevelRenderer {
             size: size.extend(c.light_voxel()).to_array(),
             wind: [0.0, 0.0, 0.0, CLOUD_NOISE],
             mat: [1.0, 1.0, 1.0, CLOUD_DENSITY],
+            trace: [0.0; 4],
         };
         let params_buf = Buffers(device).of("cloud params", wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST, &[params])?;
         let sdf = volume("cloud sdf", F::R16Float, c.dims, bytemuck::cast_slice(&c.sdf));

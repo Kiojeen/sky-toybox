@@ -34,6 +34,26 @@ To judge a picture rather than a time, `compare_with_references` writes the same
 `target/level_compare` for any build; the pictures show game content and stay out of the
 repository.
 
+## The robot
+
+`the_robot_breaks_nothing` (`src/dev/robot.rs`) clicks, drags, types and presses keys at random in
+every section but Live, and reports panics, numbers that are not numbers and frames over 120 ms with
+the steps that led there. `TOYBOX_SEED`, `TOYBOX_RUNS` and `TOYBOX_STEPS` choose what it does. It
+opens no file dialogs, but a random click can still save or fetch something, so run it sealed off,
+with an empty home and the game mounted read-only. On Linux, with `GAME` the install, `ROBOT` the
+program that `cargo test --profile quick --lib --no-run` names, and `ROOM` an empty folder under
+`target/`, all full paths:
+
+```sh
+unshare -rnm bash -c '
+  mount --bind "$GAME" "$GAME" && mount -o remount,ro,bind "$GAME" &&
+  exec env -u DISPLAY -u WAYLAND_DISPLAY HOME="$ROOM" XDG_RUNTIME_DIR="$ROOM" SKY_PATH="$GAME" \
+    DBUS_SESSION_BUS_ADDRESS=unix:path=/nonexistent PATH=/nonexistent \
+    "$ROBOT" --ignored --nocapture --test-threads=1 the_robot'
+```
+
+Copying waits for a clipboard that is not there, so copies look slow in it.
+
 ## What was found
 
 A level at 1080p, in ms of GPU time:
@@ -67,9 +87,25 @@ they begin. Those frames are the "overview" views in `level_pass_timings`.
   picture, so long rays are not the cost. Without the lighting, the trace alone is 9.5 of 16 ms.
   What a step costs is four sines for the undulation, a distance read and a noise read, each
   evaluation about a hundred cycles.
-* The way to a real gain is fewer cloud pixels (the clouds at half the height and width, put
-  back with a depth-aware upscale), which is a change to how clouds look and so a decision, or a
-  distance field that saturates later than six voxels. Neither was done.
+* The real gain was fewer cloud pixels. A live view traces one pixel of every four, a different one
+  each frame in a fixed order of four, and `cloud_join.wgsl` puts the picture together from the four
+  nearest traced pixels, leaving out those on another cloud and those nobody traced because something
+  solid is in front. The
+  temporal anti-aliasing averages over the four. Stills and exports still trace every pixel
+  (`quarter_clouds`). Six views compared with the full trace differ by 0.08 to 0.23 of 255 on
+  average, with at most 0.65 per cent of pixels more than 8 off, and flicker no more
+  (`clouds_of_one_pixel_in_four_look_the_same`; `TOYBOX_COMPARE` keeps its pictures).
+
+  | View at 1080p, ms of GPU | Every pixel | One in four |
+  | :-- | --: | --: |
+  | Dawn at the spawn | 22.5 | 17.0 |
+  | Dawn, overview | 43.8 | 22.6 |
+  | MainStreet, overview | 25.1 | 19.1 |
+  | DuskMid_Past, overview | 27.3 | 19.8 |
+  | Prairie_ButterflyFields, overview | 43.6 | 22.1 |
+  | Sunset_Theater, overview | 23.0 | 17.5 |
+
+  Views from the ground without clouds are the same as before.
 * What is left of a light level is fixed: at 1080p the temporal anti-aliasing is 1.3 ms, the
   atmosphere 0.7, the tonemap 0.6 and the bloom about 1.3.
 
@@ -83,7 +119,8 @@ be reused between frames but it is not where the time is.
 * **Idle.** Every section except the three with a 3D view (Avatar, World, Animate) asks for no
   frame while nothing changes; those three redraw all the time because something in them moves.
   A started app on Home used no CPU over five seconds.
-* **Per frame.** Every section draws in 0.05 to 1.1 ms of CPU on average, 5 ms at worst.
+* **Per frame.** Every section draws in 0.05 to 2.8 ms of CPU on average, 5 ms at worst, but for
+  the odd frame that first fills a list.
 * **History.** The undo history keeps whole projects, which is cheap because the heavy parts of a
   project are shared: on the 27-shot example film, the check that nothing changed takes 3 us per
   frame (the app makes it, and the unsaved-work check, once each), a snapshot 16 us, recording
@@ -93,11 +130,23 @@ be reused between frames but it is not where the time is.
 * **Start.** The window is up 0.3 to 0.4 s after the program starts. The game is read by seven
   background threads that use about 2.6 CPU seconds in the first four; the whole library is ready
   in under a second once its indexes are cached. 185 MB resident on Home.
-* **Loading a level** takes 0.2 to 0.45 s for most levels. The outlier is DuskMid_Past, 1.0 to 1.4 s
-  of which 1.3 is `LightField::new`, the baked light that kids take where they stand: a
-  serial walk over millions of samples of the ground (2.2 million cells, over 150 MB). Spreading
-  it over threads, or giving it a faster hasher, did not make it faster, since it is bound by
-  memory. Building it lazily, or from a coarser grid on big levels, would; neither is done.
+* **Loading a level** takes 0.2 to 0.45 s for most levels. The outlier is DuskMid_Past, whose
+  baked light (`LightField::new`, millions of samples of the ground) is a serial walk bound by
+  memory. It is kept in flat blocks of 8 by 8 columns with an index and one dense list of cells,
+  where it was a hash map of cells: the level loads in 1.1 s instead of 1.6.
+* **Rays.** What is under the pointer, the camera behind a wall and a clear place for a kid to stand
+  are found with rays, and each ray looked at every triangle of whatever its line came near. In a
+  shared space the search for a place to stand froze one frame for up to 2.5 s. A mesh now has
+  boxes around runs of 16 triangles, and around 16 of those and so on (`stage/rays.rs`), made at its
+  first ray in one pass. The robot below no longer finds a frame over 120 ms there.
+* **Avatar** took 5.7 ms of CPU a frame, most of it the emote menu looking through every clip for
+  every group each frame. The lists are kept until something they depend on changes: 2.8 ms.
+* **Without the keyboard** (another window is in front) the 3D view draws 30 times a second unless
+  a kid walks or acts.
+* **Detail.** "3D picture" in Preferences sets how many pixels the 3D view draws. Automatic starts
+  with all of them and goes down in steps to 0.55 of the width and height while frames take
+  too long, and only if fewer pixels do help; it comes back when there is room. Exports and stills
+  are not touched (`stage/detail.rs`).
 * **Size.** The release binary is 37.1 MB. Large code that runs rarely (web requests, window
   system protocols, the clipboard) is built for size, which takes off 0.5 MB without slowing
   anything that draws. Unused dependencies were removed from six crates; they never reached the

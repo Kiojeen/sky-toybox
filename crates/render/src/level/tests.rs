@@ -224,6 +224,44 @@ fn compare_with_references() {
     }
 }
 
+/// Clouds traced for one pixel in four look like clouds traced for all, and do not flicker.
+#[test]
+fn clouds_of_one_pixel_in_four_look_the_same() {
+    let Some(rig) = Rig::new("clouds_of_one_pixel_in_four_look_the_same") else {
+        return;
+    };
+    let dir = target_dir("cloud_compare");
+    let list = std::env::var("TOYBOX_COMPARE").unwrap_or_else(|_| format!("{SMALL}:overview"));
+    for name in list.split(',') {
+        let (level, view) = name.split_once(':').unwrap_or((name, "spawn"));
+        let scene = rig.load(level);
+        let (w, h) = (1280, 720);
+        let mut r = rig.renderer(&scene, (w, h));
+        let eye = if view == "overview" { Eye::overview(&scene) } else { Eye::spawn(&scene) };
+        let mut last = |quarter: bool| {
+            r.restart();
+            r.quarter_clouds = quarter;
+            for i in 0..40 {
+                draw(&rig, &mut r, &scene, eye, |f| f.dt = if i == 0 { 0.0 } else { 1.0 });
+            }
+            let one = rig.capture(&r);
+            let shifts = (0..4).map(|_| {
+                draw(&rig, &mut r, &scene, eye, |_| ());
+                difference(&one, &rig.capture(&r))
+            });
+            let flicker = shifts.map(|d| d.0).fold(0.0, f64::max);
+            (one, flicker)
+        };
+        let ((all, calm), (quarter, flicker)) = (last(false), last(true));
+        write_png(&dir.join(format!("{level}_{view}_all.png")), w, h, &all);
+        write_png(&dir.join(format!("{level}_{view}_quarter.png")), w, h, &quarter);
+        let (mean, max, off) = difference(&all, &quarter);
+        eprintln!("{name:<34} mean {mean:.3} max {max} off {:.2}%, flicker {calm:.3} and {flicker:.3}", off * 100.0);
+        assert!(mean < 1.0 && off < 0.04, "{name}: mean {mean}, off {off}");
+        assert!(flicker < calm + 0.4, "{name}: {calm} to {flicker}");
+    }
+}
+
 /// A level small enough for every test run, with water and clouds.
 const SMALL: &str = "Prairie_Island";
 

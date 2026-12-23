@@ -105,6 +105,8 @@ pub struct LevelRenderer {
     /// One-texel depth reads for [`LevelRenderer::surface_point`], built on first use.
     depth_probe: std::sync::OnceLock<probe::DepthProbe>,
     composite: host::Composite,
+    /// Live views trace one pixel of a cloud in four; stills always trace all.
+    pub quarter_clouds: bool,
     /// Whether the device takes BC textures as they are (pass it to [`scene::load`]).
     pub bc_supported: bool,
 }
@@ -167,6 +169,7 @@ impl LevelRenderer {
             last_inv_view_proj: Mat4::IDENTITY,
             depth_probe: Default::default(),
             composite: host::Composite::new(device),
+            quarter_clouds: true,
             layouts,
             bc_supported,
         }

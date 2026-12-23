@@ -161,6 +161,8 @@ pub(super) struct GpuMapPart {
     pub(super) floor_grid: Option<FloorGrid>,
     /// The steep triangles of a solid part, for walls.
     pub(super) walls: Option<FloorGrid>,
+    /// For rays, made at the first one that comes near.
+    pub(super) runs: std::sync::OnceLock<super::rays::Runs>,
 }
 
 pub(super) struct MapPartGpu {

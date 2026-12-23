@@ -1,4 +1,5 @@
-// Draws the clouds: the second of two passes, see `cloud_field.wgsl`.
+// Draws the clouds: the second of two passes, see `cloud_field.wgsl`. A live view traces one pixel
+// in four, another one in each frame, and `cloud_join.wgsl` makes the picture of them.
 
 const CLOUD_TILE: i32 = 8;
 
@@ -9,20 +10,22 @@ struct CloudOut {
     @builtin(frag_depth) depth: f32,
 };
 
-@fragment
-fn fs_clouds(i: FsOut) -> CloudOut {
+// Colour and distance of the cloud seen through a pixel; the distance is 0 where there is none and
+// -1 where something solid in front made looking for one needless. `px` is the middle of the pixel.
+fn trace(px: vec2f) -> vec4f {
     // Where the first pass says this tile's rays may meet a cloud, and where they end.
-    let reach = textureLoad(reach_tex, vec2i(i.clip.xy) / CLOUD_TILE, 0).xy;
+    let tile = min(vec2i(px) / CLOUD_TILE, vec2i(textureDimensions(reach_tex)) - 1);
+    let reach = textureLoad(reach_tex, tile, 0).xy;
     if reach.x >= reach.y {
-        discard;
+        return vec4f(0.0, 0.0, 0.0, min(reach.y, 0.0));
     }
-    let rd = view_dir(i.uv);
+    let rd = view_dir(px * frame.viewport.zw);
     let ro = frame.eye.xyz;
     let tmax = reach.y;
     // Sphere trace; the hit tolerance grows with distance like a cone.
     let cone = CLOUD_CONE;
     let inside = reach.x < 0.0;
-    let jitter = hash13(vec3f(i.clip.xy, frame.eye.w)) * 0.25;
+    let jitter = hash13(vec3f(px, frame.eye.w)) * 0.25;
     var t = select(reach.x - jitter, -1.0 - reach.x + jitter, inside);
     if inside {
         // A camera inside a cloud sees out of it (the game keeps the player out
@@ -49,7 +52,7 @@ fn fs_clouds(i: FsOut) -> CloudOut {
         t += max(d, 0.05);
     }
     if !hit {
-        discard;
+        return vec4f(0.0);
     }
     let p = ro + rd * t;
 
@@ -90,9 +93,25 @@ fn fs_clouds(i: FsOut) -> CloudOut {
     let glow = (25.0 / max(4.0, t)) * (sun * (lit * phase) + ambient * (2.0 * wisp * wisp));
     let color = glow + cloud.mat.rgb * body;
 
+    return vec4f(color, t);
+}
+
+// Every pixel, for pictures that are kept.
+@fragment
+fn fs_clouds(i: FsOut) -> CloudOut {
+    let c = trace(i.clip.xy);
+    if c.a <= 0.0 {
+        discard;
+    }
     var o: CloudOut;
-    o.color = vec4f(color, 1.0);
-    let clip = frame.view_proj * vec4f(p, 1.0);
+    o.color = vec4f(c.rgb, 1.0);
+    let clip = frame.view_proj * vec4f(frame.eye.xyz + view_dir(i.uv) * c.a, 1.0);
     o.depth = clip.z / clip.w;
     return o;
+}
+
+// One pixel of each two by two, into a picture half as wide and high.
+@fragment
+fn fs_quarter(i: FsOut) -> @location(0) vec4f {
+    return trace(floor(i.clip.xy) * 2.0 + cloud.trace.xy + 0.5);
 }

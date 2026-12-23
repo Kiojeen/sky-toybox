@@ -18,6 +18,7 @@ struct CloudParams {
     size: vec4f,    // xyz = world size of the grid, w = lighting voxel size
     wind: vec4f,    // xyz = noise scroll offset (u_cloudWindScrollSpace), w = noise strength (u_cloudWindMoveNoise.w)
     mat: vec4f,     // rgb = cloud colour (u_cloudMat), w = sun-shadow density
+    trace: vec4f,   // xy = which pixel of each two by two is traced in this frame, when not all are
 };
 
 @group(1) @binding(0) var sdf_tex: texture_3d<f32>;
