@@ -17,6 +17,9 @@ use ui::theme::{Type, space};
 use ui::widgets::{centered_card, empty_state, floating_frame, hint, key_hint, progress_bar, slider_row, toggle_row};
 use ui::{Icon, palette};
 
+/// Between two frames of a scene that moves by itself while another window has the keyboard.
+const RESTING: std::time::Duration = std::time::Duration::from_millis(33);
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Default)]
 pub enum Tool {
     #[default]
@@ -66,6 +69,7 @@ pub(super) struct ViewState {
     /// The size the picture was last drawn at, in pixels.
     pixels: [u32; 2],
     pub(super) hover: super::gizmo::Hover,
+    pub(super) opened: super::menu::Opened,
 }
 
 /// What a section wants from the view this frame.
@@ -171,9 +175,13 @@ impl Stage {
             ((rect.width() * ppp).round() as u32).clamp(64, 3840),
             ((rect.height() * ppp).round() as u32).clamp(64, 2400),
         ];
-        self.render.ensure_size(cx.gpu, self.view.pixels);
-        let project = &cx.session.project;
         let live = opts.show.is_none();
+        let moving = live && self.is_moving(cx.session.project.scene());
+        // A window behind others, with nobody at its keys, needs no more than a calm picture.
+        let resting = moving && self.walk.is_none() && self.acting.is_empty() && !ctx.input(|i| i.focused);
+        let drawn = if live { self.drawn_size(self.view.pixels, cx.prefs.detail, cx.dt, moving && !resting) } else { self.view.pixels };
+        self.render.ensure_size(cx.gpu, drawn);
+        let project = &cx.session.project;
         let (scene, show) = match opts.show {
             Some((id, show)) => (project.scene_by_id(id).unwrap_or(project.scene()), show),
             None => {
@@ -191,7 +199,11 @@ impl Stage {
         };
         self.draw(cx.gpu, cx.lib, project, scene, &show, &ctx, cx.jobs);
         if live && self.is_moving(scene) {
-            ctx.request_repaint();
+            if resting {
+                ctx.request_repaint_after(RESTING);
+            } else {
+                ctx.request_repaint();
+            }
         }
         let painter = ui.painter_at(rect);
         painter.image(self.render.texture_id, rect, Rect::from_min_max(pos2(0.0, 0.0), pos2(1.0, 1.0)), Color32::WHITE);
@@ -239,6 +251,9 @@ impl Stage {
                 && let Some(p) = out.response.interact_pointer_pos()
             {
                 self.pick_at(&lens, p, &mut cx.session.project);
+            }
+            if !posing && self.overlays && self.build.is_none() {
+                self.picture_menu(&out.response, &lens, cx);
             }
             if out.response.double_clicked() {
                 self.frame_selection(cx.session.project.scene());

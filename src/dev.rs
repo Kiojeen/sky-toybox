@@ -9,6 +9,8 @@ use crate::core::Prefs;
 use egui::{Event, Key, Modifiers, PointerButton, Pos2, RawInput, Rect, Vec2};
 use std::path::Path;
 
+mod robot;
+
 pub struct Window {
     pub app: App,
     pub ctx: egui::Context,
@@ -21,6 +23,8 @@ pub struct Window {
     events: Vec<Event>,
     time: f64,
     freed: Vec<egui::TextureId>,
+    /// The longest frame in milliseconds since this was last set to nothing.
+    worst: f64,
     /// The device and its font texture are shared, so one window draws at a time.
     _alone: std::sync::MutexGuard<'static, ()>,
 }
@@ -34,9 +38,9 @@ impl Window {
         let gpu = render::headless::gpu()?;
         let ctx = egui::Context::default();
         let theme = std::env::var("TOYBOX_SHOT_THEME").map(|t| ui::UiThemeId::from_name(&t)).unwrap_or_default();
-        let prefs = Prefs { game_path: Some(root), theme, ..Prefs::default() };
+        let prefs = Prefs { game_path: Some(root), theme, detail: crate::stage::detail::Detail::Full, ..Prefs::default() };
         let app = App::with(&ctx, gpu.clone(), prefs);
-        Some(Self { app, ctx, gpu, size: size.into(), focused: true, hovering: false, events: Vec::new(), time: 0.0, freed: Vec::new(), _alone: alone })
+        Some(Self { app, ctx, gpu, size: size.into(), focused: true, hovering: false, events: Vec::new(), time: 0.0, freed: Vec::new(), worst: 0.0, _alone: alone })
     }
 
     /// Draws a frame and returns what to put on screen.
@@ -52,7 +56,9 @@ impl Window {
             ..Default::default()
         };
         let Self { app, ctx, .. } = self;
+        let began = std::time::Instant::now();
         let mut out = ctx.run_ui(input, |ui| app.frame(ui));
+        self.worst = self.worst.max(began.elapsed().as_secs_f64() * 1000.0);
         // Textures are uploaded even for frames nobody looks at, or later ones would miss them.
         let mut r = self.gpu.renderer.write();
         for (id, deltas) in &out.textures_delta.set {
@@ -185,6 +191,16 @@ impl Window {
         self.point(pos);
         for pressed in [true, false] {
             self.events.push(Event::PointerButton { pos, button: PointerButton::Primary, pressed, modifiers: Modifiers::NONE });
+            self.frame();
+        }
+        self.frames(2);
+    }
+
+    pub fn right_click(&mut self, at: impl Into<Pos2>) {
+        let pos = at.into();
+        self.point(pos);
+        for pressed in [true, false] {
+            self.events.push(Event::PointerButton { pos, button: PointerButton::Secondary, pressed, modifiers: Modifiers::NONE });
             self.frame();
         }
         self.frames(2);

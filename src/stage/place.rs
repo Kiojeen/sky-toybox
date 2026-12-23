@@ -280,6 +280,18 @@ fn words(raw: &str) -> String {
     out.trim().to_owned()
 }
 
+/// The group a piece goes in: what it is without the number of its variant, so that
+/// `AF_S27HouseLShape_01` and `_02` go together. Terrain and cloud banks have a label of their
+/// own, whose first word is the group.
+pub fn group_of(p: &MapMeshPlacement) -> String {
+    if let Some(l) = &p.label {
+        return l.split(" · ").next().unwrap_or(l).to_owned();
+    }
+    let raw = p.mesh_name.rsplit(['/', '\\']).next().unwrap_or(&p.mesh_name);
+    let bare = raw.trim_end_matches(|c: char| c.is_ascii_digit()).trim_end_matches(['_', '-', ' ', '.']);
+    pretty_name(if bare.is_empty() { raw } else { bare })
+}
+
 /// A placed thing's name in lists.
 pub fn prop_name(p: &MapMeshPlacement) -> String {
     p.label.clone().unwrap_or_else(|| pretty_name(&p.mesh_name))

@@ -13,6 +13,10 @@ pub struct Pick {
 impl Pick {
     fn start(ctx: &egui::Context, ask: impl FnOnce() -> Vec<PathBuf> + Send + 'static) -> Self {
         let (tx, rx) = channel();
+        // Tests have nobody to answer, and must not put windows on somebody's screen.
+        if cfg!(test) {
+            return Self { rx };
+        }
         let ctx = ctx.clone();
         std::thread::spawn(move || {
             let _ = tx.send(ask());

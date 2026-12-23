@@ -317,6 +317,7 @@ impl Pane for Studio {
         super::keys_and_moves(&[
             ("Drag", "Turn the view"),
             ("Right-drag", "Slide the view"),
+            ("Right-click", "What can be done with the thing or the ground there"),
             ("Wheel", "Zoom"),
             ("Double-click", "Look at what is selected"),
             (&k.play, "Play or pause the emote"),
@@ -349,7 +350,7 @@ impl Pane for Studio {
         if pose::posing(&cx.session.project) {
             return "Click a joint and drag its rings. Drag elsewhere to turn the view".into();
         }
-        "Drag to turn, right-drag to slide, wheel to zoom, double-click to look at the selection".into()
+        "Drag to turn, right-drag to slide, wheel to zoom, right-click a thing for what you can do with it".into()
     }
 
     fn leave(&mut self, cx: &mut Cx, stage: &mut Stage) {

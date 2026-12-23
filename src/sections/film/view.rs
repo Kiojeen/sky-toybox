@@ -2,6 +2,7 @@
 
 use super::{Film, Sel, titles};
 use crate::core::Cx;
+use crate::stage::detail::Detail;
 use crate::stage::gizmo::Lens;
 use crate::stage::place::Dragged;
 use crate::stage::view::ViewOpts;
@@ -60,7 +61,9 @@ impl Film {
             };
             self.drawn = Some(self.at);
             let layers = stage.film_at(gpu, lib, &session.project, &session.project.film, self.at, dt, self.loose);
-            stage.film_draw(gpu, lib, &session.project, &layers, pixels, ctx, jobs);
+            // A film that stands still is shown with every pixel.
+            let drawn = stage.drawn_size(pixels, if self.playing { cx.prefs.detail } else { Detail::Full }, cx.dt, self.playing);
+            stage.film_draw(gpu, lib, &session.project, &layers, drawn, ctx, jobs);
         }
         let p = ui.painter_at(area);
         p.image(stage.render.texture_id, frame, Rect::from_min_max(pos2(0.0, 0.0), pos2(1.0, 1.0)), Color32::WHITE);

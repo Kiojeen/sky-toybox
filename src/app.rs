@@ -454,6 +454,10 @@ impl App {
                     self.stage.restart(id);
                 }
             }
+            Action::ShowPiece(i) => {
+                self.stage.selection = crate::stage::Selection::Piece(i);
+                self.stage.frame_pieces(&[i]);
+            }
             Action::PlaceProp(name) => {
                 if !self.stage.add_prop(project, &self.lib, &name, None) {
                     self.notes.error(format!("{name} is not in this version of the game"));

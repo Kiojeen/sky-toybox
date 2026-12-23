@@ -163,6 +163,8 @@ pub enum Action {
     Wear(String),
     /// Play clips on the selected kid.
     Emote { label: String, clips: Vec<ClipRef>, effects: bool },
+    /// Select a piece of the level on the stage and look at it.
+    ShowPiece(usize),
     /// Put a world mesh (by name) in front of the camera.
     PlaceProp(String),
     OpenScene(u64),

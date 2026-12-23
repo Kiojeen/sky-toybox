@@ -4,6 +4,7 @@ use super::Window;
 use crate::app::App;
 use crate::core::prefs::Keys;
 use crate::core::{APP_NAME, Action, Pick, Section, pick};
+use crate::stage::detail::Detail;
 use egui::{Align, Button, Key, Layout, Modal, vec2};
 use ui::icon::{Icon, icon_button};
 use ui::theme::{Group, Type, UiThemeId, RADIUS, height, space};
@@ -183,6 +184,11 @@ fn preferences(app: &mut App, ui: &mut egui::Ui) {
                 let options = [0.8, 0.9, 1.0, 1.1, 1.25, 1.5, 2.0].map(|k| (k, format!("{:.0}%", k * 100.0)));
                 segmented(ui, &mut app.prefs.ui_scale, &options.each_ref().map(|(k, t)| (*k, t.as_str())));
             });
+            section_label(ui, "3D picture");
+            property_with(ui, "Detail", |ui| {
+                segmented(ui, &mut app.prefs.detail, &[(Detail::Auto, "Automatic"), (Detail::Full, "Full"), (Detail::Medium, "Medium"), (Detail::Low, "Low")]);
+            });
+            hint(ui, "Less detail draws large levels faster. Automatic lowers it only while frames come slowly. Pictures and films you export always have full detail.");
             if before != (app.prefs.theme, app.prefs.accent, app.prefs.font_size, app.prefs.ui_scale) {
                 ui::theme::set_accent(app.prefs.accent);
                 apply_scaled(ui.ctx(), app.prefs.font_size, app.prefs.ui_scale, app.prefs.theme);

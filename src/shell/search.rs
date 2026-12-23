@@ -4,8 +4,10 @@ use super::guide::GUIDES;
 use crate::app::App;
 use crate::core::{Action, Example, Library, Section, Session};
 use crate::sections::music::Music;
-use crate::stage::clips;
-use crate::stage::place::pretty_name;
+use crate::stage::level::is_backdrop;
+use crate::stage::place::{group_of, pretty_name};
+use crate::stage::{Stage, clips};
+use std::collections::HashMap;
 use egui::{Align2, Key, Modifiers, Rect, Sense, pos2, vec2};
 use data::kid::anim::AnimBrowserItem;
 use ui::icon::{Icon, paint_icon};
@@ -34,8 +36,39 @@ pub struct Search {
     text: String,
     hits: Vec<Hit>,
     at: usize,
+    /// Kinds of thing in the level on the stage, as they were when the search opened.
+    things: Vec<Thing>,
     /// Sheets and instruments there were; they are read when the search opens.
     music: (usize, usize),
+}
+
+/// Things of one kind in the open level.
+struct Thing {
+    name: String,
+    mesh: String,
+    count: usize,
+    /// The one nearest to the kid.
+    nearest: usize,
+}
+
+fn things_of(stage: &Stage, session: &Session) -> Vec<Thing> {
+    if !stage.shows(session.project.scene()) {
+        return Vec::new();
+    }
+    let from = session.project.kid().map_or(glam::Vec3::ZERO, |k| k.at.offset.into());
+    let mut found: HashMap<String, (Thing, f32)> = HashMap::new();
+    for (i, p) in stage.set().pieces().iter().enumerate().filter(|(_, p)| !is_backdrop(&p.mesh_name)) {
+        let far = from.distance(p.offset.into());
+        let name = group_of(p);
+        let (t, best) = found.entry(name.clone()).or_insert_with(|| (Thing { name, mesh: p.mesh_name.clone(), count: 0, nearest: i }, far));
+        t.count += 1;
+        if far < *best {
+            (t.nearest, *best) = (i, far);
+        }
+    }
+    let mut out: Vec<Thing> = found.into_values().map(|(t, _)| t).collect();
+    out.sort_by(|a, b| a.name.cmp(&b.name));
+    out
 }
 
 impl Search {
@@ -56,10 +89,14 @@ pub fn show(app: &mut App, ctx: &egui::Context, body: Rect) {
     app.with_cx(ctx, 0.0, |cx, _, sections, _| sections.music.read_lists(cx));
     let music = &app.sections.music;
     let s = &mut app.shell.search;
+    if s.fresh {
+        s.things = things_of(&app.stage, &app.session);
+    }
+    let things = std::mem::take(&mut s.things);
     let now = (music.sheets().len(), music.instruments().len());
     if s.fresh || s.music != now {
         s.music = now;
-        s.hits = find(&s.text, &app.lib, &app.session, music);
+        s.hits = find(&s.text, &app.lib, &app.session, music, &things);
         s.at = s.at.min(s.hits.len().saturating_sub(1));
     }
     let (down, up, enter, esc) = ctx.input_mut(|i| {
@@ -88,7 +125,7 @@ pub fn show(app: &mut App, ctx: &egui::Context, body: Rect) {
             let id = egui::Id::unique("search-text");
             let hint = "Find an outfit, emote, level, prop, texture, sound, sheet or command";
             if search_field_id(ui, &mut s.text, hint, Some(id), width) {
-                s.hits = find(&s.text, &app.lib, &app.session, music);
+                s.hits = find(&s.text, &app.lib, &app.session, music, &things);
                 s.at = 0;
             }
             if s.fresh {
@@ -130,6 +167,7 @@ pub fn show(app: &mut App, ctx: &egui::Context, body: Rect) {
         app.actions.extend(s.hits.swap_remove(i).acts);
         close = true;
     }
+    s.things = things;
     if close {
         s.open = false;
         ctx.request_repaint();
@@ -172,7 +210,7 @@ fn rank(name: &str, also: &str, words: &[String]) -> Option<u32> {
     Some(r * 100 + name.len().min(99) as u32)
 }
 
-fn find(text: &str, lib: &Library, session: &Session, music: &Music) -> Vec<Hit> {
+fn find(text: &str, lib: &Library, session: &Session, music: &Music, things: &[Thing]) -> Vec<Hit> {
     let words: Vec<String> = text.split_whitespace().map(str::to_lowercase).collect();
     let mut all: Vec<Hit> = Vec::new();
     let mut group = |list: &mut dyn Iterator<Item = (Icon, String, String, String, Vec<Action>)>, most: usize| {
@@ -195,7 +233,7 @@ fn find(text: &str, lib: &Library, session: &Session, music: &Music) -> Vec<Hit>
         cmd(Icon::Redo, "Redo", "Ctrl+Shift+Z", "", Action::Redo),
         cmd(Icon::Plus, "New scene", "", "", Action::NewScene),
         cmd(Icon::Film, "New shot from this view", "Film", "", Action::ShotFromView),
-        cmd(Icon::Settings, "Preferences", "Ctrl+,", "settings options theme keys", Action::Preferences),
+        cmd(Icon::Settings, "Preferences", "Ctrl+,", "settings options theme keys detail graphics speed slow lag", Action::Preferences),
         cmd(Icon::Help, "Tutorials", "Help", "", Action::Tutorials),
         cmd(Icon::Film, "Example film: Two travellers", "Film", "", Action::ExampleFilm(Example::Travellers)),
         cmd(Icon::Film, "Example film: The One Who Carried Me", "Film", "", Action::ExampleFilm(Example::Carried)),
@@ -222,6 +260,13 @@ fn find(text: &str, lib: &Library, session: &Session, music: &Music) -> Vec<Hit>
     if words.is_empty() {
         return all;
     }
+    group(
+        &mut things.iter().map(|t| {
+            let note = if t.count > 1 { format!("In this level, nearest of {}", t.count) } else { "In this level".to_owned() };
+            (Icon::Cube, t.name.clone(), note, t.mesh.clone(), vec![Action::Go(Section::World), Action::ShowPiece(t.nearest)])
+        }),
+        PER_KIND,
+    );
     let mine = music.sheets().iter().map(|s| (s.name.clone(), s.note.clone(), Action::OpenSheet(s.path.clone())));
     let shared = project.sheets.iter().map(|s| (s.sheet.name.clone(), "in the project".to_owned(), Action::OpenProjectSheet(s.id)));
     group(&mut shared.chain(mine).map(|(name, note, open)| (Icon::Music, name, format!("Sheet, {note}"), String::new(), vec![open])), PER_KIND);

@@ -10,6 +10,7 @@ use crate::sections::print::Printing;
 use crate::sections::spaces::prefs::SpacesPrefs;
 use crate::sections::studio::capture::CaptureSettings;
 use crate::sections::textures::prefs::TexturePrefs;
+use crate::stage::detail::Detail;
 use exchange::BlendStyles;
 use serde::{Deserialize, Serialize};
 use ui::UiThemeId;
@@ -29,6 +30,8 @@ pub struct Prefs {
     pub accent: Option<[u8; 3]>,
     pub font_size: f32,
     pub ui_scale: f32,
+    /// How many pixels the 3D picture is drawn with while it moves.
+    pub detail: Detail,
     pub recent: Vec<PathBuf>,
     /// The section that was open.
     pub section: Section,
@@ -80,6 +83,7 @@ impl Default for Prefs {
             accent: None,
             font_size: 13.0,
             ui_scale: 1.0,
+            detail: Detail::Auto,
             recent: Vec::new(),
             section: Section::Home,
             docks: HashMap::new(),

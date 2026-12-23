@@ -332,8 +332,8 @@ impl Stage {
         true
     }
 
-    /// Picks what is under the pointer.
-    pub(super) fn pick_at(&mut self, lens: &Lens, p: Pos2, project: &mut Project) {
+    /// Picks what is under the pointer. False when there is nothing to pick.
+    pub(super) fn pick_at(&mut self, lens: &Lens, p: Pos2, project: &mut Project) -> bool {
         let (from, dir) = lens.ray(p);
         let scene = project.scene_mut();
         let kid = scene
@@ -358,12 +358,17 @@ impl Stage {
             (_, Some((i, _))) if self.set.composed().get(i).is_some_and(|m| !is_backdrop(&m.mesh_name)) => {
                 self.selection = self.set.selection_at(i);
             }
-            _ if lens.add => {}
-            _ => self.selection = Selection::Kid,
+            _ if lens.add => return false,
+            _ => {
+                self.selection = Selection::Kid;
+                return false;
+            }
         }
+        true
     }
 
     /// The renderer's layer under the pointer, as last looked at.
+    #[cfg(test)]
     pub fn hovered(&self) -> Option<usize> {
         self.view.hover.layer
     }
@@ -397,11 +402,7 @@ impl Stage {
             corners(painter, lens, lo, hi, accent.gamma_multiply(0.45));
         }
         if let Some(m) = self.set.composed().get(i) {
-            let name = m.label.clone().unwrap_or_else(|| {
-                let raw = m.mesh_name.rsplit(['/', '\\']).next().unwrap_or(&m.mesh_name);
-                let bare = raw.trim_end_matches(|c: char| c.is_ascii_digit()).trim_end_matches(['_', '-', ' ', '.']);
-                super::place::pretty_name(if bare.is_empty() { raw } else { bare })
-            });
+            let name = m.label.clone().unwrap_or_else(|| super::place::group_of(m));
             let pal = palette();
             let text = painter.layout_no_wrap(name, ui::theme::Type::Caption.font(), pal.text);
             let at = p + egui::vec2(14.0, 16.0);

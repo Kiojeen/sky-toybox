@@ -14,7 +14,7 @@ use ui::theme::{Type, height, space};
 use ui::widgets::{empty_state, search_field_id};
 use ui::palette;
 use ui::widgets::segmented;
-use std::collections::HashMap;
+use std::collections::{BTreeSet, HashMap};
 
 /// How the game sorts the emotes in its own menu.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -95,8 +95,60 @@ const RECENT: usize = 10;
 /// Seconds a tile is held for each level above the first, chosen by feel.
 const HOLD_STEP: f64 = 0.4;
 
+/// One list of the menu.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum List {
+    Recent,
+    /// A few well-known ones, before anything was played.
+    Known,
+    Group(Group),
+    /// Emotes no spirit teaches.
+    Rest,
+    Found,
+}
+
+/// What the lists of the menu depend on.
+#[derive(Clone, Debug, Default, PartialEq)]
+struct Asked {
+    /// The game's tiles, by where they are and how many.
+    items: (usize, usize),
+    families: bool,
+    teachers: bool,
+    level: Option<u8>,
+    favourites: BTreeSet<String>,
+    recent: Vec<String>,
+    text: String,
+}
+
+/// The lists as last worked out, as places in the game's tiles. There are thousands of tiles and
+/// a dozen lists, so they are made when what they depend on changes and not for every frame.
+#[derive(Default)]
+struct Lists {
+    of: Asked,
+    made: Vec<(List, Vec<usize>)>,
+}
+
+impl Lists {
+    /// Drops the lists when `now` is not what they were made for.
+    fn follow(&mut self, now: Asked) {
+        if self.of != now {
+            (self.of, self.made) = (now, Vec::new());
+        }
+    }
+
+    fn get(&mut self, list: List, make: impl FnOnce() -> Vec<usize>) -> Vec<usize> {
+        if let Some((_, v)) = self.made.iter().find(|(l, _)| *l == list) {
+            return v.clone();
+        }
+        let v = make();
+        self.made.push((list, v.clone()));
+        v
+    }
+}
+
 #[derive(Default)]
 pub struct Emotes {
+    lists: Lists,
     tab: Tab,
     /// What More shows: one of [`MORE`].
     more: usize,
@@ -236,23 +288,26 @@ impl Emotes {
             now,
             effects,
         };
-        // The tiles of a group: an emote with levels is one tile; the others go by the level of
-        // their clips.
-        let of = |look: &Look, group: Group, also: &dyn Fn(&AnimBrowserItem) -> bool| -> Vec<&AnimBrowserItem> {
-            anims
-                .browser_items
-                .iter()
-                .filter(|i| {
-                    let family = look.families.and_then(|f| f.of(i));
-                    let fav = look.prefs.favourite_emotes.contains(i.display_name());
-                    shown(group, look.level.filter(|_| family.is_none()), look.kind(i), fav, i) && family.is_none_or(|f| stands_for(f, i, look.level)) && also(i)
-                })
-                .collect()
+        let items = &anims.browser_items;
+        self.lists.follow(Asked {
+            items: (items.as_ptr() as usize, items.len()),
+            families: look.families.is_some(),
+            teachers: look.teachers.is_some(),
+            level: look.level,
+            favourites: look.prefs.favourite_emotes.clone(),
+            recent: look.prefs.recent_emotes.clone(),
+            text: q.clone(),
+        });
+        let lists = &mut self.lists;
+        let mut of = |look: &Look, list: List| -> Vec<&AnimBrowserItem> {
+            let at = lists.get(list, || look.find(list, items, &anims.curated_browser_items, &q));
+            let from = if list == List::Known { &anims.curated_browser_items } else { items };
+            at.into_iter().filter_map(|i| from.get(i)).collect()
         };
         let footer = height::CONTROL;
         egui::ScrollArea::vertical().id_salt("emote-menu").auto_shrink(false).max_height((ui.available_height() - footer).max(80.0)).show(ui, |ui| {
             if searching {
-                let found = of(&look, Group::Everything, &|i| i.matches_search(&q) || look_teacher(self.teachers.as_ref(), i).is_some_and(|t| t.spirit.to_lowercase().contains(&q)));
+                let found = of(&look, List::Found);
                 let mine: Vec<&(String, ClipRef)> = mine.iter().filter(|(n, _)| n.to_lowercase().contains(&q)).collect();
                 if found.is_empty() && mine.is_empty() {
                     empty_state(ui, Icon::Search, "Nothing matches", "No emote, stance or spirit has that name.", None);
@@ -262,30 +317,19 @@ impl Emotes {
             }
             match self.tab {
                 Tab::Emotes => {
-                    let recent: Vec<&AnimBrowserItem> = look
-                        .prefs
-                        .recent_emotes
-                        .clone()
-                        .iter()
-                        .filter_map(|n| anims.browser_items.iter().find(|i| i.display_name() == n && look.families.and_then(|f| f.of(i)).is_none_or(|f| stands_for(f, i, None))))
-                        .take(RECENT)
-                        .collect();
+                    let recent = of(&look, List::Recent);
                     if !recent.is_empty() {
                         heading(ui, "Recent");
                         out = out.take().or(look.tiles(ui, &recent, Some(Icon::Clock)));
                     } else {
                         // Before anything was played, a few well-known ones stand where recent ones go.
-                        let known: Vec<&AnimBrowserItem> = anims
-                            .curated_browser_items
-                            .iter()
-                            .filter(|i| i.category() == AnimCategory::Emote && look.families.and_then(|f| f.of(i)).is_none_or(|f| stands_for(f, i, None)))
-                            .collect();
+                        let known = of(&look, List::Known);
                         if !known.is_empty() {
                             heading(ui, "Well known");
                             out = out.take().or(look.tiles(ui, &known, None));
                         }
                     }
-                    let favourites = of(&look, Group::Favourites, &|_| true);
+                    let favourites = of(&look, List::Group(Group::Favourites));
                     if !favourites.is_empty() {
                         heading(ui, "Favourites");
                         out = out.take().or(look.tiles(ui, &favourites, None));
@@ -296,18 +340,18 @@ impl Emotes {
                         out = out.take().or(look.own_tiles(ui, &mine));
                     }
                     for k in Kind::ALL {
-                        let items = of(&look, Group::Game(k), &|_| true);
+                        let items = of(&look, List::Group(Group::Game(k)));
                         if !items.is_empty() && fold_heading(ui, k.label(), items.len(), true) {
                             out = out.take().or(look.tiles(ui, &items, None));
                         }
                     }
-                    let rest = of(&look, Group::Emotes, &|i| look.kind(i).is_none());
+                    let rest = of(&look, List::Rest);
                     if !rest.is_empty() && fold_heading(ui, "Other emotes", rest.len(), false) {
                         out = out.take().or(look.tiles(ui, &rest, None));
                     }
                 }
                 Tab::Stances => {
-                    let items = of(&look, Group::Of(AnimCategory::Stance), &|_| true);
+                    let items = of(&look, List::Group(Group::Of(AnimCategory::Stance)));
                     out = out.take().or(look.tiles(ui, &items, None));
                 }
                 Tab::More => {
@@ -322,7 +366,7 @@ impl Emotes {
                             out = out.take().or(look.own_tiles(ui, &mine));
                         }
                     } else {
-                        let items = of(&look, group, &|_| true);
+                        let items = of(&look, List::Group(group));
                         out = out.take().or(look.tiles(ui, &items, None));
                     }
                 }
@@ -381,6 +425,39 @@ fn look_teacher<'a>(teachers: Option<&'a HashMap<String, Lesson>>, i: &AnimBrows
 }
 
 impl Look<'_> {
+    /// The tiles of a list, as places in `items` (in `known` for [`List::Known`]). An emote with
+    /// levels is one tile; the others go by the level of their clips.
+    fn find(&self, list: List, items: &[AnimBrowserItem], known: &[AnimBrowserItem], q: &str) -> Vec<usize> {
+        let first = |i: &AnimBrowserItem| self.families.and_then(|f| f.of(i)).is_none_or(|f| stands_for(f, i, None));
+        let group = match list {
+            List::Recent => {
+                let at = |n: &String| items.iter().position(|i| i.display_name() == n && first(i));
+                return self.prefs.recent_emotes.iter().filter_map(at).take(RECENT).collect();
+            }
+            List::Known => {
+                let keeps = |i: &AnimBrowserItem| i.category() == AnimCategory::Emote && first(i);
+                return known.iter().enumerate().filter(|(_, i)| keeps(i)).map(|(k, _)| k).collect();
+            }
+            List::Group(g) => g,
+            List::Rest => Group::Emotes,
+            List::Found => Group::Everything,
+        };
+        let keeps = |i: &AnimBrowserItem| {
+            let also = match list {
+                List::Rest => self.kind(i).is_none(),
+                List::Found => i.matches_search(q) || look_teacher(self.teachers, i).is_some_and(|t| t.spirit.to_lowercase().contains(q)),
+                _ => true,
+            };
+            if !also {
+                return false;
+            }
+            let family = self.families.and_then(|f| f.of(i));
+            let fav = self.prefs.favourite_emotes.contains(i.display_name());
+            shown(group, self.level.filter(|_| family.is_none()), self.kind(i), fav, i) && family.is_none_or(|f| stands_for(f, i, self.level))
+        };
+        items.iter().enumerate().filter(|(_, i)| keeps(i)).map(|(k, _)| k).collect()
+    }
+
     /// The game's group of an emote a spirit teaches.
     fn kind(&self, i: &AnimBrowserItem) -> Option<&str> {
         look_teacher(self.teachers, i).map(|t| t.kind.as_str())

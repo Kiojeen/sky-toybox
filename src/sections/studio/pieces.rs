@@ -3,9 +3,8 @@
 
 use super::cast::eye_row;
 use crate::core::Cx;
-use crate::stage::place::pretty_name;
+use crate::stage::place::{group_of, pretty_name};
 use crate::stage::{Selection, Stage};
-use data::scene::MapMeshPlacement;
 use std::collections::BTreeSet;
 use ui::icon::Icon;
 use ui::theme::{height, space};
@@ -30,18 +29,6 @@ pub(super) struct Pieces {
 enum Line {
     Group { key: String, members: Vec<usize>, open: bool },
     Piece { i: usize, indent: bool },
-}
-
-/// The group a piece goes in: what it is without the number of its variant, so that
-/// `AF_S27HouseLShape_01` and `_02` go together. Terrain and cloud banks have a label of their
-/// own, whose first word is the group.
-pub fn group_of(p: &MapMeshPlacement) -> String {
-    if let Some(l) = &p.label {
-        return l.split(" · ").next().unwrap_or(l).to_owned();
-    }
-    let raw = p.mesh_name.rsplit(['/', '\\']).next().unwrap_or(&p.mesh_name);
-    let bare = raw.trim_end_matches(|c: char| c.is_ascii_digit()).trim_end_matches(['_', '-', ' ', '.']);
-    pretty_name(if bare.is_empty() { raw } else { bare })
 }
 
 /// Groups of the level's own ground first, then the rest by name.
@@ -295,6 +282,7 @@ enum Asked {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use data::scene::MapMeshPlacement;
 
     fn piece(mesh: &str, label: Option<&str>) -> MapMeshPlacement {
         MapMeshPlacement { mesh_name: mesh.into(), label: label.map(str::to_owned), ..Default::default() }

@@ -86,7 +86,7 @@ fn the_pieces_of_a_level_come_in_groups_and_can_be_gone_to_moved_and_hidden() {
     // The ground comes first, and things of one kind are one row that opens.
     let mut groups: std::collections::BTreeMap<String, Vec<usize>> = Default::default();
     for (i, p) in pieces.iter().enumerate() {
-        groups.entry(super::pieces::group_of(p)).or_default().push(i);
+        groups.entry(crate::stage::place::group_of(p)).or_default().push(i);
     }
     assert!(groups.len() < n / 2, "{} groups for {n} pieces", groups.len());
     assert!(w.find(&format!("Terrain ({})", groups["Terrain"].len())).is_some());

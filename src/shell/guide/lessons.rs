@@ -371,13 +371,13 @@ pub const GUIDES: &[Guide] = &[
             },
             Step {
                 title: "Find a piece",
-                text: "Scene lists the level's pieces. Open the level's name: things of one kind are one row with their number, which opens. Click a piece, or click it in the picture.",
+                text: "Scene lists the level's pieces. Open the level's name: things of one kind are one row with their number, which opens. Click a piece, or click it in the picture. Ctrl+K finds one by its name.",
                 at: &[At::Panel("Scene"), At::Tab("Scene")],
                 done: Done::When(|app| matches!(app.stage.selection, crate::stage::Selection::Piece(_))),
             },
             Step {
                 title: "Go to it",
-                text: "Look at brings it into view, and Take the kid there stands the kid beside it. Double-clicking a row in Scene looks at it too.",
+                text: "Look at brings it into view, and Take the kid there stands the kid beside it. A right-click on it in the picture offers these too, with copying and hiding.",
                 at: &[At::Named("Take the kid there"), At::Tab("Selected")],
                 done: Done::Read,
             },

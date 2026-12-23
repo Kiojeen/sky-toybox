@@ -12,11 +12,13 @@ pub mod exchange;
 pub mod feel;
 pub mod figure;
 pub mod film;
+pub mod detail;
 mod film_replay;
 pub mod focus;
 pub(crate) mod gizmo;
 mod indoors;
 pub mod level;
+mod menu;
 pub mod place;
 pub mod play;
 mod walk;
@@ -106,6 +108,9 @@ pub struct Stage {
     pub(crate) imports: exchange::Imports,
     ghost: Option<MapMeshPlacement>,
     view: view::ViewState,
+    pace: detail::Pace,
+    /// The last frame of the picture asked for the next at once.
+    steady: bool,
     in_the_way: indoors::InTheWay,
     /// Size of the last piece drawn by itself.
     portrait_bounds: (Vec3, Vec3),
@@ -224,6 +229,8 @@ impl Stage {
             imports: Default::default(),
             ghost: None,
             view: Default::default(),
+            pace: Default::default(),
+            steady: false,
             in_the_way: Default::default(),
             portrait_bounds: Default::default(),
             acting: Vec::new(),
@@ -295,6 +302,15 @@ impl Stage {
             || scene.kids.iter().filter(|k| k.visible).any(|k| {
                 k.play.paused.is_none() || self.winds.get(&k.id).is_some_and(|w| w.active())
             })
+    }
+
+    /// How many pixels to draw a view of `size` pixels with, for the frame `dt` after the last.
+    /// `goes_on` says that the picture moves, so that the next frame follows at once.
+    pub(crate) fn drawn_size(&mut self, size: [u32; 2], want: detail::Detail, dt: f32, goes_on: bool) -> [u32; 2] {
+        let steady = std::mem::replace(&mut self.steady, goes_on);
+        // Loading keeps the machine busy for a while and says nothing about drawing.
+        let share = self.pace.scale(want, dt, steady && goes_on && self.set.loading().is_none());
+        detail::scaled(size, share)
     }
 
     /// What the live view shows, with every clock moved on by `dt`.

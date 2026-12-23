@@ -18,6 +18,11 @@ wrong and what was done. The last part lists what was found and left alone.
 - **Film with no film open** told the user to frame the view and add a shot, which cannot be done
   yet. The status line now says to press New film. The disabled Title button says why.
 
+- **Search finds the things of the open level.** Ctrl+K lists doors, gates and the other kinds of
+  things in the level by name; choosing one selects it and looks at it.
+- **"3D picture" in Preferences** (Look) chooses how sharp the 3D view is. Automatic draws fewer
+  pixels only while the machine cannot keep up. Pictures and films are always made in full.
+
 ## Movement on the stage
 
 - **Walkers in films were slow.** Films laid kids' marks at paces from an old table (4.2 and 12.5
@@ -87,6 +92,10 @@ wrong and what was done. The last part lists what was found and left alone.
   panel stayed on Light. The pointer now outlines what it is over and names it, a click brings
   Selected forward with Look at, Take the kid there, Hide and the handles, and Look at stands far
   enough back for the whole piece to be in the picture.
+- **A right-click in the picture offers what can be done there.** On a thing of the level: Look at,
+  Take the kid there, Copy as a prop, Put back, Hide, and Hide all like it. On a kid: Walk as the
+  kid, Dress and pose, Make a copy, Remove. On the ground: Bring the kid here, Walk from here, Look
+  here, and Show the hidden things again. Dragging with the right button moves the camera as before.
 - **The free camera has a speed.** The paper plane flies the camera alone, not the kid; its
   button says so, and a bar on the stage sets how fast it goes (a twentieth to ten times its usual
   speed, which still grows with the zoom) and lists its keys.
@@ -114,11 +123,6 @@ wrong and what was done. The last part lists what was found and left alone.
 
 ## Found, not done
 
-- **Walls do not stop a kid.** The floor grid only holds triangles that are not steep, so the
-  stage knows no walls. A fix needs a second grid for steep triangles and a push-out query
-  (position, radius, height) in `crates/render`, which another piece of work is changing.
-- **No footsteps.** The stage plays no sound for feet. The game's step sounds depend on the
-  surface; names for them have not been looked up.
 - **No sitting.** The stage has no seats; the level data the app reads has not been searched for
   where kids can sit.
 - **Slow motion for a whole shot.** Shots run at one rate. A time remap per shot touches the

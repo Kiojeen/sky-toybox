@@ -140,6 +140,48 @@ fn a_door_shows_its_name_under_the_pointer_and_is_picked_with_a_click() {
     shot(&mut w, "pick-door");
 }
 
+#[test]
+fn a_right_click_offers_what_can_be_done_with_a_thing() {
+    let Some(mut w) = in_level("picture-menu", "Dawn") else { return };
+    let set = w.app.stage.set();
+    let door = |m: &data::scene::MapMeshPlacement| m.mesh_name.starts_with("DawnExitDoor") && crate::stage::level::movable(m);
+    let n = set.pieces().iter().position(door).expect("Isle of Dawn has its exit doors");
+    w.app.stage.frame_pieces(&[n]);
+    w.frames(20);
+    let middle = egui::pos2(826.0, 444.0);
+    w.right_click(middle);
+    w.frames(3);
+    shot(&mut w, "picture-menu");
+    assert_eq!(w.app.stage.selection, crate::stage::Selection::Piece(n));
+    w.hit("Hide");
+    let hidden = |w: &Window| w.app.session.project.scene().level.as_ref().unwrap().hidden.clone();
+    assert!(hidden(&w).contains(&n));
+    // The menu is there again for what is behind it, and brings the door back.
+    w.right_click(middle);
+    w.hit("Show the 1 hidden");
+    assert!(hidden(&w).is_empty());
+    // The ground takes the kid, and the search finds the door again.
+    let kid = |w: &Window| glam::Vec3::from(w.app.session.project.kid().unwrap().at.offset);
+    let from = kid(&w);
+    w.app.stage.selection = crate::stage::Selection::Kid;
+    let scene = w.app.session.project.scene().clone();
+    w.app.stage.frame_selection(&scene);
+    (w.app.stage.camera.pitch, w.app.stage.camera.distance) = (0.6, 60.0);
+    w.frames(20);
+    w.right_click(egui::pos2(960.0, 600.0));
+    shot(&mut w, "ground-menu");
+    w.hit("Bring the kid here");
+    assert!(kid(&w).distance(from) > 5.0, "{from} to {}", kid(&w));
+    w.press(Key::K, egui::Modifiers::COMMAND);
+    w.text("dawn exit door");
+    w.frames(3);
+    shot(&mut w, "find-in-level");
+    w.press(Key::Enter, egui::Modifiers::NONE);
+    w.frames(3);
+    let crate::stage::Selection::Piece(found) = w.app.stage.selection else { panic!("{:?}", w.app.stage.selection) };
+    assert!(door(&w.app.stage.set().pieces()[found]));
+}
+
 fn in_level(name: &str, level: &str) -> Option<Window> {
     let mut w = Window::open(name, SIZES[1].1)?;
     w.settle();
