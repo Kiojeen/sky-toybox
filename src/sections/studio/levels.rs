@@ -23,10 +23,12 @@ const SETTLE: f64 = 2.5;
 
 #[derive(Default)]
 pub struct Levels {
-    text: String,
-    thumbs: Thumbs,
+    pub(super) text: String,
+    pub(super) thumbs: Thumbs,
+    /// The realm the cards of a phone are kept to.
+    pub(super) realm: Option<&'static str>,
     /// Landmark icon of each level that has one.
-    icons: Option<HashMap<String, String>>,
+    pub(super) icons: Option<HashMap<String, String>>,
     /// The level on the stage, when it got there, and whether its picture was taken.
     stood: Option<(String, f64, bool)>,
     tour: Option<Tour>,
@@ -47,6 +49,16 @@ impl Levels {
             super::waiting(ui, cx);
             return;
         }
+        if ui::form::has_head() {
+            self.cards(ui, cx, stage);
+            let inset = egui::Frame::new().inner_margin(egui::Margin::symmetric(4, 0));
+            inset.show(ui, |ui| {
+                super::level_music::card(ui, cx);
+                self.tour_row(ui, cx, stage);
+            });
+            ui.add_space(space::L);
+            return;
+        }
         egui::Frame::new().inner_margin(egui::Margin::symmetric(8, 6)).show(ui, |ui| {
             search_field_id(ui, &mut self.text, "Search levels, spirits, realms", Some(egui::Id::unique("level-search")), ui.available_width());
         });
@@ -56,9 +68,7 @@ impl Levels {
             self.tour_row(ui, cx, stage);
             super::level_music::card(ui, cx);
         }
-        if self.icons.is_none() && let Some(w) = &cx.lib.world {
-            self.icons = Some(w.landmarks.iter().filter(|l| !l.icon.is_empty()).map(|l| (l.level.clone(), l.icon.clone())).collect());
-        }
+        self.landmarks(cx);
         let levels = Arc::clone(&cx.lib.levels);
         let now = cx.session.project.scene().level.as_ref().map(|l| l.id.clone());
         let found = self.find(&levels, cx);
@@ -108,8 +118,14 @@ impl Levels {
         }
     }
 
+    pub(super) fn landmarks(&mut self, cx: &Cx) {
+        if self.icons.is_none() && let Some(w) = &cx.lib.world {
+            self.icons = Some(w.landmarks.iter().filter(|l| !l.icon.is_empty()).map(|l| (l.level.clone(), l.icon.clone())).collect());
+        }
+    }
+
     /// Matches by title, folder, realm and the spirits found there, with the reason.
-    fn find(&self, levels: &[LevelInfo], cx: &Cx) -> Vec<(usize, String)> {
+    pub(super) fn find(&self, levels: &[LevelInfo], cx: &Cx) -> Vec<(usize, String)> {
         let q = self.text.trim().to_lowercase();
         if q.is_empty() {
             return Vec::new();
@@ -166,7 +182,7 @@ impl Levels {
     }
 
     /// Offers to make the pictures that are missing, or says how far that has come.
-    fn tour_row(&mut self, ui: &mut egui::Ui, cx: &mut Cx, stage: &mut Stage) {
+    pub(super) fn tour_row(&mut self, ui: &mut egui::Ui, cx: &mut Cx, stage: &mut Stage) {
         let inset = egui::Frame::new().inner_margin(egui::Margin { left: 10, right: 8, top: 0, bottom: 4 });
         if let Some(t) = &self.tour {
             let mut stop = false;

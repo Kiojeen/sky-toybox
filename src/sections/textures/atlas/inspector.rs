@@ -14,7 +14,7 @@ use data::game::texture::atlas::doc::{ImageSource, Merge, Region};
 use data::game::texture::atlas::lua::{format_number, name_problem, region_line};
 use ui::icon::Icon;
 use ui::palette;
-use ui::theme::{RADIUS, Type, height, space};
+use ui::theme::{Type, radius, space};
 use ui::widgets::{empty_state, hint, property_row, property_with, section_label, segmented, toggle_row, toggle_switch};
 
 const PREVIEW: f32 = 184.0;
@@ -34,7 +34,7 @@ fn number_pair(ui: &mut egui::Ui, fields: [(&str, &str, &mut f64, std::ops::Rang
             if n > 0 {
                 ui.add_space(space::S);
             }
-            let (r, _) = ui.allocate_exact_size(vec2(20.0, height::CONTROL), Sense::hover());
+            let (r, _) = ui.allocate_exact_size(vec2(20.0, ui::theme::control()), Sense::hover());
             ui.painter().text(r.left_center(), egui::Align2::LEFT_CENTER, label, Type::Body.font(), palette().text_weak);
             let d = egui::DragValue::new(v).range(range);
             let d = if uv {
@@ -42,7 +42,7 @@ fn number_pair(ui: &mut egui::Ui, fields: [(&str, &str, &mut f64, std::ops::Rang
             } else {
                 d.speed(0.25).custom_formatter(|v, _| format_number((v * 100.0).round() / 100.0))
             };
-            ui.add_sized([w, height::CONTROL], d).on_hover_text(tip);
+            ui.add_sized([w, ui::theme::control()], d).on_hover_text(tip);
         }
     });
 }
@@ -54,7 +54,7 @@ pub(super) fn button_pair(ui: &mut egui::Ui, items: [(&str, &str, bool); 2]) -> 
         ui.spacing_mut().item_spacing.x = space::S;
         let w = ((ui.available_width() - space::S) * 0.5).floor();
         for (i, (text, tip, on)) in items.into_iter().enumerate() {
-            let r = ui.add_enabled_ui(on, |ui| ui.add_sized([w, height::CONTROL], egui::Button::new(text).truncate())).inner;
+            let r = ui.add_enabled_ui(on, |ui| ui.add_sized([w, ui::theme::control()], egui::Button::new(text).truncate())).inner;
             if r.on_hover_text(tip).on_disabled_hover_text(tip).clicked() {
                 hit = Some(i);
             }
@@ -146,7 +146,7 @@ impl Editor {
         let mut def = r.def.clone();
         def.image = image;
         let p = palette();
-        egui::Frame::new().fill(p.inset).corner_radius(RADIUS).inner_margin(egui::Margin::symmetric(8, 6)).show(ui, |ui| {
+        egui::Frame::new().fill(p.inset).corner_radius(radius()).inner_margin(egui::Margin::symmetric(8, 6)).show(ui, |ui| {
             ui.set_width(ui.available_width());
             ui.add(egui::Label::new(mono(region_line(&def))).wrap().selectable(true));
         });

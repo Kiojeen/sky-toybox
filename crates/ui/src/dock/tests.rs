@@ -133,7 +133,11 @@ fn a_phone_shows_one_panel_at_a_time() {
     let mut dock = Dock::new(layout());
     let shown = |dock: &mut Dock<P>, w: f32, h: f32| {
         let mut seen = Vec::new();
-        frame(&ctx, dock, &mut seen, vec2(w, h));
+        // A sheet takes a few frames to come up or go away.
+        for _ in 0..20 {
+            seen.clear();
+            frame(&ctx, dock, &mut seen, vec2(w, h));
+        }
         for (p, r) in &seen {
             assert!(r.width() >= BODY_MIN.x && r.height() >= BODY_MIN.y, "{p:?} at {w}x{h}: {r:?}");
         }

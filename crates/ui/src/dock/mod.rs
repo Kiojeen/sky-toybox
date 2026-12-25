@@ -24,10 +24,16 @@ mod draw;
 mod floating;
 mod small;
 
+pub use small::take_open;
+
 /// A panel the dock can hold.
 pub trait Panel: Copy + Eq + Hash + Debug + Serialize + for<'de> Deserialize<'de> + 'static {
     const ALL: &'static [Self];
     fn title(self) -> &'static str;
+    /// What stands for it in the row of tools on a phone.
+    fn icon(self) -> Icon {
+        Icon::List
+    }
     /// One line for the tab's tooltip: what the panel is for.
     fn purpose(self) -> &'static str;
     /// Whether this device can do what the panel is for. One that cannot does not show it.
@@ -152,12 +158,14 @@ pub struct Dock<T: Panel> {
     /// The side opened last, which stays when there is not room for all.
     wanted: Option<Edge>,
     small: small::Small<T>,
+    /// The panels a phone shows, in its order, where not all of them make sense there.
+    phone: Option<&'static [T]>,
 }
 
 impl<T: Panel> Dock<T> {
     pub fn new(layout: DockLayout<T>) -> Self {
         let mut dock =
-            Self { layout, drag: None, stack_rects: Vec::new(), centre: Rect::NOTHING, changed: false, float_top: None, folded: Vec::new(), wanted: None, small: Default::default() };
+            Self { layout, drag: None, stack_rects: Vec::new(), centre: Rect::NOTHING, changed: false, float_top: None, folded: Vec::new(), wanted: None, small: Default::default(), phone: None };
         dock.tidy();
         dock
     }
@@ -168,10 +176,37 @@ impl<T: Panel> Dock<T> {
         self
     }
 
-    /// On a phone the panel is out of the way until it is asked for.
+    /// The panels for a phone, the one most people come for first.
+    pub fn on_phones(mut self, tools: &'static [T]) -> Self {
+        self.phone = Some(tools);
+        self
+    }
+
+    /// On a phone no panel is open until one is asked for: the view is what the section is about.
     pub fn shut_on_phones(mut self) -> Self {
         self.small.closed = true;
         self
+    }
+
+    /// On a phone the view goes on behind the tools, for a picture that fills the screen.
+    pub fn over_the_view(mut self) -> Self {
+        self.small.over = true;
+        self
+    }
+
+    /// The part of the view that no tool lies on, on a phone.
+    pub fn clear(&self) -> Rect {
+        self.small.clear
+    }
+
+    /// Whether a panel is open on a phone.
+    pub fn is_open(&self) -> bool {
+        self.small.active && !self.small.closed
+    }
+
+    /// Leaves the whole area to the view on a phone, or gives the tools back.
+    pub fn hide(&mut self, hidden: bool) {
+        self.small.hidden = hidden;
     }
 
     /// Puts the panel on a phone away. Does nothing to the arrangement for large windows.
@@ -333,7 +368,6 @@ impl<T: Panel> Dock<T> {
         self.layout.floats.retain(|f| f.panel != panel);
         self.tidy();
     }
-
 }
 
 /// Runs a panel's content in exactly `rect`, whatever it tries to take.

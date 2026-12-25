@@ -315,7 +315,7 @@ fn the_cut_scene_guide_can_be_followed() {
 fn tutorials_speak_of_fingers_on_a_phone() {
     let all: Vec<_> = GUIDES.iter().filter(|g| g.section != Section::Live).flat_map(|g| g.steps).map(|s| s.text).collect();
     for (mouse, _) in super::TOUCH {
-        assert!(GUIDES.iter().flat_map(|g| g.steps).any(|s| s.text.contains(mouse)), "no longer said: {mouse}");
+        assert!(GUIDES.iter().flat_map(|g| g.steps).any(|s| s.text.contains(mouse) || s.title.contains(mouse)), "no longer said: {mouse}");
     }
     for text in all {
         let said = super::by_touch(text);

@@ -7,7 +7,7 @@ use egui::{Align, Layout, Rect, Sense, Stroke, pos2, vec2};
 use data::kid::catalog::{AssetCatalog, OutfitItem, OutfitSlot};
 use data::kid::pose::{CapeLevel, SIZE_RANGE};
 use ui::icon::{Icon, icon_button, icon_toggle};
-use ui::theme::{Type, height, space};
+use ui::theme::{Type, space};
 use ui::widgets::{ValueFormat, paint_text, property_with, scroll_body, section_label, segmented, slider_row, toggle_row};
 use ui::palette;
 use std::collections::HashSet;
@@ -234,7 +234,7 @@ fn body(ui: &mut egui::Ui, cx: &mut Cx, c: &AssetCatalog) {
     if umbrella {
         property_with(ui, "Umbrella", |ui| segmented(ui, &mut kid.pose.prop_in_hand, &[(false, "On the back"), (true, "Held open")]));
     }
-    ui.add_space(height::ROW);
+    ui.add_space(ui::theme::row());
 }
 
 /// Sky's chibi masks shrink whoever wears one.

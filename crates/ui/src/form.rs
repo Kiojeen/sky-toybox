@@ -71,6 +71,28 @@ pub fn flowing<R>(ui: &mut egui::Ui, salt: impl std::hash::Hash + std::fmt::Debu
         .inner
 }
 
+thread_local!(static HEAD: std::cell::Cell<Option<egui::Rect>> = const { std::cell::Cell::new(None) });
+
+/// Names the free room in the head of the sheet being drawn.
+pub(crate) fn set_head(room: Option<egui::Rect>) -> Option<egui::Rect> {
+    HEAD.replace(room)
+}
+
+/// Whether the panel is in a sheet, which has its name and room for buttons above what scrolls.
+pub fn has_head() -> bool {
+    HEAD.get().is_some()
+}
+
+/// Draws buttons into the head of the sheet, from the right. Only where there [is one](has_head).
+pub fn in_head<R>(ui: &mut egui::Ui, add: impl FnOnce(&mut egui::Ui) -> R) -> Option<R> {
+    let room = HEAD.get()?;
+    let mut c = ui.new_child(egui::UiBuilder::new().id_salt("head").max_rect(room).layout(egui::Layout::right_to_left(egui::Align::Center)));
+    // The panel itself is cut off below its head.
+    c.set_clip_rect(room);
+    c.spacing_mut().item_spacing.x = 2.0;
+    Some(add(&mut c))
+}
+
 /// A row of buttons. On a phone it slides sideways, since a finger's buttons rarely all fit.
 pub fn bar<R>(ui: &mut egui::Ui, salt: &str, add: impl FnOnce(&mut egui::Ui) -> R) -> R {
     if !Form::now(ui.ctx()).is_small() {

@@ -102,13 +102,13 @@ pub const GUIDES: &[Guide] = &[
             Step {
                 title: "Search finds everything",
                 text: "Outfits, emotes, levels, props, textures, sounds and commands, from any section. Ctrl+K opens it.",
-                at: &[At::Named("Search")],
+                at: &[At::Named("Search"), At::Named("More")],
                 done: Done::Read,
             },
             Step {
                 title: "Nothing is lost",
                 text: "Ctrl+Z undoes any change, in every section. Ctrl+S saves the whole project in one file. If the app ever closes badly, it offers your work again.",
-                at: &[At::Starts("Undo"), At::Named("Nothing to undo")],
+                at: &[At::Starts("Undo"), At::Named("Nothing to undo"), At::Named("More")],
                 done: Done::Read,
             },
         ],
@@ -416,7 +416,7 @@ pub const GUIDES: &[Guide] = &[
             Step {
                 title: "Move it",
                 text: "Press {move_tool} or the arrows in the bar over the picture, then drag an arrow or the dot. {turn} turns it and {size} sizes it. The level in the game is not changed.",
-                at: &[At::Starts("Move ("), At::Tab("Selected")],
+                at: &[At::Starts("Move ("), At::Named("Move"), At::Tab("Selected")],
                 done: Done::Changed(|app| mark(&app.session.project.scene().level.as_ref().map(|l| &l.moved))),
             },
             Step {

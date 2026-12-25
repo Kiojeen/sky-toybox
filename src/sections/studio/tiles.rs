@@ -5,7 +5,7 @@ use crate::core::Library;
 use crate::core::icons::GameIcon;
 use egui::{Align2, Color32, Rect, Response, Sense, Stroke, pos2, vec2};
 use data::kid::catalog::{DyeColorDef, OutfitItem, OutfitSlot, hsv_deg_pct_to_rgb};
-use ui::theme::{self, Type, height, space};
+use ui::theme::{self, Type, space};
 use ui::{Icon, palette};
 
 const GAP: f32 = 4.0;
@@ -80,6 +80,23 @@ pub fn flow(ui: &mut egui::Ui, n: usize, least: f32, shape: f32, mut add: impl F
     });
 }
 
+/// A choice as a pill with a small picture in front, for a row that slides sideways.
+pub fn chip(ui: &mut egui::Ui, name: &str, on: bool, icon: impl FnOnce(&mut egui::Ui, Rect, Color32)) -> Response {
+    const HIGH: f32 = 36.0;
+    let p = palette();
+    let ink = if on { p.on_accent() } else { p.text };
+    let text = ui.painter().layout_no_wrap(name.to_owned(), Type::Body.font(), ink);
+    let (r, resp) = ui.allocate_exact_size(vec2(text.size().x + 46.0, HIGH), Sense::click());
+    resp.widget_info(|| egui::WidgetInfo::selected(egui::Role::Button, true, on, name));
+    if ui.is_rect_visible(r) {
+        let fill = if on { p.accent } else if resp.is_pointer_button_down_on() { p.widget_active } else { p.widget };
+        ui.painter().rect_filled(r, HIGH * 0.5, fill);
+        icon(ui, Rect::from_center_size(pos2(r.left() + 20.0, r.center().y), vec2(20.0, 20.0)), ink);
+        ui.painter().galley(pos2(r.left() + 34.0, r.center().y - text.size().y * 0.5), text, ink);
+    }
+    resp
+}
+
 /// Small dots along the top of a tile, one for each of an emote's levels, lit up to `lit`.
 /// Returns the level whose dot was clicked.
 pub fn level_dots(ui: &egui::Ui, rect: Rect, name: &str, levels: &[u8], lit: usize) -> Option<u8> {
@@ -121,7 +138,7 @@ pub fn tile(ui: &mut egui::Ui, size: egui::Vec2, t: &Tile) -> Response {
     let p = palette();
     let paint = ui.painter_at(rect);
     let fill = if t.on { p.select_bg } else if r.hovered() { p.widget_hover } else { p.widget };
-    paint.rect_filled(rect, theme::RADIUS, fill);
+    paint.rect_filled(rect, theme::radius(), fill);
     let art = Rect::from_min_max(rect.min, pos2(rect.right(), rect.bottom() - LABEL));
     match &t.face {
         Face::Icon(Some(icon), tint) => {
@@ -134,11 +151,10 @@ pub fn tile(ui: &mut egui::Ui, size: egui::Vec2, t: &Tile) -> Response {
         }
         Face::Picture(Some(t)) => {
             let to = art.shrink(2.0);
-            paint.rect_filled(to, 3.0, p.inset);
-            paint.image(t.id(), to, cropped(t.size_vec2(), to.size()), Color32::WHITE);
+            egui::Image::new(*t).uv(cropped(t.size_vec2(), to.size())).corner_radius(theme::radius().saturating_sub(1)).paint_at(ui, to);
         }
         Face::Picture(None) => {
-            paint.rect_filled(art.shrink(2.0), 3.0, p.inset);
+            paint.rect_filled(art.shrink(2.0), theme::radius().saturating_sub(1), p.inset);
         }
     }
     if let Some(c) = t.dot {
@@ -156,7 +172,7 @@ pub fn tile(ui: &mut egui::Ui, size: egui::Vec2, t: &Tile) -> Response {
     paint.galley(at, name, ink);
     if t.on || r.has_focus() {
         let edge = if r.has_focus() { p.focus } else { p.accent };
-        paint.rect_stroke(rect, theme::RADIUS, Stroke::new(1.5, edge), egui::StrokeKind::Inside);
+        paint.rect_stroke(rect, theme::radius(), Stroke::new(1.5, edge), egui::StrokeKind::Inside);
     }
     r
 }
@@ -245,7 +261,7 @@ pub fn same_colour(a: [f32; 3], b: [f32; 3]) -> bool {
 
 /// A name, a value and the space between them, one control high.
 pub fn caption_row(ui: &mut egui::Ui, left: &str, right: &str) {
-    let (r, _) = ui.allocate_exact_size(vec2(ui.available_width(), height::CONTROL - space::XS), Sense::hover());
+    let (r, _) = ui.allocate_exact_size(vec2(ui.available_width(), ui::theme::control() - space::XS), Sense::hover());
     let p = palette();
     ui.painter().text(r.left_center(), Align2::LEFT_CENTER, left, Type::Caption.font(), p.text_weak);
     ui.painter().text(r.right_center(), Align2::RIGHT_CENTER, right, Type::Caption.font(), p.text_weak);

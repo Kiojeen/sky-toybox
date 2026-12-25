@@ -125,10 +125,14 @@ impl Room {
     fn around_thumbs(&mut self, ui: &mut egui::Ui, cx: &mut Cx, rect: Rect) -> Rect {
         let p = palette();
         let bottom = |low: f32, h: f32| Rect::from_min_max(pos2(rect.left(), low - h), pos2(rect.right(), low));
-        let heading = Rect::from_min_size(rect.min, vec2(rect.width(), HEADING));
-        self.heading(&mut part(ui, "heading", heading), cx, heading);
-        // With a panel open the pad needs the room of the instrument, which has a panel itself.
-        let hands = if rect.height() > 330.0 { 44.0 } else { 0.0 };
+        // With a panel open the pad needs the room of the name and of the instrument, which have
+        // panels themselves.
+        let short = rect.height() < 330.0;
+        let heading = Rect::from_min_size(rect.min, vec2(rect.width(), if short { 0.0 } else { HEADING }));
+        if !short {
+            self.heading(&mut part(ui, "heading", heading), cx, heading);
+        }
+        let hands = if short { 0.0 } else { 44.0 };
         let transport = bottom(rect.bottom(), THUMBS);
         let hands = bottom(transport.top(), hands);
         ui.painter().rect_filled(hands.union(transport), 0.0, p.header);
@@ -137,8 +141,10 @@ impl Room {
         if hands.height() > 0.0 {
             self.hands_row(&mut row(ui, "hands", hands), cx);
         }
-        let says = Rect::from_min_size(heading.left_bottom(), vec2(rect.width(), SAYS));
+        let quiet = short && self.show == Show::Pad && !self.stand.is_recording() && self.stand.lesson().is_none();
+        let says = Rect::from_min_size(heading.left_bottom(), vec2(rect.width(), if quiet { space::S } else { SAYS }));
         match self.show {
+            Show::Pad if quiet => {}
             Show::Pages => self.pages_bar(&mut row(ui, "pages-bar", says), cx),
             Show::Score => self.score_bar(&mut row(ui, "score-bar", says), cx),
             Show::Pad => self.says(&mut part(ui, "says", says), cx, says),
@@ -205,7 +211,9 @@ impl Room {
         if icon_toggle(ui, cx.prefs.music.click, Icon::Metronome, "Metronome while recording and practising (T)").clicked() {
             cx.prefs.music.click = !cx.prefs.music.click;
         }
-        self.game_transport(ui, cx);
+        if !thumbs {
+            self.game_transport(ui, cx);
+        }
         if thumbs {
             ui.with_layout(Layout::right_to_left(Align::Center), |ui| volume(ui, cx, &mut self.loud, true));
             return;

@@ -3,6 +3,7 @@
 //! The picture in the middle is the film at the playhead. The shot under the playhead is the one
 //! the panels change; its scene is the open one, so dressing a kid in Avatar changes the film.
 
+mod start;
 mod cameras;
 mod details;
 mod edit;
@@ -35,7 +36,7 @@ use serde::{Deserialize, Serialize};
 use film::camera::Pose;
 use film::edit::Copied;
 use film::{Act, CameraTrack, ClipRef, Shot, ShotLook, Title};
-use ui::dock::{Dock, DockLayout, Edge, Panel, Side, Stack, panels_menu};
+use ui::dock::{Dock, DockLayout, Edge, Panel, Side, Stack};
 use ui::icon::{Icon, icon_text_button, primary_button};
 use std::collections::HashMap;
 
@@ -63,6 +64,17 @@ impl Panel for P {
         }
     }
 
+    fn icon(self) -> Icon {
+        match self {
+            P::Timeline => Icon::Film,
+            P::Details => Icon::Sliders,
+            P::Look => Icon::Brush,
+            P::Film => Icon::Settings,
+            P::Cameras => Icon::Aperture,
+            P::Emotes => Icon::Smile,
+        }
+    }
+
     fn purpose(self) -> &'static str {
         match self {
             P::Timeline => "Shots, camera keys, emotes, titles and sounds over time",
@@ -74,6 +86,9 @@ impl Panel for P {
         }
     }
 }
+
+/// The panels as a phone has them, what one comes for first.
+const TOOLS: &[P] = &[P::Timeline, P::Details, P::Cameras, P::Emotes, P::Look, P::Film];
 
 fn layout() -> DockLayout<P> {
     DockLayout {
@@ -159,7 +174,7 @@ impl Film {
 
     pub fn new(prefs: &Prefs) -> Self {
         Self {
-            dock: load_dock(prefs, "film", layout()),
+            dock: load_dock(prefs, "film", layout()).on_phones(TOOLS),
             at: 0.0,
             playing: false,
             round: false,
@@ -436,6 +451,10 @@ impl Pane for Film {
     fn show(&mut self, ui: &mut egui::Ui, cx: &mut Cx, stage: &mut Stage) {
         if !cx.session.project.has_film() {
             self.pause(cx);
+            if ui::Form::now(cx.ctx).is_small() {
+                start::show(ui, cx);
+                return;
+            }
             let text = "A film is made of shots cut from the scenes of this project, with emotes, sounds and titles on its timeline.";
             if ui::widgets::empty_state(ui, Icon::Film, "No film open", text, Some("New film")) {
                 cx.session.project.film_open = true;
@@ -498,14 +517,12 @@ impl Pane for Film {
     }
 
     fn view_menu(&mut self, ui: &mut egui::Ui, _cx: &mut Cx, _stage: &mut Stage) {
-        ui.menu_button("Panels", |ui| {
-            panels_menu(ui, &mut self.dock, |p| match p {
-                P::Timeline => Edge::Bottom,
-                P::Cameras | P::Emotes => Edge::Left,
-                _ => Edge::Right,
-            });
-        });
-        crate::sections::put_back(ui, &mut self.dock, || Dock::new(layout()));
+        let home = |p| match p {
+            P::Timeline => Edge::Bottom,
+            P::Cameras | P::Emotes => Edge::Left,
+            _ => Edge::Right,
+        };
+        crate::sections::dock_menu(ui, &mut self.dock, home, || Dock::new(layout()).on_phones(TOOLS));
         ui.checkbox(&mut self.thirds, "Guide lines at thirds");
     }
 

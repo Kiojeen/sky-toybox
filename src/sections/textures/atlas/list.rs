@@ -13,7 +13,7 @@ use data::game::texture::atlas::sheet::{Sheet, SpriteExport, render_sprite};
 use data::game::texture::items::natural_cmp;
 use ui::icon::{Icon, icon_button, paint_chevron, paint_icon};
 use ui::palette;
-use ui::theme::{RADIUS, Type, height, space};
+use ui::theme::{Type, radius, space};
 use ui::widgets::{empty_state, hint, paint_text, row, search_field, search_field_id, section_label};
 
 const ROW: f32 = 40.0;
@@ -95,11 +95,11 @@ impl Editor {
         let p = palette();
         ui.horizontal(|ui| {
             ui.spacing_mut().item_spacing.x = space::XS;
-            let (rect, r) = ui.allocate_exact_size(vec2(ui.available_width() - 2.0 * (ui::icon::icon_side(ui.ctx()) + 4.0), height::ROW), Sense::click());
+            let (rect, r) = ui.allocate_exact_size(vec2(ui.available_width() - 2.0 * (ui::icon::icon_side(ui.ctx()) + 4.0), ui::theme::row()), Sense::click());
             r.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, "Choose an atlas"));
             let open = egui::Popup::is_id_open(ui.ctx(), egui::Popup::default_response_id(&r));
             let edge = if open || r.has_focus() { p.accent } else { p.hairline };
-            ui.painter().rect(rect, RADIUS, if r.hovered() { p.widget_hover } else { p.widget }, Stroke::new(1.0, edge), StrokeKind::Inside);
+            ui.painter().rect(rect, radius(), if r.hovered() { p.widget_hover } else { p.widget }, Stroke::new(1.0, edge), StrokeKind::Inside);
             paint_chevron(ui.painter(), Rect::from_center_size(pos2(rect.right() - 14.0, rect.center().y), Vec2::splat(13.0)), Vec2::DOWN, p.text_weak);
             let (title, note) = match self.project.sheet() {
                 Some(s) if s.size_known => (s.name.clone(), format!("{} \u{d7} {}", s.size.0, s.size.1)),
@@ -144,7 +144,7 @@ impl Editor {
             if !open.is_empty() {
                 section_label(ui, "Open");
                 for (uid, name, n, edited, on) in &open {
-                    let (rect, r) = row(ui, *on, height::CONTROL);
+                    let (rect, r) = row(ui, *on, ui::theme::control());
                     r.widget_info(|| egui::WidgetInfo::selected(egui::Role::Button, true, *on, name));
                     let x = Rect::from_center_size(pos2(rect.right() - 14.0, rect.center().y), Vec2::splat(18.0));
                     let c = ui.interact(x, r.id.with("close"), Sense::click()).on_hover_text("Close this sheet");
@@ -162,7 +162,7 @@ impl Editor {
                 section_label(ui, &format!("In the game ({})", list.len()));
             }
             for a in &list {
-                let (rect, r) = row(ui, false, height::CONTROL);
+                let (rect, r) = row(ui, false, ui::theme::control());
                 r.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, &a.stem));
                 two_ends(ui.painter(), rect.shrink2(vec2(8.0, 0.0)), &a.stem, &sprites(a.sprites));
                 if r.clicked() {

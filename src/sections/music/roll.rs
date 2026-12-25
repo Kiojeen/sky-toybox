@@ -337,10 +337,12 @@ impl Room {
             if icon_button(ui, Icon::Focus, "Show the whole sheet (Z)").clicked() {
                 self.roll.whole();
             }
-            if icon_button(ui, Icon::Plus, "Zoom in (+ or Ctrl+wheel)").clicked() {
+            // Two fingers do that on the notes themselves, and the selection needs the room.
+            let small = ui::Form::now(ui.ctx()) == ui::Form::Tall;
+            if !small && icon_button(ui, Icon::Plus, "Zoom in (+ or Ctrl+wheel)").clicked() {
                 self.roll.zoom(1.4, None);
             }
-            if icon_button(ui, Icon::Minus, "Zoom out (- or Ctrl+wheel)").clicked() {
+            if !small && icon_button(ui, Icon::Minus, "Zoom out (- or Ctrl+wheel)").clicked() {
                 self.roll.zoom(1.0 / 1.4, None);
             }
             let n = self.desk.picked.len();

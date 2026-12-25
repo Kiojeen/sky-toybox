@@ -30,6 +30,7 @@ mod stars;
 pub mod style;
 mod suggest;
 pub mod tiles;
+mod worlds;
 
 use super::{Pane, load_dock, store_dock};
 use crate::core::prefs::Keys;
@@ -38,7 +39,8 @@ use crate::stage::{Selection, Stage, view::ViewOpts};
 use egui::UiBuilder;
 use serde::{Deserialize, Serialize};
 use ui::dock::{Dock, DockLayout, Edge, Panel, Side, Stack};
-use ui::icon::{Icon, icon_text_button};
+use ui::icon::{Icon, ROUND, icon_text_button};
+use ui::form::Form;
 use ui::widgets::{empty_state, progress_bar};
 use ui::theme::{Type, space};
 
@@ -106,6 +108,28 @@ impl Panel for P {
         }
     }
 
+    fn icon(self) -> Icon {
+        match self {
+            P::Closet => Icon::Hanger,
+            P::Outfit => Icon::Droplet,
+            P::Suggest => Icon::Sparkle,
+            P::Looks => Icon::Bookmark,
+            P::Emotes => Icon::Smile,
+            P::Pose => Icon::Animate,
+            P::Style => Icon::Brush,
+            P::Light => Icon::Sun,
+            P::Capture => Icon::Camera,
+            P::Levels => Icon::World,
+            P::Items => Icon::Nest,
+            P::Props => Icon::Cube,
+            P::Scene => Icon::Layers,
+            P::Selected => Icon::Sliders,
+            P::Camera => Icon::Aperture,
+            P::CutScenes => Icon::Film,
+            P::Playback => Icon::Play,
+        }
+    }
+
     fn flows(self) -> bool {
         matches!(self, P::Closet | P::Suggest | P::Looks | P::Emotes | P::Levels | P::Items | P::Props | P::Scene | P::CutScenes)
     }
@@ -165,6 +189,15 @@ fn world_layout() -> DockLayout<P> {
     }
 }
 
+/// What a phone has at hand, the things most people come for first.
+const AVATAR_TOOLS: &[P] = &[P::Closet, P::Outfit, P::Emotes, P::Looks, P::Capture, P::Pose, P::Light, P::Style, P::Suggest, P::Playback];
+const WORLD_TOOLS: &[P] = &[P::Levels, P::Items, P::Props, P::Scene, P::Light, P::Capture, P::Camera, P::CutScenes, P::Style, P::Emotes];
+
+/// A dock as phones have it: the view fills the screen, and a tool opens when it is tapped.
+fn on_phones(dock: Dock<P>, world: bool) -> Dock<P> {
+    dock.on_phones(if world { WORLD_TOOLS } else { AVATAR_TOOLS }).over_the_view().shut_on_phones()
+}
+
 #[derive(Default)]
 struct Panels {
     closet: closet::Closet,
@@ -189,6 +222,9 @@ pub struct Studio {
     avatar: Dock<P>,
     world: Dock<P>,
     pub now: Section,
+    /// On a phone World begins with the places one can go to.
+    at_places: bool,
+    showing_places: bool,
     /// Plays the sounds of the kid's emote in time with it.
     sound: crate::core::emote_sound::EmoteSound,
 }
@@ -201,11 +237,18 @@ impl Studio {
     pub fn new(prefs: &Prefs) -> Self {
         Self {
             panels: Panels::default(),
-            avatar: load_dock(prefs, AVATAR_DOCK, avatar_layout()),
-            world: load_dock(prefs, WORLD_DOCK, world_layout()),
+            avatar: on_phones(load_dock(prefs, AVATAR_DOCK, avatar_layout()), false),
+            world: on_phones(load_dock(prefs, WORLD_DOCK, world_layout()), true),
             now: Section::Avatar,
+            at_places: true,
+            showing_places: false,
             sound: Default::default(),
         }
+    }
+
+    /// Whether the page of places is shown instead of the view.
+    pub fn at_places(&self) -> bool {
+        self.now == Section::World && self.showing_places
     }
 
     /// The panel of the level's timelines, for the tutorial to follow.
@@ -250,8 +293,13 @@ impl Panels {
 
     /// The closet under the kid's name and the buttons that change everything at once.
     fn dressing(&mut self, ui: &mut egui::Ui, cx: &mut Cx) {
-        let quick = closet::kid_bar(ui, cx);
-        ui.add_space(space::XS);
+        let quick = if ui::form::has_head() {
+            self.closet.head(ui, cx)
+        } else {
+            let quick = closet::kid_bar(ui, cx);
+            ui.add_space(space::XS);
+            quick
+        };
         if let Some(q) = quick
             && let Some(kid) = cx.session.project.kid_mut()
         {
@@ -271,8 +319,16 @@ impl Panels {
 impl Pane for Studio {
     fn show(&mut self, ui: &mut egui::Ui, cx: &mut Cx, stage: &mut Stage) {
         let area = ui.max_rect();
+        let tall = Form::now(cx.ctx) == Form::Tall;
+        self.showing_places = tall && self.now == Section::World && self.places(ui, cx, stage);
+        if self.showing_places {
+            return;
+        }
+        let going = stage.walk.is_some() || stage.fly;
         let dock = if self.now == Section::World { &mut self.world } else { &mut self.avatar };
         let panels = &mut self.panels;
+        // Walking and flying, the whole screen is the world.
+        dock.hide(tall && going);
         // Panels first: what they change is in the picture of the same frame.
         let centre = dock.show(ui, area, &mut |ui, p| panels.draw(ui, p, cx, stage));
         if self.now == Section::World {
@@ -301,10 +357,18 @@ impl Pane for Studio {
         let opts = ViewOpts { tools: !recording, pose: pose::posing(&cx.session.project), steer, actor: None, show: frozen };
         stage.few_tools = self.now == Section::Avatar;
         let picked = stage.selection;
+        if tall {
+            // Below the buttons that the frame has at the top.
+            let top = cx.ctx.content_rect().top() + if going { 0.0 } else { ROUND + space::S };
+            stage.room = Some(dock.clear().with_min_y(top));
+        }
         let out = stage.view(&mut view, cx, opts);
         // A thing or a piece of the level clicked in the picture brings its panel forward, so
         // that what can be done with it is in sight.
-        if out.response.clicked() && stage.selection != picked && stage.selection != Selection::Kid && dock.contains(P::Selected) && !dock.is_showing(P::Selected) {
+        if std::mem::take(&mut stage.details) {
+            dock.reveal(P::Selected, home(P::Selected));
+        }
+        if !tall && out.response.clicked() && stage.selection != picked && stage.selection != Selection::Kid && dock.contains(P::Selected) && !dock.is_showing(P::Selected) {
             dock.reveal(P::Selected, home(P::Selected));
         }
         if dock.is_showing(P::Items) && !recording {
@@ -324,6 +388,9 @@ impl Pane for Studio {
         }
         dock.show_floats(ui, area, &mut |ui, p| panels.draw(ui, p, cx, stage));
         panels.export.show(cx);
+        if tall && self.now == Section::World && !going && !self.world.is_open() && !cx.session.project.scene().level.is_none() {
+            self.whereabouts(ui, cx);
+        }
     }
 
     fn bar(&mut self, ui: &mut egui::Ui, cx: &mut Cx, stage: &mut Stage) {
@@ -337,7 +404,7 @@ impl Pane for Studio {
 
     fn view_menu(&mut self, ui: &mut egui::Ui, _cx: &mut Cx, stage: &mut Stage) {
         let world = self.now == Section::World;
-        crate::sections::dock_menu(ui, self.dock(), home, || Dock::new(if world { world_layout() } else { avatar_layout() }));
+        crate::sections::dock_menu(ui, self.dock(), home, || on_phones(Dock::new(if world { world_layout() } else { avatar_layout() }), world));
         ui.checkbox(&mut stage.overlays, "Handles and marks");
     }
 

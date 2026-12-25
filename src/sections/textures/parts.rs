@@ -4,7 +4,7 @@ use egui::{Color32, Rect, Sense, Stroke, pos2, vec2};
 use data::game::texture::channels::{Channel, ChannelStats};
 use data::game::texture::save::ChannelChoice;
 use ui::palette;
-use ui::theme::{Type, height};
+use ui::theme::{Type};
 
 /// Red, green, blue and alpha, wherever a channel is named.
 pub const CHANNELS: [(&str, Color32); 4] = [
@@ -41,7 +41,7 @@ pub fn parse_hex(s: &str) -> Option<[u8; 3]> {
 
 /// A full-width menu row, marked while `on`. Closes the menu.
 pub fn menu_item(ui: &mut egui::Ui, on: bool, text: &str) -> bool {
-    let hit = ui.add(egui::Button::selectable(on, text).min_size(vec2(ui.available_width().min(260.0), height::CONTROL))).clicked();
+    let hit = ui.add(egui::Button::selectable(on, text).min_size(vec2(ui.available_width().min(260.0), ui::theme::control()))).clicked();
     if hit {
         ui.close();
     }

@@ -77,7 +77,7 @@ impl Textures {
             r.widget_info(|| egui::WidgetInfo::selected(egui::Role::Button, true, on, name));
             let alone = self.view.single_channel() == Some(c);
             let fill = if alone { p.select_bg } else if r.hovered() { p.widget_hover } else { Color32::TRANSPARENT };
-            ui.painter().rect_filled(rect, theme::RADIUS, fill);
+            ui.painter().rect_filled(rect, theme::radius(), fill);
             let ink = if on { ink } else { p.text_weak.gamma_multiply(0.5) };
             ui.painter().text(rect.center(), Align2::CENTER_CENTER, name, Type::Strong.font(), ink);
             let r = r.on_hover_text(format!("Only {name}  {name}\nShift-click adds or removes it"));
@@ -382,7 +382,7 @@ impl Textures {
             let text = if self.view.crop_tool { "Drag a rectangle to crop. Right-drag moves the picture, Esc stops." } else { "Click the colour to make transparent. Esc stops." };
             let g = paint.layout_no_wrap(text.into(), Type::Body.font(), p.text);
             let r = Rect::from_center_size(pos2(area.center().x, area.top() + 24.0), g.size() + vec2(20.0, 10.0));
-            paint.rect(r, theme::RADIUS, p.region, Stroke::new(1.0, p.accent), egui::StrokeKind::Inside);
+            paint.rect(r, theme::radius(), p.region, Stroke::new(1.0, p.accent), egui::StrokeKind::Inside);
             paint.galley(r.center() - g.size() * 0.5, g, p.text);
         } else if resp.dragged() && !swiping {
             ui.ctx().set_cursor_icon(CursorIcon::Grabbing);

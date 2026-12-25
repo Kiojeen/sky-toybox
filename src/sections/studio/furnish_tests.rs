@@ -25,7 +25,13 @@ fn world(name: &str, size: [f32; 2], level: Option<&str>) -> Option<Window> {
         }
     }
     w.settle();
+    // A phone begins with the places to go to.
+    if ui::Form::of(size.into()) == ui::Form::Tall && level.is_none() {
+        w.hit("Empty studio");
+        w.wait(3);
+    }
     w.tab("Items");
+    w.wait(15);
     w.settle();
     Some(w)
 }

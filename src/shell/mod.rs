@@ -6,6 +6,7 @@
 mod author;
 pub mod fetch;
 pub mod guide;
+mod more;
 mod rail;
 mod search;
 mod small;
@@ -23,7 +24,8 @@ const TOP: f32 = 40.0;
 const RAIL: f32 = 68.0;
 const STATUS: f32 = 24.0;
 /// The sections below the view on a phone, and the bars of one held sideways.
-const BAR: f32 = 54.0;
+const BAR: f32 = 56.0;
+const HEAD: f32 = 48.0;
 const LOW_RAIL: f32 = 58.0;
 const LOW_TOP: f32 = 34.0;
 
@@ -44,6 +46,11 @@ pub struct Shell {
     pub unsaved: Option<Then>,
     /// Only the section's view, without bars.
     pub hidden: bool,
+    /// The page behind "More" on a phone, and the section it was opened from: going to another
+    /// one closes it.
+    more: Option<Section>,
+    /// A panel is open over the view of a phone, which "back" closes.
+    pub sheet: bool,
     /// The tutorial that is running.
     pub guide: Option<guide::Run>,
     prefs_ui: windows::PrefsUi,
@@ -52,7 +59,18 @@ pub struct Shell {
 
 impl Shell {
     pub fn new() -> Self {
-        Self { search: Default::default(), show: None, unsaved: None, hidden: false, guide: None, prefs_ui: Default::default(), fetch: Default::default() }
+        Self { search: Default::default(), show: None, unsaved: None, hidden: false, more: None, sheet: false, guide: None, prefs_ui: Default::default(), fetch: Default::default() }
+    }
+}
+
+impl Shell {
+    pub fn more_is_open(&self, section: Section) -> bool {
+        self.more == Some(section)
+    }
+
+    /// Closes the page behind "More". False when it was not open.
+    pub fn close_more(&mut self, section: Section) -> bool {
+        self.more.take() == Some(section)
     }
 }
 
@@ -115,7 +133,15 @@ pub fn draw(app: &mut App, ui: &mut egui::Ui, dt: f32) {
     let p = palette();
     let all = ctx.content_rect();
     let form = Form::now(&ctx);
-    ui.painter().rect_filled(all, 0.0, p.window);
+    ui::theme::soften(&ctx, form.is_small());
+    // Behind the clock and the line at the bottom of a phone, too.
+    let whole = ctx.input(|i| i.viewport_rect()).union(all);
+    ui.painter().with_clip_rect(whole).rect_filled(whole, 0.0, p.window);
+    app.shell.sheet = ui::dock::take_open(&ctx);
+    let more = form == Form::Tall && !app.shell.hidden && app.shell.more_is_open(app.section);
+    // A picture that fills a phone, and nothing but it while one walks or flies.
+    let fills = form == Form::Tall && !more && app.section.fills_the_screen();
+    let bare = fills && (app.stage.walk.is_some() || app.stage.fly);
     if crate::core::prefs::Keys::hit(&ctx, &app.prefs.keys.hide_ui) && (app.section.has_view() || app.shell.hidden) {
         app.shell.hidden = !app.shell.hidden;
     }
@@ -125,13 +151,23 @@ pub fn draw(app: &mut App, ui: &mut egui::Ui, dt: f32) {
     app.dropped_projects(&ctx);
 
     let (top, rail, status, body) = if app.shell.hidden {
-        (Rect::NOTHING, Rect::NOTHING, Rect::NOTHING, all)
+        (Rect::NOTHING, Rect::NOTHING, Rect::NOTHING, if fills { whole } else { all })
     } else if form == Form::Tall {
-        let top = Rect::from_min_max(all.min, pos2(all.right(), all.top() + TOP));
-        // The keyboard takes the bar's place.
-        let bar = if phone::edges().keyboard > 0.0 { 0.0 } else { BAR };
+        let top = Rect::from_min_max(all.min, pos2(all.right(), all.top() + HEAD));
+        // The keyboard takes the bar's place, and an open panel needs the room.
+        let bar = if phone::edges().keyboard > 0.0 || (fills && app.shell.sheet) || bare { 0.0 } else { BAR };
         let bar = Rect::from_min_max(pos2(all.left(), all.bottom() - bar), all.max);
-        (top, bar, Rect::NOTHING, Rect::from_min_max(top.left_bottom(), bar.right_top()))
+        if !bare {
+            let below = Rect::from_min_max(pos2(whole.left(), all.bottom()), whole.max);
+            ui.painter().with_clip_rect(whole).rect_filled(below, 0.0, p.header);
+        }
+        if fills {
+            (Rect::NOTHING, bar, Rect::NOTHING, whole.with_max_y(if bare { whole.bottom() } else { bar.top() }))
+        } else {
+            let above = Rect::from_min_max(whole.min, pos2(whole.right(), all.top()));
+            ui.painter().with_clip_rect(whole).rect_filled(above, 0.0, if more { p.window } else { p.header });
+            (top, bar, Rect::NOTHING, Rect::from_min_max(if more { top.left_top() } else { top.left_bottom() }, bar.right_top()))
+        }
     } else if form == Form::Low {
         let rail = Rect::from_min_max(all.min, pos2(all.left() + LOW_RAIL, all.bottom()));
         let top = Rect::from_min_max(rail.right_top(), pos2(all.right(), all.top() + LOW_TOP));
@@ -156,10 +192,23 @@ pub fn draw(app: &mut App, ui: &mut egui::Ui, dt: f32) {
             Form::Tall => small::bar(app, &mut body_ui(ui, "rail", rail)),
             Form::Low => small::rail(app, &mut body_ui(ui, "rail", rail)),
         }
-        top::show(app, &mut body_ui(ui, "top", top));
+        match form {
+            Form::Tall if fills || more => {}
+            Form::Tall => small::head(app, &mut body_ui(ui, "top", top)),
+            _ => top::show(app, &mut body_ui(ui, "top", top)),
+        }
     }
     let mut c = body_ui(ui, section.title(), body);
-    app.with_cx(&ctx, dt, |cx, stage, sections, _| sections.get(section).show(&mut c, cx, stage));
+    if more {
+        more::show(app, &mut c);
+    } else {
+        app.with_cx(&ctx, dt, |cx, stage, sections, _| sections.get(section).show(&mut c, cx, stage));
+    }
+    // What lies on the view keeps out of the way of its buttons.
+    let body = if fills && !app.shell.hidden { all.with_max_y(body.bottom()).with_min_y(all.top() + HEAD) } else { body.intersect(all) };
+    if fills && !bare && !app.shell.hidden && !app.sections.studio.at_places() {
+        small::on_the_view(app, &ctx, all);
+    }
     if app.shell.hidden {
         if ui::form::touch(&ctx) {
             small::show_again(app, &ctx, body);
@@ -201,7 +250,7 @@ fn drop_target(ctx: &egui::Context, body: Rect, section: Section) {
     let painter = ctx.layer_painter(egui::LayerId::new(egui::Order::Foreground, egui::Id::unique("drop-target")));
     let frame = body.shrink(ui::theme::space::M);
     painter.rect_filled(body, 0.0, p.window.gamma_multiply(0.82));
-    painter.rect_stroke(frame, egui::CornerRadius::same(ui::theme::RADIUS), egui::Stroke::new(2.0, p.accent), egui::StrokeKind::Inside);
+    painter.rect_stroke(frame, egui::CornerRadius::same(ui::theme::radius()), egui::Stroke::new(2.0, p.accent), egui::StrokeKind::Inside);
     let text = ui::theme::Type::Strong.font();
     painter.text(frame.center(), egui::Align2::CENTER_CENTER, section.drop_text(), text, p.text);
     ctx.request_repaint();

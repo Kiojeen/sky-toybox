@@ -139,11 +139,11 @@ impl App {
         self.play_level_music(&ctx, dt);
         self.keep_history(&ctx);
         self.keep_prefs(false);
+        self.stage.narrow = ui::Form::now(&ctx) == ui::Form::Tall;
         if phone::HERE {
             self.keyboard.follow(&ctx);
             phone::feels(self.prefs.haptics);
             self.fingers.answer(&ctx);
-            self.stage.narrow = ui::Form::now(&ctx) == ui::Form::Tall;
             crate::core::device::hand_out(&ctx);
             let awake = self.sections.need_the_screen() || self.stage.walk.is_some() || !self.jobs.running().is_empty();
             if awake != self.awake {
@@ -393,12 +393,14 @@ impl App {
     /// to close something the way Esc does.
     pub fn back(&mut self, ctx: &egui::Context) -> bool {
         let shell = &self.shell;
-        let open = shell.show.is_some() || shell.unsaved.is_some() || shell.search.is_open() || shell.hidden || self.stage.walk.is_some();
+        let open = shell.show.is_some() || shell.unsaved.is_some() || shell.search.is_open() || shell.hidden || shell.sheet || self.stage.walk.is_some();
         if open || egui::Popup::is_any_open(ctx) || ctx.memory(|m| m.top_modal_layer().is_some()) {
             return true;
         }
         if self.stage.fly {
             self.stage.fly = false;
+        } else if self.shell.close_more(self.section) {
+            // Back to the section it was opened from.
         } else if self.section != Section::FIRST {
             self.actions.push(Action::Go(Section::FIRST));
         } else {

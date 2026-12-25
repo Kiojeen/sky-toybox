@@ -7,28 +7,20 @@ use crate::core::{Action, Section};
 use egui::{Rect, Stroke, pos2, vec2};
 use ui::icon::Icon;
 use ui::palette;
-use ui::theme::{Type, height, space};
+use ui::theme::{Type, space};
 
 /// The least width of a section's place in the bar: a thumb's.
 const PLACE: f32 = 62.0;
 
-/// As many sections as there is room for, and the rest behind "More". The open section always has a
-/// place, so that the bar says where one is.
-fn split(room: f32, open: Section) -> (Vec<Section>, Vec<Section>) {
+/// The sections in the bar, and the rest, which the page behind "More" has. A place never changes,
+/// so that a thumb learns where it is.
+pub(super) fn split(room: f32) -> (Vec<Section>, Vec<Section>) {
     // The ones most people come for first.
-    let order = [Section::Home, Section::Avatar, Section::World, Section::Music, Section::Film, Section::Animate, Section::Textures, Section::Audio, Section::Print, Section::Live];
-    let all: Vec<_> = order.into_iter().filter(|s| s.is_here()).collect();
-    let n = (room / PLACE) as usize;
-    if n >= all.len() {
-        return (all, Vec::new());
-    }
-    let n = n.max(3) - 1;
-    let mut bar = all[..n].to_vec();
-    if !bar.contains(&open) {
-        bar[n - 1] = open;
-    }
-    let rest = all.into_iter().filter(|s| !bar.contains(s)).collect();
-    (bar, rest)
+    let order = [Section::Avatar, Section::World, Section::Music, Section::Film, Section::Animate, Section::Textures, Section::Audio, Section::Print, Section::Live, Section::Home];
+    let mut all: Vec<_> = order.into_iter().filter(|s| s.is_here()).collect();
+    let n = ((room / PLACE) as usize).clamp(3, 7) - 1;
+    let rest = all.split_off(n.min(all.len()));
+    (all, rest)
 }
 
 pub fn bar(app: &mut App, ui: &mut egui::Ui) {
@@ -36,42 +28,84 @@ pub fn bar(app: &mut App, ui: &mut egui::Ui) {
     let rect = ui.max_rect();
     ui.painter().rect_filled(rect, 0.0, p.header);
     ui.painter().hline(rect.x_range(), rect.top() + 0.5, Stroke::new(1.0, p.hairline));
-    let (bar, rest) = split(rect.width(), app.section);
-    let n = bar.len() + usize::from(!rest.is_empty());
-    let w = rect.width() / n as f32;
+    let (bar, _) = split(rect.width());
+    let w = rect.width() / (bar.len() + 1) as f32;
     let place = |i: usize| Rect::from_min_size(pos2(rect.left() + w * i as f32, rect.top() + 1.0), vec2(w, rect.height() - 1.0));
+    let more = app.shell.more_is_open(app.section);
     for (i, s) in bar.iter().enumerate() {
-        if item(ui, place(i), s.icon(), s.title(), app.section == *s, s.title(), "").clicked() {
+        if tab(ui, place(i), s.icon(), s.title(), !more && app.section == *s).clicked() {
+            app.shell.more = None;
             app.actions.push(Action::Go(*s));
         }
     }
-    if rest.is_empty() {
-        return;
+    if tab(ui, place(bar.len()), Icon::Grid, "More", more || !bar.contains(&app.section)).clicked() {
+        app.shell.more = (!more).then_some(app.section);
     }
-    let more = item(ui, place(bar.len()), Icon::Menu, "More", false, "More", "");
-    egui::Popup::menu(&more).show(|ui| {
-        ui.set_min_width(200.0);
-        for s in rest {
-            let (at, r) = ui.allocate_exact_size(vec2(200.0, 44.0), egui::Sense::click());
-            r.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, s.title()));
-            if r.hovered() {
-                ui.painter().rect_filled(at, ui::theme::RADIUS, p.widget_hover);
+}
+
+/// A place in the bar: lit by its colour alone.
+fn tab(ui: &mut egui::Ui, r: Rect, icon: Icon, name: &str, on: bool) -> egui::Response {
+    let p = palette();
+    let resp = ui.interact(r, ui.scope_id().with(("tab", name)), egui::Sense::click());
+    resp.widget_info(|| egui::WidgetInfo::selected(egui::Role::Button, true, on, name));
+    let ink = if on { p.accent } else if resp.is_pointer_button_down_on() { p.text } else { p.text_weak };
+    ui::icon::paint_icon(ui.painter(), Rect::from_center_size(pos2(r.center().x, r.top() + 20.0), vec2(22.0, 22.0)), icon, ink);
+    ui.painter().text(pos2(r.center().x, r.bottom() - 13.0), egui::Align2::CENTER_CENTER, name, Type::Caption.font(), ink);
+    resp
+}
+
+/// The buttons on a view that fills the screen: back and forward at the left, what to do with the
+/// work at the right.
+pub fn on_the_view(app: &mut App, ctx: &egui::Context, all: Rect) {
+    let area = |name: &str, pivot, at| egui::Area::new(egui::Id::unique(("on-the-view", name))).order(egui::Order::Middle).pivot(pivot).fixed_pos(at).constrain(false);
+    let [undo, redo] = super::top::history(app);
+    area("left", egui::Align2::LEFT_TOP, all.left_top() + vec2(space::S, space::S)).show(ctx, |ui| {
+        ui.horizontal(|ui| {
+            ui.spacing_mut().item_spacing.x = space::S;
+            for (what, icon, verb, a) in [(undo, Icon::Undo, "Undo", Action::Undo), (redo, Icon::Redo, "Redo", Action::Redo)] {
+                // On the picture there is only what does something.
+                if what.is_some() && ui::icon::round_button(ui, icon, false, verb).clicked() {
+                    app.actions.push(a);
+                }
             }
-            ui::icon::paint_icon(ui.painter(), Rect::from_center_size(pos2(at.left() + 20.0, at.center().y), vec2(18.0, 18.0)), s.icon(), p.accent);
-            ui::widgets::paint_text(ui.painter(), pos2(at.left() + 42.0, at.center().y), s.title(), Type::Body.font(), p.text, 150.0);
-            if r.clicked() {
-                app.actions.push(Action::Go(s));
-                ui.close();
-            }
-        }
-        ui.separator();
-        for (name, a) in [(super::FIND_GAME, Action::ChooseGameFolder), ("Preferences", Action::Preferences), ("Tutorials", Action::Tutorials), ("About Sky Toybox", Action::About)] {
-            if ui.add(egui::Button::new(name).min_size(vec2(200.0, height::ROW + space::S))).clicked() {
-                app.actions.push(a);
-                ui.close();
-            }
+        });
+    });
+    area("right", egui::Align2::RIGHT_TOP, all.right_top() + vec2(-space::S, space::S)).show(ctx, |ui| {
+        if ui::icon::round_button(ui, Icon::Export, false, "Export as a 3D model").clicked() {
+            app.actions.push(Action::Export);
         }
     });
+}
+
+/// The head of a section that is not only a view: its name, its buttons and undo.
+pub fn head(app: &mut App, ui: &mut egui::Ui) {
+    let p = palette();
+    let rect = ui.max_rect();
+    ui.painter().rect_filled(rect, 0.0, p.header);
+    ui.painter().hline(rect.x_range(), rect.bottom() - 0.5, Stroke::new(1.0, p.hairline));
+    let ctx = ui.ctx().clone();
+    let title = ui.painter().text(pos2(rect.left() + space::L, rect.center().y), egui::Align2::LEFT_CENTER, app.section.title(), Type::Head.font(), p.text);
+    let room = Rect::from_min_max(pos2(title.right() + space::S, rect.top()), pos2(rect.right() - space::S, rect.bottom()));
+    let mut c = ui.new_child(egui::UiBuilder::new().id_salt("head").max_rect(room).layout(egui::Layout::right_to_left(egui::Align::Center)));
+    c.spacing_mut().item_spacing.x = 0.0;
+    let section = app.section;
+    ui::icon::menu_icon(&mut c, Icon::More, "More of this section", |ui| {
+        ui.set_min_width(200.0);
+        app.with_cx(&ctx, 0.0, |cx, stage, sections, _| sections.get(section).view_menu(ui, cx, stage));
+        if ui.button("How this section works").clicked() {
+            app.actions.push(Action::Guide(super::guide::here(app).id));
+            ui.close();
+        }
+    });
+    ui::icon::tightly(true, || app.with_cx(&ctx, 0.0, |cx, stage, sections, _| sections.get(section).bar(&mut c, cx, stage)));
+    if c.available_width() >= 74.0 {
+        let [undo, redo] = super::top::history(app);
+        for (what, icon, verb, a) in [(redo, Icon::Redo, "Redo", Action::Redo), (undo, Icon::Undo, "Undo", Action::Undo)] {
+            if c.add_enabled_ui(what.is_some(), |ui| ui::icon::icon_button(ui, icon, verb)).inner.clicked() {
+                app.actions.push(a);
+            }
+        }
+    }
 }
 
 /// The sections beside the view, to slide through.
@@ -136,14 +170,12 @@ mod tests {
 
     #[test]
     fn every_section_is_in_the_bar_or_behind_more() {
-        for room in [250.0, 343.0, 667.0, 900.0] {
-            for open in Section::ALL {
-                let (bar, rest) = split(room, open);
-                assert!(bar.contains(&open), "{open:?} at {room}");
-                assert_eq!(bar.len() + rest.len(), Section::ALL.iter().filter(|s| s.is_here()).count());
-                let places = bar.len() + usize::from(!rest.is_empty());
-                assert!(places == 3 || places as f32 * PLACE <= room + 1.0, "{places} places at {room}");
-            }
+        for room in [250.0, 320.0, 343.0, 667.0, 900.0] {
+            let (bar, rest) = split(room);
+            assert_eq!(bar.len() + rest.len(), Section::ALL.iter().filter(|s| s.is_here()).count());
+            assert!(bar.len() >= 2 && !rest.is_empty());
+            assert!(bar.len() == 2 || (bar.len() + 1) as f32 * PLACE <= room + 1.0, "{} places at {room}", bar.len() + 1);
         }
+        assert_eq!(split(320.0).0, [Section::Avatar, Section::World, Section::Music, Section::Film]);
     }
 }

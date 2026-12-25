@@ -14,6 +14,7 @@ pub mod textures;
 use crate::core::prefs::Keys;
 use crate::core::{Action, Cx, Prefs, Section};
 use crate::stage::Stage;
+use ui::Form;
 use ui::dock::{Dock, DockLayout, Edge, Panel, panels_menu};
 
 pub trait Pane {
@@ -122,12 +123,19 @@ pub fn store_dock<T: Panel>(prefs: &mut Prefs, key: &str, dock: &mut Dock<T>) {
 /// The two entries every view menu starts with: which panels are open, and putting them all
 /// back as `fresh` makes them.
 pub fn dock_menu<T: Panel>(ui: &mut egui::Ui, dock: &mut Dock<T>, home: impl Fn(T) -> Edge, fresh: impl FnOnce() -> Dock<T>) {
+    if Form::now(ui.ctx()) == Form::Tall {
+        // The tools below the view are all of them.
+        return;
+    }
     ui.menu_button("Panels", |ui| panels_menu(ui, dock, home));
     put_back(ui, dock, fresh);
 }
 
 /// "Put panels back", for a view menu whose list of panels is its own.
 pub fn put_back<T: Panel>(ui: &mut egui::Ui, dock: &mut Dock<T>, fresh: impl FnOnce() -> Dock<T>) {
+    if Form::now(ui.ctx()) == Form::Tall {
+        return;
+    }
     if ui.button("Put panels back").on_hover_text("The arrangement this section came with").clicked() {
         *dock = fresh();
         dock.mark_changed();

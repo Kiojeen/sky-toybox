@@ -47,6 +47,15 @@ impl Panel for P {
         }
     }
 
+    fn icon(self) -> Icon {
+        match self {
+            P::Figure => Icon::Kid,
+            P::Stand => Icon::Layers,
+            P::Checks => Icon::Check,
+            P::Export => Icon::Export,
+        }
+    }
+
     fn purpose(self) -> &'static str {
         match self {
             P::Figure => "Who is printed, in which moment, how large and how it is made solid",
@@ -88,7 +97,7 @@ pub struct Print {
 impl Print {
     pub fn new(prefs: &Prefs) -> Self {
         Self {
-            dock: load_dock(prefs, "print", layout()),
+            dock: load_dock(prefs, "print", layout()).shut_on_phones(),
             subject: Default::default(),
             press: Default::default(),
             view: Default::default(),
@@ -176,7 +185,7 @@ impl Pane for Print {
     }
 
     fn view_menu(&mut self, ui: &mut egui::Ui, _cx: &mut Cx, _stage: &mut Stage) {
-        crate::sections::dock_menu(ui, &mut self.dock, home, || Dock::new(layout()));
+        crate::sections::dock_menu(ui, &mut self.dock, home, || Dock::new(layout()).shut_on_phones());
         ui.checkbox(&mut self.view.ruler, "Height beside the figure");
     }
 

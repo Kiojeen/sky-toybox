@@ -78,7 +78,7 @@ fn undo_redo(ui: &mut egui::Ui, app: &mut App) {
 }
 
 /// What undo and redo would do: in the section's own document if it has one, else the project.
-fn history(app: &mut App) -> [Option<String>; 2] {
+pub(super) fn history(app: &mut App) -> [Option<String>; 2] {
     let own = app.sections.get(app.section).history();
     own.unwrap_or_else(|| [app.session.can_undo(), app.session.can_redo()].map(|w| w.map(str::to_owned)))
 }
@@ -170,7 +170,7 @@ fn search_button(ui: &mut egui::Ui, app: &mut App) {
     let (r, resp) = ui.allocate_exact_size(size, Sense::click());
     resp.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, "Search"));
     let edge = if resp.hovered() || resp.has_focus() { p.focus } else { p.hairline };
-    ui.painter().rect(r, theme::RADIUS, p.inset, Stroke::new(1.0, edge), egui::StrokeKind::Inside);
+    ui.painter().rect(r, theme::radius(), p.inset, Stroke::new(1.0, edge), egui::StrokeKind::Inside);
     let x = if wide { r.left() + 15.0 } else { r.center().x };
     paint_icon(ui.painter(), Rect::from_center_size(pos2(x, r.center().y), vec2(14.0, 14.0)), Icon::Search, p.text_weak);
     if wide {

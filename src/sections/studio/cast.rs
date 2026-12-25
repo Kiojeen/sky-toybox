@@ -8,7 +8,7 @@ use egui::{Rect, vec2};
 use data::scene::SceneGroup;
 use ui::icon::{Icon, icon_button, paint_icon};
 use ui::palette;
-use ui::theme::{Type, height, space};
+use ui::theme::{Type, space};
 use ui::widgets::{hint, paint_text, row, scroll_body};
 
 #[derive(Clone, PartialEq)]
@@ -256,7 +256,7 @@ impl Cast {
 /// A row with a name and, when the thing can be hidden, an eye. Returns whether the eye was hit.
 pub(super) fn eye_row(ui: &mut egui::Ui, on: bool, icon: Option<(Icon, f32)>, name: &str, shown: Option<bool>) -> (egui::Response, bool) {
     let p = palette();
-    let (rect, r) = row(ui, on, height::ROW);
+    let (rect, r) = row(ui, on, ui::theme::row());
     let eye = Rect::from_center_size(rect.right_center() - vec2(14.0, 0.0), vec2(22.0, 22.0));
     if ui.is_rect_visible(rect) {
         let mut x = rect.left() + space::S;
@@ -283,7 +283,7 @@ pub(super) fn eye_row(ui: &mut egui::Ui, on: bool, icon: Option<(Icon, f32)>, na
 fn head(ui: &mut egui::Ui, title: &str, buttons: impl FnOnce(&mut egui::Ui)) {
     ui.add_space(space::S);
     ui.horizontal(|ui| {
-        ui.set_min_height(height::CONTROL);
+        ui.set_min_height(ui::theme::control());
         ui.label(Type::Strong.text(title));
         ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), buttons);
     });

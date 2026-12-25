@@ -180,9 +180,9 @@ fn card(ui: &mut egui::Ui, app: &mut App, run: &Run, away: bool) -> (Option<usiz
     let (line, _) = ui.allocate_exact_size(vec2(ui.available_width(), 2.0), egui::Sense::hover());
     ui.painter().rect_filled(line, 1.0, p.widget);
     ui.painter().rect_filled(line.with_max_x(line.left() + line.width() * (run.at + 1) as f32 / steps as f32), 1.0, p.accent);
-    ui.label(Type::Strong.text(step.title));
-    let text = filled(step.text, &app.prefs.keys);
-    ui.label(if ui::form::touch(ui.ctx()) { by_touch(&text) } else { text });
+    ui.label(Type::Strong.text(if ui::form::touch(ui.ctx()) { by_touch(step.title) } else { step.title.to_owned() }));
+    let text = if ui::form::touch(ui.ctx()) { by_touch(step.text) } else { step.text.to_owned() };
+    ui.label(filled(&text, &app.prefs.keys));
     if away {
         let name = run.guide.section.title();
         ui.horizontal(|ui| {
@@ -221,14 +221,16 @@ fn card(ui: &mut egui::Ui, app: &mut App, run: &Run, away: bool) -> (Option<usiz
 }
 
 /// What a step says about the mouse and the keyboard, and what it says to someone with neither.
-const TOUCH: [(&str, &str); 18] = [
+const TOUCH: [(&str, &str); 20] = [
+    ("Panels sit at the sides", "Tools open panels"),
+    ("Press {move_tool} or the arrows in the bar over the picture", "Tap it in the picture, then Move"),
     ("watch your game in Live, ", ""),
-    ("Drag it, or press an arrow key for one step. Comma and full stop turn it. The magnet makes things keep to a grid; Ctrl does the opposite for a moment.", "Drag it, or give its place under Selected. The magnet makes things keep to a grid."),
+    ("Drag it, or press an arrow key for one step. Comma and full stop turn it. The magnet makes things keep to a grid; Ctrl does the opposite for a moment.", "Drag it, or give its place under Details. In the camera menu you can have things keep to a grid."),
     ("Ctrl+click takes more than one. Selected then lines them up, spreads them evenly, turns them to each other and makes them a group.", "A set is a group: tap its name under Scene to take all of it. Selected then lines things up, spreads them evenly and turns them to each other."),
     ("drag with the right button to slide it, and use the wheel to go closer. The line at the bottom of the window always says what the mouse does.", "drag with two fingers to slide it, and pinch to go closer."),
-    ("Click a tab to open its panel. Drag a tab to put the panel anywhere, even floating. View > Put panels back undoes all of it.", "Tap a name to open its panel. Pull the line between the picture and the panel to give either more room."),
+    ("Click a tab to open its panel. Drag a tab to put the panel anywhere, even floating. View > Put panels back undoes all of it.", "Tap a tool below the picture to open its panel, and slide the row for more. Pull the panel up for more room, or down to put it away."),
     (" Ctrl+K opens it.", ""),
-    ("Ctrl+Z undoes any change, in every section. Ctrl+S saves the whole project in one file.", "The arrow undoes any change, in every section. Save, in the menu, puts the whole project in one file."),
+    ("Ctrl+Z undoes any change, in every section. Ctrl+S saves the whole project in one file.", "The arrow undoes any change, in every section. Save, under More, puts the whole project in one file."),
     ("and use the wheel to go closer", "and pinch to go closer"),
     ("Details on the right", "Details"),
     ("lets you be the kid: W A S D to run, Shift to walk, Space to jump and again to fly, hold it to climb, C to dive, and drag to look around", "lets you be the kid: slide a thumb on the left to run, tap the arrow on the right to jump and again to fly, hold it to climb, and drag to look around"),
@@ -237,7 +239,7 @@ const TOUCH: [(&str, &str); 18] = [
     ("Double-click a picture to open it", "Tap a picture twice to open it"),
     ("The wheel zooms, and Info reads the colour under the pointer", "A pinch zooms, and Info reads the colour where you touch"),
     ("The search on the left", "The search"),
-    ("Ctrl+S saves it", "Save, in the menu, keeps it"),
+    ("Ctrl+S saves it", "Save, under More, keeps it"),
     ("W A S D to fly, Q and E for down and up", "with the buttons to fly"),
     ("Click the keys, or use your computer's keyboard: each key says which letter plays it.", "Tap the keys, with as many fingers as you like."),
 ];
@@ -282,7 +284,7 @@ pub fn list(app: &mut App, ui: &mut egui::Ui) {
                 ui.painter().hline(r.x_range(), r.top(), Stroke::new(1.0, p.hairline));
             }
             if resp.hovered() || resp.has_focus() {
-                ui.painter().rect_filled(r.shrink2(vec2(0.0, 2.0)), ui::theme::RADIUS, p.widget_hover.gamma_multiply(0.6));
+                ui.painter().rect_filled(r.shrink2(vec2(0.0, 2.0)), ui::theme::radius(), p.widget_hover.gamma_multiply(0.6));
             }
             let icon = if g.id == "around" && !phone::HERE { Icon::Home } else { g.section.icon() };
             paint_icon(ui.painter(), Rect::from_center_size(pos2(r.left() + 22.0, r.center().y), vec2(20.0, 20.0)), icon, p.accent);

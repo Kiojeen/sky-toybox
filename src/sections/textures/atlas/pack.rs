@@ -9,7 +9,7 @@ use egui::{Align, Color32, Layout, Rect, Sense, Stroke, StrokeKind, Vec2, pos2, 
 use data::game::texture::atlas::pack::{PackImage, PackOptions, PackSort};
 use ui::icon::{Icon, icon_button, paint_icon};
 use ui::palette;
-use ui::theme::{RADIUS, Type, height, space};
+use ui::theme::{Type, radius, space};
 use ui::widgets::{StatusKind, hint, paint_text, property_with, row, segmented, status_box, toggle_row};
 use std::sync::Arc;
 
@@ -169,8 +169,8 @@ impl Editor {
         }
         let images = Arc::clone(&self.pack.images);
         let mut remove = None;
-        let (rect, _) = ui.allocate_exact_size(vec2(ui.available_width(), TALL - 2.0 * height::CONTROL - 16.0), Sense::hover());
-        ui.painter().rect_filled(rect, RADIUS, p.inset);
+        let (rect, _) = ui.allocate_exact_size(vec2(ui.available_width(), TALL - 2.0 * ui::theme::control() - 16.0), Sense::hover());
+        ui.painter().rect_filled(rect, radius(), p.inset);
         let mut inside = ui.new_child(egui::UiBuilder::new().id_salt("pictures").max_rect(rect.shrink(space::XS)));
         let mut list = |ui: &mut egui::Ui| {
             if images.is_empty() {
@@ -187,10 +187,10 @@ impl Editor {
                 return;
             }
             ui.spacing_mut().item_spacing.y = 0.0;
-            egui::ScrollArea::vertical().id_salt("pack-images").auto_shrink(false).show_rows(ui, height::CONTROL, images.len(), |ui, rows| {
+            egui::ScrollArea::vertical().id_salt("pack-images").auto_shrink(false).show_rows(ui, ui::theme::control(), images.len(), |ui, rows| {
                 for i in rows {
                     let img = &images[i];
-                    let (rect, r) = row(ui, false, height::CONTROL);
+                    let (rect, r) = row(ui, false, ui::theme::control());
                     let x = Rect::from_center_size(pos2(rect.right() - 12.0, rect.center().y), Vec2::splat(16.0));
                     let xr = ui.interact(x, r.id.with("remove"), Sense::click()).on_hover_text("Remove");
                     paint_icon(ui.painter(), x.shrink(2.0), Icon::Close, if xr.hovered() { p.text } else { p.text_weak });
@@ -269,7 +269,7 @@ impl Editor {
     fn pack_picture(&mut self, ui: &mut egui::Ui, sheet: Option<&str>) {
         let p = palette();
         let (rect, _) = ui.allocate_exact_size(vec2(ui.available_width(), TALL - 30.0), Sense::hover());
-        ui.painter().rect_filled(rect, RADIUS, p.inset);
+        ui.painter().rect_filled(rect, radius(), p.inset);
         let say = |ui: &mut egui::Ui, text: &str| {
             let middle = Rect::from_center_size(rect.center(), vec2(rect.width() - 32.0, 60.0));
             ui.new_child(egui::UiBuilder::new().id_salt("say").max_rect(middle)).vertical_centered(|ui| hint(ui, text));
@@ -311,7 +311,7 @@ impl Editor {
             }
         }
         ui.horizontal(|ui| {
-            ui.set_min_height(height::CONTROL);
+            ui.set_min_height(ui::theme::control());
             ui.label(Type::Caption.weak(caption));
             let n = w.pictures.len();
             if n > 1 {

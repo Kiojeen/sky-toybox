@@ -84,7 +84,7 @@ pub fn fold(ui: &mut egui::Ui, title: &str, open_at_first: bool, add: impl FnOnc
     let id = ui.make_persistent_id(("fold", title));
     let mut open = ui.data_mut(|d| *d.get_persisted_mut_or(id, open_at_first));
     ui.add_space(space::XS);
-    let (rect, r) = ui.allocate_exact_size(egui::vec2(ui.available_width(), height::CONTROL), egui::Sense::click());
+    let (rect, r) = ui.allocate_exact_size(egui::vec2(ui.available_width(), super::theme::control()), egui::Sense::click());
     r.widget_info(|| egui::WidgetInfo::selected(egui::Role::DisclosureTriangle, true, open, title));
     if r.clicked() {
         open = !open;
@@ -110,10 +110,10 @@ pub const PROPERTY_KEY_WIDTH: f32 = 88.0;
 pub fn property_row(ui: &mut egui::Ui, add: impl FnOnce(&mut egui::Ui)) {
     let w = ui.available_width();
     ui.allocate_ui_with_layout(
-        egui::vec2(w, height::CONTROL),
+        egui::vec2(w, super::theme::control()),
         egui::Layout::left_to_right(egui::Align::Center),
         |ui| {
-            ui.set_min_size(egui::vec2(w, height::CONTROL));
+            ui.set_min_size(egui::vec2(w, super::theme::control()));
             ui.set_max_width(w);
             add(ui);
         },
@@ -122,7 +122,7 @@ pub fn property_row(ui: &mut egui::Ui, add: impl FnOnce(&mut egui::Ui)) {
 
 /// The name column of a property row.
 pub fn property_key(ui: &mut egui::Ui, key: &str) {
-    let (rect, r) = ui.allocate_exact_size(egui::vec2(PROPERTY_KEY_WIDTH, height::CONTROL), egui::Sense::hover());
+    let (rect, r) = ui.allocate_exact_size(egui::vec2(PROPERTY_KEY_WIDTH, super::theme::control()), egui::Sense::hover());
     let mut job = egui::text::LayoutJob::simple_singleline(key.to_owned(), Type::Body.font(), palette().text_weak);
     job.wrap = egui::text::TextWrapping::truncate_at_width(rect.width());
     let galley = ui.painter().layout_job(job);
@@ -166,7 +166,7 @@ pub fn slider_row(
 ) -> bool {
     let before = *value;
     property_row(ui, |ui| {
-        let key_rect = egui::Rect::from_min_size(ui.cursor().min, egui::vec2(PROPERTY_KEY_WIDTH, height::CONTROL));
+        let key_rect = egui::Rect::from_min_size(ui.cursor().min, egui::vec2(PROPERTY_KEY_WIDTH, super::theme::control()));
         property_key(ui, key);
         let r = ui.interact(key_rect, ui.next_auto_id().with("reset"), egui::Sense::click());
         if r.on_hover_text(format!("Double-click to reset to {}", format.show(default))).double_clicked() {
@@ -178,7 +178,7 @@ pub fn slider_row(
         let slider_w = (ui.available_width() - value_w - space::S).max(32.0);
         ui.spacing_mut().slider_width = slider_w;
         slider(ui, value, range.clone(), false);
-        ui.add_sized([value_w, height::CONTROL], |ui: &mut egui::Ui| format.field(ui, value, range));
+        ui.add_sized([value_w, super::theme::control()], |ui: &mut egui::Ui| format.field(ui, value, range));
     });
     *value != before
 }
@@ -189,7 +189,7 @@ pub fn slider(ui: &mut egui::Ui, value: &mut f32, range: std::ops::RangeInclusiv
     if !crate::form::touch(ui.ctx()) {
         return ui.add(egui::Slider::new(value, range).logarithmic(logarithmic).show_value(false).clamping(egui::SliderClamping::Never));
     }
-    let (rect, mut r) = ui.allocate_exact_size(egui::vec2(ui.spacing().slider_width, height::CONTROL), egui::Sense::click());
+    let (rect, mut r) = ui.allocate_exact_size(egui::vec2(ui.spacing().slider_width, super::theme::control()), egui::Sense::click());
     let (lo, hi) = (*range.start(), *range.end());
     let logarithmic = logarithmic && lo > 0.0;
     let part = |v: f32| (if logarithmic { (v / lo).ln() / (hi / lo).ln() } else { (v - lo) / (hi - lo) }).clamp(0.0, 1.0);
@@ -341,7 +341,7 @@ pub fn paint_text(
 
 /// A list row with an icon, a name and an optional weak note at the right end.
 pub fn text_row(ui: &mut egui::Ui, selected: bool, icon: Option<super::icon::Icon>, name: &str, note: &str) -> egui::Response {
-    let (rect, r) = row(ui, selected, height::ROW);
+    let (rect, r) = row(ui, selected, super::theme::row());
     if ui.is_rect_visible(rect) {
         let p = palette();
         let mut x = rect.left() + space::S;
@@ -366,7 +366,7 @@ pub fn text_row(ui: &mut egui::Ui, selected: bool, icon: Option<super::icon::Ico
 /// The frame of a dialog over the whole window.
 pub fn dialog_frame() -> egui::Frame {
     let p = palette();
-    egui::Frame::new().fill(p.region).stroke(egui::Stroke::new(1.0, p.outline)).corner_radius(6.0).inner_margin(space::L)
+    egui::Frame::new().fill(p.region).stroke(egui::Stroke::new(1.0, p.outline)).corner_radius(if super::theme::soft() { 18.0 } else { 6.0 }).inner_margin(space::L)
 }
 
 /// Frame for toolbars and cards that float over the viewport.
@@ -375,7 +375,7 @@ pub fn floating_frame() -> egui::Frame {
     egui::Frame::new()
         .fill(p.region)
         .stroke(egui::Stroke::new(1.0, p.hairline))
-        .corner_radius(6.0)
+        .corner_radius(super::theme::radius() + 2)
         .inner_margin(egui::Margin::same(4))
 }
 
@@ -393,7 +393,7 @@ pub fn empty_state(ui: &mut egui::Ui, icon: super::icon::Icon, title: &str, body
         ui.label(Type::Strong.text(title));
         let w = (ui.available_width() - 2.0 * space::L).clamp(80.0, 340.0);
         ui.allocate_ui_with_layout(egui::vec2(w, 0.0), egui::Layout::top_down(egui::Align::Center), |ui| {
-            ui.label(Type::Body.weak(body));
+            ui.label(Type::Body.weak(tapped(body.to_owned())));
         });
         if let Some(label) = action {
             ui.add_space(space::S);
@@ -449,7 +449,16 @@ pub fn centered_card(ui: &mut egui::Ui, rect: egui::Rect, id: &str, add: impl Fn
 
 /// Weak, small explanatory text.
 pub fn hint(ui: &mut egui::Ui, text: impl Into<String>) -> egui::Response {
-    ui.add(egui::Label::new(Type::Caption.weak(text)).wrap())
+    ui.add(egui::Label::new(Type::Caption.weak(tapped(text.into()))).wrap())
+}
+
+/// One taps on a phone, and clicks elsewhere.
+fn tapped(text: String) -> String {
+    if super::theme::soft() && text.to_lowercase().contains("click") {
+        text.replace("Click", "Tap").replace("click", "tap")
+    } else {
+        text
+    }
 }
 
 /// Single-line search box with a magnifier and a clear button. Returns true when the text
@@ -468,19 +477,24 @@ pub fn search_field_id(
 ) -> bool {
     let p = palette();
     let width = width.max(60.0);
-    let (rect, _) = ui.allocate_exact_size(egui::vec2(width, height::CONTROL), egui::Sense::hover());
+    let (rect, _) = ui.allocate_exact_size(egui::vec2(width, super::theme::control()), egui::Sense::hover());
     let mut changed = false;
     let mut child = ui.new_child(egui::UiBuilder::new().max_rect(rect));
     let right = if text.is_empty() { 6 } else { 24 };
+    // The text in the middle of the field, whatever its height.
+    let over = ((rect.height() - 17.0) * 0.5) as i8;
     let mut edit = egui::TextEdit::singleline(text)
         .hint_text(hint_text)
-        .margin(egui::Margin { left: 26, right, top: 4, bottom: 3 })
+        .margin(egui::Margin { left: 26, right, top: over + 1, bottom: over })
         .desired_width(width);
     if let Some(id) = id {
         edit = edit.id(id);
     }
     let r = child.add_sized(rect.size(), edit);
     changed |= r.changed();
+    if super::theme::soft() && !r.has_focus() {
+        child.painter().rect_stroke(rect, super::theme::radius(), egui::Stroke::new(1.0, p.hairline), egui::StrokeKind::Inside);
+    }
     let mag = egui::Rect::from_center_size(egui::pos2(rect.left() + 14.0, rect.center().y), egui::vec2(13.0, 13.0));
     super::icon::paint_icon(child.painter(), mag, super::icon::Icon::Search, p.text_weak);
     if !text.is_empty() {
@@ -508,8 +522,9 @@ pub fn segmented<T: Copy + PartialEq>(ui: &mut egui::Ui, current: &mut T, option
     let natural: f32 = galleys.iter().map(|g| g.size().x + 18.0).sum();
     let width = natural.min(ui.available_width().max(40.0));
     let squeeze = width / natural;
-    let (rect, _) = ui.allocate_exact_size(egui::vec2(width, height::CONTROL), egui::Sense::hover());
-    ui.painter().rect_filled(rect, 4.0, p.inset);
+    let (rect, _) = ui.allocate_exact_size(egui::vec2(width, ui.spacing().interact_size.y), egui::Sense::hover());
+    ui.painter().rect_filled(rect, super::theme::radius(), p.inset);
+    let round = super::theme::radius() - 1;
     let mut x = rect.left();
     for (i, ((value, label), galley)) in options.iter().zip(galleys).enumerate() {
         let w = (galley.size().x + 18.0) * squeeze;
@@ -519,12 +534,12 @@ pub fn segmented<T: Copy + PartialEq>(ui: &mut egui::Ui, current: &mut T, option
         let selected = *current == *value;
         r.widget_info(|| egui::WidgetInfo::selected(egui::Role::RadioButton, true, selected, *label));
         if selected {
-            ui.painter().rect_filled(cell.shrink(2.0), 3.0, p.select_bg);
+            ui.painter().rect_filled(cell.shrink(2.0), round, p.select_bg);
         } else if r.hovered() {
-            ui.painter().rect_filled(cell.shrink(2.0), 3.0, p.widget);
+            ui.painter().rect_filled(cell.shrink(2.0), round, p.widget);
         }
         if r.has_focus() {
-            ui.painter().rect_stroke(cell.shrink(1.0), 3.0, egui::Stroke::new(1.5, p.focus), egui::StrokeKind::Inside);
+            ui.painter().rect_stroke(cell.shrink(1.0), round, egui::Stroke::new(1.5, p.focus), egui::StrokeKind::Inside);
         }
         let ink = if selected || r.hovered() { p.text } else { p.text_weak };
         let pos = cell.center() - galley.size() * 0.5;
@@ -544,7 +559,7 @@ pub fn toggle_switch(ui: &mut egui::Ui, name: &str, on: &mut bool) -> egui::Resp
 
 /// `label ........ [switch]`; the whole row toggles. Returns true when toggled.
 pub fn toggle_row(ui: &mut egui::Ui, label: &str, on: &mut bool) -> bool {
-    let (rect, r) = ui.allocate_exact_size(egui::vec2(ui.available_width(), height::CONTROL), egui::Sense::click());
+    let (rect, r) = ui.allocate_exact_size(egui::vec2(ui.available_width(), super::theme::control()), egui::Sense::click());
     paint_text(ui.painter(), rect.left_center(), label, Type::Body.font(), palette().text, rect.width() - 40.0);
     let track = egui::Rect::from_min_size(egui::pos2(rect.right() - 30.0, rect.center().y - 8.0), egui::vec2(30.0, 16.0));
     flip(ui, track, r, label, on).changed()

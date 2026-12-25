@@ -40,19 +40,85 @@ fn a_finger_scrolls_the_lists() {
     w.app.actions.push(Action::Go(Section::World));
     w.settle();
     let level = w.app.session.project.scene().level.clone();
-    let row = w.find("No level").expect("the first row");
-    swipe(&mut w, row, row - egui::vec2(0.0, 160.0));
-    let now = w.find("No level");
-    assert!(now.is_none_or(|n| n.y < row.y - 100.0), "from {row:?} to {now:?}");
+    let card = w.find("Dawn Cave").expect("a card");
+    swipe(&mut w, card, card - egui::vec2(0.0, 160.0));
+    let now = w.find("Dawn Cave");
+    assert!(now.is_none_or(|n| n.y < card.y - 100.0), "from {card:?} to {now:?}");
     assert_eq!(w.app.session.project.scene().level, level, "the swipe opened a level");
 
     // The closet begins with buttons and goes on with tiles.
     w.app.actions.push(Action::Go(Section::Avatar));
     w.settle();
+    w.tab("Closet");
+    w.wait(15);
     let tile = w.find("Capes").expect("a kind of clothes");
-    swipe(&mut w, tile, tile - egui::vec2(0.0, 120.0));
+    let from = tile + egui::vec2(0.0, 150.0);
+    swipe(&mut w, from, from - egui::vec2(0.0, 120.0));
     let now = w.find("Capes");
     assert!(now.is_none_or(|n| n.y < tile.y - 80.0), "from {tile:?} to {now:?}");
+}
+
+/// The way back on a phone, one thing at a time: the open panel, the page behind "More", the
+/// section, and only then the app.
+#[test]
+fn back_closes_what_is_open() {
+    let Some(mut w) = Window::open("small-back", SIZES[0].1) else { return };
+    touch(&mut w);
+    w.app.actions.push(Action::Go(Section::Avatar));
+    w.settle();
+    let back = |w: &mut Window| {
+        let ctx = w.ctx.clone();
+        if w.app.back(&ctx) {
+            w.press(egui::Key::Escape, egui::Modifiers::NONE);
+        }
+        w.wait(20);
+    };
+    let nav = w.find("Film").expect("the bar");
+    w.tab("Closet");
+    w.wait(20);
+    assert!(w.app.shell.sheet && w.find("Film").is_none(), "the panel has the room of the bar");
+    back(&mut w);
+    assert!(!w.app.shell.sheet);
+    assert_eq!(w.find("Film"), Some(nav));
+    w.hit("More");
+    assert!(w.find("Preferences").is_some());
+    back(&mut w);
+    assert!(w.find("Preferences").is_none() && w.app.section == Section::Avatar);
+    // A section behind it opens and is left again.
+    w.hit("More");
+    w.hit("Animate");
+    w.wait(3);
+    assert!(w.app.section == Section::Animate && w.find("Preferences").is_none());
+}
+
+/// World begins with places, a thing that was put down can be worked on where it is, and walking
+/// has the whole screen.
+#[test]
+fn world_works_with_one_thumb() {
+    let Some(mut w) = Window::open("small-world", [320.0, 693.0]) else { return };
+    touch(&mut w);
+    w.app.actions.push(Action::Go(Section::World));
+    w.settle();
+    w.hit("Empty studio");
+    w.wait(3);
+    assert!(w.find("Empty studio").is_none() && w.find("Avatar").is_some());
+    let name = w.app.lib.stage_meshes.first().expect("something to place").name.clone();
+    w.app.actions.push(Action::PlaceProp(name));
+    w.wait(5);
+    assert_eq!(w.app.session.project.scene().props.len(), 1);
+    w.hit("Move");
+    w.hit("Copy");
+    assert_eq!(w.app.session.project.scene().props.len(), 2);
+    w.hit("Delete");
+    assert_eq!(w.app.session.project.scene().props.len(), 1);
+    assert!(w.find("Move").is_none(), "nothing is selected any more");
+    w.hit("Walk and fly as the kid");
+    w.wait(3);
+    assert!(w.app.stage.walk.is_some());
+    assert!(w.find("Avatar").is_none() && w.tabs().is_empty(), "nothing but the world");
+    w.hit("Stop walking");
+    w.wait(3);
+    assert!(w.app.stage.walk.is_none() && w.find("Avatar").is_some());
 }
 
 /// What the export window is for can be reached on a phone, both ways up.
@@ -90,6 +156,82 @@ fn pictures_of_small_screens() {
             w.shot(&format!("{name}-{}", s.title()));
         }
     }
+}
+
+/// What a phone held upright shows on the way through the app: `TOYBOX_SHOT_DIR`.
+#[test]
+#[ignore = "makes pictures to look at"]
+fn pictures_of_the_way_through() {
+    let Some(mut w) = Window::open("small-way", [320.0, 693.0]) else { return };
+    w.ctx.set_pixels_per_point(2.0);
+    touch(&mut w);
+    w.app.actions.push(Action::Go(Section::Avatar));
+    w.settle();
+    let shot = |w: &mut Window, name: &str| {
+        w.wait(15);
+        w.settle();
+        w.pictures();
+        w.shot(&format!("way-{name}"));
+    };
+    shot(&mut w, "1-avatar");
+    w.tab("Closet");
+    shot(&mut w, "2-closet");
+    w.tab("Emotes");
+    shot(&mut w, "3-emotes");
+    w.hit("Close");
+    w.hit("Walk and fly as the kid");
+    shot(&mut w, "4-walk");
+    w.hit("Stop walking");
+    w.wait(5);
+    w.hit("Camera angles and lens");
+    shot(&mut w, "5-camera");
+    w.press(egui::Key::Escape, egui::Modifiers::NONE);
+    w.app.actions.push(Action::Go(Section::World));
+    shot(&mut w, "6-places");
+    w.app.actions.push(Action::UseLevel("CandleSpace".into()));
+    w.settle();
+    shot(&mut w, "7-home");
+    w.tab("Items");
+    shot(&mut w, "8-items");
+    w.hit("Close");
+    w.wait(15);
+    w.click([160.0, 330.0]);
+    shot(&mut w, "9-tapped");
+    w.tab("Levels");
+    shot(&mut w, "a-levels");
+    w.hit("Close");
+    w.wait(15);
+    w.hit("More");
+    shot(&mut w, "b-more");
+    let rest = [
+        (Section::Avatar, &["Outfit", "Capture", "Style", "Playback"][..]),
+        (Section::World, &["Scene", "Capture", "Cut scenes", "Emotes"][..]),
+        (Section::Music, &["Instruments", "Sheets", "Sheet", "MIDI", "Timeline"][..]),
+    ];
+    for (section, tools) in rest {
+        w.app.actions.push(Action::Go(section));
+        w.app.shell.close_more(section);
+        w.frames(3);
+        for name in tools {
+            tool(&mut w, name);
+            shot(&mut w, &format!("c-{}-{name}", section.title()));
+        }
+    }
+}
+
+/// Opens a panel, sliding the row of tools until it is in reach.
+fn tool(w: &mut Window, name: &str) {
+    for _ in 0..12 {
+        let at = w.seek(name, |r| r == egui::Role::Tab).unwrap_or_else(|| panic!("no tool {name}"));
+        if (20.0..300.0).contains(&at.x) {
+            return w.click(at);
+        }
+        w.point([160.0, at.y]);
+        let by = (160.0 - at.x).clamp(-160.0, 160.0);
+        w.event(egui::Event::MouseWheel { unit: egui::MouseWheelUnit::Point, delta: egui::vec2(by, 0.0), phase: egui::TouchPhase::Move, modifiers: egui::Modifiers::NONE, source: egui::MouseWheelSource::Wheel });
+        w.wait(20);
+    }
+    panic!("{name} stays out of reach");
 }
 
 /// Every panel of every section with something open in it, and the app's own windows, upright and
@@ -137,7 +279,7 @@ fn pictures_of_every_panel_on_a_phone() {
                 }
                 let Some(&at) = w.tabs().get(i) else { break };
                 // The open one would close.
-                if i > 0 {
+                if i > 0 || !w.app.shell.sheet {
                     w.click(at);
                 }
                 w.settle();

@@ -196,9 +196,9 @@ fn look(ui: &mut egui::Ui, lib: &mut Library, c: &AssetCatalog, s: &OutfitSugges
     let (r, resp) = ui.allocate_exact_size(vec2(ui.available_width(), 84.0), Sense::click());
     resp.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, format!("Wear {} ({})", s.title, at + 1)));
     let fill = if resp.hovered() { p.widget_hover } else { p.widget };
-    ui.painter().rect_filled(r, theme::RADIUS, fill);
+    ui.painter().rect_filled(r, theme::radius(), fill);
     if resp.has_focus() {
-        ui.painter().rect_stroke(r, theme::RADIUS, Stroke::new(1.5, p.focus), egui::StrokeKind::Inside);
+        ui.painter().rect_stroke(r, theme::radius(), Stroke::new(1.5, p.focus), egui::StrokeKind::Inside);
     }
     let x = r.left() + space::S;
     let room = r.width() - 2.0 * space::S;

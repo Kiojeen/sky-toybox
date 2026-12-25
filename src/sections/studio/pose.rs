@@ -147,7 +147,7 @@ fn map(ui: &mut egui::Ui, pose: &mut CustomPoseState) {
     let (area, r) = ui.allocate_exact_size(vec2(w, 232.0), Sense::click());
     r.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Image, true, "Joints"));
     let paint = ui.painter_at(area);
-    paint.rect_filled(area, theme::RADIUS, p.inset);
+    paint.rect_filled(area, theme::radius(), p.inset);
     let body = Rect::from_center_size(area.center(), vec2(212.0, 224.0));
     let at = |x: f32, y: f32| pos2(body.left() + x * body.width(), body.top() + y * body.height());
     let soft = p.text_weak.gamma_multiply(0.16);

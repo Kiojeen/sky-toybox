@@ -7,7 +7,7 @@ use crate::core::Cx;
 use egui::{Color32, Sense, Stroke, vec2};
 use ui::icon::{Icon, icon_text_button};
 use ui::palette;
-use ui::theme::{height, space};
+use ui::theme::{space};
 use ui::widgets::{ValueFormat, hint, property_with, section_label, segmented, slider_row, toggle_row};
 
 const GROUNDS: [(&str, Color32); 4] =
@@ -98,7 +98,7 @@ impl Textures {
 /// A disc to drag the light on: the middle is straight on, the rim is flat along the surface.
 fn light_pad(ui: &mut egui::Ui, az: &mut f32, el: &mut f32) {
     let p = palette();
-    let side = height::ROW * 3.0;
+    let side = ui::theme::row() * 3.0;
     let (rect, resp) = ui.allocate_exact_size(vec2(side, side), Sense::click_and_drag());
     resp.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Slider, true, "Light direction"));
     let (c, r) = (rect.center(), side * 0.5 - 2.0);

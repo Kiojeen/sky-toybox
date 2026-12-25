@@ -40,6 +40,10 @@ pub struct Closet {
     dyeable: bool,
     pub hidden: bool,
     order: Order,
+    /// The search is open, on a phone.
+    searching: bool,
+    /// It was opened just now, and wants the keyboard.
+    begins: bool,
     shown: Option<(Filter, usize, Vec<usize>)>,
     seasons: Option<(usize, Vec<String>)>,
 }
@@ -53,6 +57,8 @@ impl Default for Closet {
             dyeable: false,
             hidden: false,
             order: Order::default(),
+            searching: false,
+            begins: false,
             shown: None,
             seasons: None,
         }
@@ -92,9 +98,24 @@ impl Closet {
             super::waiting(ui, cx);
             return;
         };
-        self.slots(ui, cx);
-        ui.add_space(space::XS);
-        self.filters(ui, &c);
+        // In a sheet the head has the buttons, and the list all of the height.
+        let sheet = ui::form::has_head();
+        if sheet {
+            if self.searching {
+                let id = egui::Id::unique("closet-search");
+                let width = ui.available_width();
+                search_field_id(ui, &mut self.text, "Search this kind", Some(id), width);
+                if std::mem::take(&mut self.begins) {
+                    ui.memory_mut(|m| m.request_focus(id));
+                }
+                ui.add_space(space::XS);
+            }
+            self.chips(ui, cx);
+        } else {
+            self.slots(ui, cx);
+            ui.add_space(space::XS);
+            self.filters(ui, &c);
+        }
         let ids = self.find(&c).to_vec();
         let n = ids.len();
         let (worn, dye) = match cx.session.project.kid() {
@@ -110,7 +131,7 @@ impl Closet {
             return;
         }
         let mut pick = None;
-        tiles::grid(ui, "closet", n, 66.0, 1.0, |ui, i, size| {
+        tiles::grid(ui, "closet", n, if sheet { 88.0 } else { 66.0 }, if sheet { 0.86 } else { 1.0 }, |ui, i, size| {
             let item = &c.items[ids[i]];
             let on = worn == Some(item.id);
             let t = Tile {
@@ -145,9 +166,9 @@ impl Closet {
                     let on = self.slot == slot;
                     resp.widget_info(|| egui::WidgetInfo::selected(egui::Role::Tab, true, on, slot.label()));
                     let fill = if on { p.select_bg } else if resp.hovered() { p.widget_hover } else { p.widget };
-                    ui.painter().rect_filled(r, theme::RADIUS, fill);
+                    ui.painter().rect_filled(r, theme::radius(), fill);
                     if resp.has_focus() {
-                        ui.painter().rect_stroke(r, theme::RADIUS, egui::Stroke::new(1.5, p.focus), egui::StrokeKind::Inside);
+                        ui.painter().rect_stroke(r, theme::radius(), egui::Stroke::new(1.5, p.focus), egui::StrokeKind::Inside);
                     }
                     let ink = if on || resp.hovered() { p.text } else { p.text_weak };
                     if let Some(i) = cx.lib.icons.get(ui.ctx(), slot_icon(slot), 22.0) {
@@ -162,7 +183,62 @@ impl Closet {
         }
     }
 
-    fn filters(&mut self, ui: &mut egui::Ui, c: &Arc<AssetCatalog>) {
+    /// The slots in one row that slides sideways.
+    fn chips(&mut self, ui: &mut egui::Ui, cx: &mut Cx) {
+        ui::form::bar(ui, "slots", |ui| {
+            ui.spacing_mut().item_spacing.x = 6.0;
+            for slot in OutfitSlot::ALL {
+                let on = self.slot == slot;
+                let r = tiles::chip(ui, slot.label(), on, |ui, at, ink| {
+                    if let Some(i) = cx.lib.icons.get(ui.ctx(), slot_icon(slot), 20.0) {
+                        i.paint(ui.painter(), at, ink);
+                    }
+                });
+                if r.clicked() {
+                    self.slot = slot;
+                    r.scroll_to_me(None);
+                }
+            }
+        });
+        ui.add_space(space::XS);
+    }
+
+    /// The closet's buttons in the head of its sheet, and the kids where there are several.
+    pub fn head(&mut self, ui: &mut egui::Ui, cx: &mut Cx) -> Option<Quick> {
+        let mut out = None;
+        let c = cx.lib.outfits.clone();
+        ui::form::in_head(ui, |ui| {
+            if icon_button(ui, Icon::ToStart, "Back to the starter outfit").clicked() {
+                out = Some(Quick::Starter);
+            }
+            if icon_button(ui, Icon::Dice, "Surprise me: a random outfit, sometimes tidy, often wild").clicked() {
+                out = Some(Quick::Dice);
+            }
+            if let Some(c) = &c {
+                self.list_seasons(c);
+                self.filter_button(ui);
+            }
+            if ui::icon::icon_toggle(ui, self.searching, Icon::Search, "Search").clicked() {
+                self.searching = !self.searching;
+                self.begins = self.searching;
+                self.text.clear();
+            }
+        });
+        let scene = cx.session.project.scene_mut();
+        if scene.kids.len() > 1 {
+            ui::form::bar(ui, "kids", |ui| {
+                for k in &scene.kids {
+                    if tiles::chip(ui, &k.name, k.id == scene.active, |ui, at, ink| ui::icon::paint_icon(ui.painter(), at, Icon::Kid, ink)).clicked() {
+                        scene.active = k.id;
+                    }
+                }
+            });
+            ui.add_space(space::XS);
+        }
+        out
+    }
+
+    fn list_seasons(&mut self, c: &Arc<AssetCatalog>) {
         if self.seasons.as_ref().is_none_or(|(at, _)| *at != Arc::as_ptr(c) as usize) {
             let mut s: Vec<_> = c.items.iter().map(|i| (season_sort_key(&i.raw.season, &i.season_label), i.season_label.clone())).collect();
             s.sort();
@@ -175,27 +251,36 @@ impl Closet {
             }
             self.seasons = Some((Arc::as_ptr(c) as usize, names));
         }
+    }
+
+    fn filters(&mut self, ui: &mut egui::Ui, c: &Arc<AssetCatalog>) {
+        self.list_seasons(c);
         ui.horizontal(|ui| {
             let width = ui.available_width() - ui::icon::icon_side(ui.ctx()) - space::S;
             search_field_id(ui, &mut self.text, "Search", Some(egui::Id::unique("closet-search")), width);
-            let active = self.season.is_some() || self.dyeable || self.hidden || self.order != Order::Season;
-            let b = ui::icon::icon_toggle(ui, active, Icon::Filter, "Season, dyes and order");
-            egui::Popup::menu(&b).close_behavior(egui::PopupCloseBehavior::CloseOnClickOutside).show(|ui| {
-                ui.set_width(240.0);
-                ui.label(Type::Caption.weak("Order"));
-                segmented(ui, &mut self.order, &[(Order::Season, "Season"), (Order::Colour, "Colour"), (Order::Name, "Name")]);
-                ui.add_space(space::XS);
-                ui.label(Type::Caption.weak("Season"));
-                egui::ComboBox::from_id_salt("season").width(240.0).height(420.0).selected_text(self.season.as_deref().unwrap_or("Every season")).show_ui(ui, |ui| {
-                    ui.selectable_value(&mut self.season, None, "Every season");
-                    for s in self.seasons.iter().flat_map(|(_, s)| s) {
-                        ui.selectable_value(&mut self.season, Some(s.clone()), s);
-                    }
-                });
-                ui.add_space(space::XS);
-                toggle_row(ui, "Only pieces that take dye", &mut self.dyeable);
-                toggle_row(ui, "Pieces the game hides", &mut self.hidden);
+            self.filter_button(ui);
+        });
+    }
+
+    /// Opens the seasons, the order and what is left out.
+    fn filter_button(&mut self, ui: &mut egui::Ui) {
+        let active = self.season.is_some() || self.dyeable || self.hidden || self.order != Order::Season;
+        let b = ui::icon::icon_toggle(ui, active, Icon::Filter, "Season, dyes and order");
+        egui::Popup::menu(&b).close_behavior(egui::PopupCloseBehavior::CloseOnClickOutside).show(|ui| {
+            ui.set_width(240.0);
+            ui.label(Type::Caption.weak("Order"));
+            segmented(ui, &mut self.order, &[(Order::Season, "Season"), (Order::Colour, "Colour"), (Order::Name, "Name")]);
+            ui.add_space(space::XS);
+            ui.label(Type::Caption.weak("Season"));
+            egui::ComboBox::from_id_salt("season").width(240.0).height(420.0).selected_text(self.season.as_deref().unwrap_or("Every season")).show_ui(ui, |ui| {
+                ui.selectable_value(&mut self.season, None, "Every season");
+                for s in self.seasons.iter().flat_map(|(_, s)| s) {
+                    ui.selectable_value(&mut self.season, Some(s.clone()), s);
+                }
             });
+            ui.add_space(space::XS);
+            toggle_row(ui, "Only pieces that take dye", &mut self.dyeable);
+            toggle_row(ui, "Pieces the game hides", &mut self.hidden);
         });
     }
 

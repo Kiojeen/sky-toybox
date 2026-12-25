@@ -412,7 +412,7 @@ fn speed_row(ui: &mut egui::Ui, log: &mut f32, stops: std::ops::RangeInclusive<f
         ui.add(egui::Slider::new(log, stops.clone()).show_value(false));
         let mut v = log.exp2();
         let field = ValueFormat::unit(1, " m/s").drag(&mut v, SPEED);
-        if ui.add_sized([58.0, ui::theme::height::CONTROL], field).changed() {
+        if ui.add_sized([58.0, ui::theme::control()], field).changed() {
             *log = v.max(*SPEED.start()).log2();
         }
     });

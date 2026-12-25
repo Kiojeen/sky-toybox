@@ -10,7 +10,7 @@ use egui::Color32;
 use data::kid::anim::{AnimBrowserItem, AnimCategory, own_id};
 use film::ClipRef;
 use ui::icon::Icon;
-use ui::theme::{Type, height, space};
+use ui::theme::{Type, space};
 use ui::widgets::{empty_state, search_field_id};
 use ui::palette;
 use ui::widgets::segmented;
@@ -304,7 +304,7 @@ impl Emotes {
             let from = if list == List::Known { &anims.curated_browser_items } else { items };
             at.into_iter().filter_map(|i| from.get(i)).collect()
         };
-        let footer = height::CONTROL;
+        let footer = ui::theme::control();
         let mut list = |ui: &mut egui::Ui| {
             if searching {
                 let found = of(&look, List::Found);
@@ -631,7 +631,7 @@ fn fold_heading(ui: &mut egui::Ui, title: &str, n: usize, open_at_first: bool) -
     let id = ui.make_persistent_id(("emote-group", title));
     let mut open = ui.data_mut(|d| *d.get_persisted_mut_or(id, open_at_first));
     ui.add_space(space::S);
-    let (rect, r) = ui.allocate_exact_size(egui::vec2(ui.available_width(), height::CONTROL), egui::Sense::click());
+    let (rect, r) = ui.allocate_exact_size(egui::vec2(ui.available_width(), ui::theme::control()), egui::Sense::click());
     let name = format!("{title} ({n})");
     r.widget_info(|| egui::WidgetInfo::selected(egui::Role::DisclosureTriangle, true, open, &name));
     if r.clicked() {

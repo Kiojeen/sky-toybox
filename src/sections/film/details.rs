@@ -8,7 +8,7 @@ use crate::stage::clips;
 use film::camera::{CameraKey, Ease, Hold, Lens};
 use film::{Aspect, FocusOn, Join, Shot, SoundSource, TitlePlace, TitleStyle};
 use ui::icon::{Icon, icon_button, icon_text_button, icon_text_toggle, icon_toggle};
-use ui::theme::{Type, height, space};
+use ui::theme::{Type, space};
 use ui::widgets::{StatusKind, ValueFormat, empty_state, hint, property, property_with, scroll_body, section_label, segmented, slider_row, status_box, text_row, toggle_row};
 
 const SECS: ValueFormat = ValueFormat::unit(2, " s");
@@ -25,7 +25,7 @@ fn name_field(ui: &mut egui::Ui, name: &mut String) {
 }
 
 fn secs_row(ui: &mut egui::Ui, key: &str, v: &mut f32, least: f32, most: f32) -> bool {
-    property_with(ui, key, |ui| ui.add_sized([72.0, height::CONTROL], SECS.drag(v, least..=most).speed(0.02))).changed()
+    property_with(ui, key, |ui| ui.add_sized([72.0, ui::theme::control()], SECS.drag(v, least..=most).speed(0.02))).changed()
 }
 
 /// Lens, blur, focus and tilt. `focus` is the shot's scene and the kid it keeps sharp. True when
@@ -269,8 +269,8 @@ impl Film {
         let mut pick = None;
         for k in &scene.kids {
             let mut hidden = shot.hides(k.id);
-            ui.allocate_ui_with_layout(egui::vec2(ui.available_width(), height::ROW), egui::Layout::left_to_right(egui::Align::Center), |ui| {
-                ui.set_min_height(height::ROW);
+            ui.allocate_ui_with_layout(egui::vec2(ui.available_width(), ui::theme::row()), egui::Layout::left_to_right(egui::Align::Center), |ui| {
+                ui.set_min_height(ui::theme::row());
                 if icon_toggle(ui, false, if hidden { Icon::EyeClosed } else { Icon::Eye }, "In this shot").clicked() {
                     hidden = !hidden;
                     shot.role_mut(k.id).hidden = hidden;

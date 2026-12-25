@@ -11,7 +11,7 @@ use std::collections::HashMap;
 use egui::{Align2, Key, Modifiers, Rect, Sense, pos2, vec2};
 use data::kid::anim::AnimBrowserItem;
 use ui::icon::{Icon, paint_icon};
-use ui::theme::{Type, height, space};
+use ui::theme::{Type, space};
 use ui::widgets::{floating_frame, search_field_id};
 use ui::{palette, theme};
 
@@ -135,7 +135,7 @@ pub fn show(app: &mut App, ctx: &egui::Context, body: Rect) {
                 s.fresh = false;
             }
             ui.add_space(space::XS);
-            let tall = (ROWS * height::ROW).min(body.height() - 160.0);
+            let tall = (ROWS * ui::theme::row()).min(body.height() - 160.0);
             egui::ScrollArea::vertical().max_height(tall).min_scrolled_height(tall).auto_shrink([false, true]).show(ui, |ui| {
                 ui.spacing_mut().item_spacing.y = 0.0;
                 if s.hits.is_empty() {
@@ -178,10 +178,10 @@ pub fn show(app: &mut App, ctx: &egui::Context, body: Rect) {
 
 fn line(ui: &mut egui::Ui, hit: &Hit, on: bool) -> egui::Response {
     let p = palette();
-    let (r, resp) = ui.allocate_exact_size(vec2(ui.available_width(), height::ROW), Sense::click());
+    let (r, resp) = ui.allocate_exact_size(vec2(ui.available_width(), ui::theme::row()), Sense::click());
     resp.widget_info(|| egui::WidgetInfo::selected(egui::Role::Button, true, on, &hit.name));
     if on {
-        ui.painter().rect_filled(r, theme::RADIUS, p.select_bg);
+        ui.painter().rect_filled(r, theme::radius(), p.select_bg);
     }
     paint_icon(ui.painter(), Rect::from_center_size(pos2(r.left() + 16.0, r.center().y), vec2(16.0, 16.0)), hit.icon, if on { p.text } else { p.text_weak });
     let note = ui.painter().text(pos2(r.right() - space::S, r.center().y), Align2::RIGHT_CENTER, &hit.note, Type::Caption.font(), p.text_weak);

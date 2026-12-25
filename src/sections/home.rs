@@ -140,7 +140,7 @@ impl Home {
         let name = path.file_stem().unwrap_or_default().to_string_lossy().into_owned();
         resp.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, &name));
         if resp.hovered() || resp.has_focus() {
-            ui.painter().rect_filled(r, theme::RADIUS, p.widget_hover);
+            ui.painter().rect_filled(r, theme::radius(), p.widget_hover);
         }
         let pic = Rect::from_min_size(r.min + vec2(4.0, 4.0), vec2(85.0, 48.0));
         ui.painter().rect_filled(pic, 3.0, p.inset);
@@ -236,12 +236,12 @@ impl Home {
                     let (r, resp) = ui.allocate_exact_size(pic + vec2(0.0, 22.0), Sense::click());
                     resp.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, &l.title));
                     let face = Rect::from_min_size(r.min, pic);
-                    ui.painter().rect_filled(face, theme::RADIUS, p.inset);
+                    ui.painter().rect_filled(face, theme::radius(), p.inset);
                     if let Some(t) = self.thumbs.get(ui.ctx(), &level_key(&l.id)) {
-                        egui::Image::new(&t).corner_radius(theme::RADIUS).paint_at(ui, face);
+                        egui::Image::new(&t).corner_radius(theme::radius()).paint_at(ui, face);
                     }
                     if resp.hovered() || resp.has_focus() {
-                        ui.painter().rect_stroke(face, theme::RADIUS, Stroke::new(2.0, p.accent), egui::StrokeKind::Inside);
+                        ui.painter().rect_stroke(face, theme::radius(), Stroke::new(2.0, p.accent), egui::StrokeKind::Inside);
                     }
                     paint_text(ui.painter(), pos2(r.left(), r.bottom() - 9.0), &l.title, Type::Caption.font(), p.text_weak, w);
                     if resp.on_hover_text(format!("Visit {}", l.title)).clicked() {
@@ -337,7 +337,7 @@ fn section(ui: &mut egui::Ui, s: Section, w: f32, starts: Vec<(&'static str, Vec
     resp.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, s.title()));
     let inner = r.shrink2(vec2(0.0, 4.0));
     if resp.hovered() || resp.has_focus() {
-        ui.painter().rect_filled(inner, theme::RADIUS, p.widget_hover.gamma_multiply(0.6));
+        ui.painter().rect_filled(inner, theme::radius(), p.widget_hover.gamma_multiply(0.6));
     }
     // On a phone's width the words need the room more than the icon does.
     let side = if w < 420.0 { 46.0 } else { 64.0 };

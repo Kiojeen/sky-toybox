@@ -174,7 +174,7 @@ impl Sets {
         let p = palette();
         if ui.is_rect_visible(rect) {
             let pic = Rect::from_min_size(rect.min + vec2(4.0, 4.0), vec2(100.0, SET_ROW - 8.0));
-            ui.painter().rect_filled(pic, theme::RADIUS, p.inset);
+            ui.painter().rect_filled(pic, theme::radius(), p.inset);
             if let Some(t) = self.pictures.get(&n.to_string()) {
                 ui.painter().image(t.id(), pic, Rect::from_min_max(pos2(0.0, 0.0), pos2(1.0, 1.0)), Color32::WHITE);
             }

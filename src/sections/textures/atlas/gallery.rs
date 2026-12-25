@@ -12,7 +12,7 @@ use egui::{Align, Color32, Layout, Rect, Sense, Stroke, StrokeKind, UiBuilder, V
 use std::sync::Arc;
 use ui::icon::{Icon, icon_text_button, paint_icon, primary_button};
 use ui::palette;
-use ui::theme::{RADIUS, Type, space};
+use ui::theme::{Type, radius, space};
 use ui::widgets::{count, empty_state, hint, paint_text, row, search_field_id, section_label};
 
 /// Finds the small picture of a texture or sprite by its key, or asks for it.
@@ -294,7 +294,7 @@ fn card(ui: &mut egui::Ui, w: f32, name: &str, note: &str, strong: bool, t: Opti
     }
     let hot = r.hovered() || r.has_focus();
     let edge = if hot { p.accent } else { p.hairline };
-    ui.painter().rect(rect, RADIUS, if hot { p.widget_hover } else { p.region }, Stroke::new(1.0, edge), StrokeKind::Inside);
+    ui.painter().rect(rect, radius(), if hot { p.widget_hover } else { p.region }, Stroke::new(1.0, edge), StrokeKind::Inside);
     let cell = Rect::from_min_size(rect.min + Vec2::splat(6.0), Vec2::splat(w - 12.0));
     // The same in every theme, and between the white icons and the black masks.
     ui.painter().rect_filled(cell, 2.0, Color32::from_gray(54));

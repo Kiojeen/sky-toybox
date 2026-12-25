@@ -13,7 +13,7 @@ use data::game::texture::decode::{self, TexCache};
 use data::game::texture::edits::Rgba;
 use data::game::texture::save::{self, ChannelChoice, MipChoice, NameParts, Options};
 use ui::icon::{Icon, icon_button, icon_text_button, primary_button};
-use ui::theme::{Type, height, space};
+use ui::theme::{Type, space};
 use ui::widgets::{StatusKind, empty_state, hint, property_row, property_with, section_label, segmented, status_box, toggle_row};
 use std::path::{Path, PathBuf};
 
@@ -296,13 +296,13 @@ impl Textures {
             egui::Popup::menu(&r).show(|ui| {
                 ui.set_min_width(260.0);
                 for (token, what) in save::TEMPLATE_TOKENS {
-                    if ui.add(egui::Button::new(*what).shortcut_text(*token).min_size(vec2(260.0, height::CONTROL))).clicked() {
+                    if ui.add(egui::Button::new(*what).shortcut_text(*token).min_size(vec2(260.0, ui::theme::control()))).clicked() {
                         t.push_str(token);
                         ui.close();
                     }
                 }
                 ui.separator();
-                if ui.add(egui::Button::new("Back to the usual name").min_size(vec2(260.0, height::CONTROL))).clicked() {
+                if ui.add(egui::Button::new("Back to the usual name").min_size(vec2(260.0, ui::theme::control()))).clicked() {
                     *t = save::DEFAULT_TEMPLATE.into();
                     ui.close();
                 }

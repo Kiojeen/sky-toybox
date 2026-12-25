@@ -17,6 +17,7 @@ pub mod detail;
 mod film_replay;
 pub mod focus;
 pub(crate) mod gizmo;
+mod hand;
 mod indoors;
 pub mod level;
 mod menu;
@@ -91,6 +92,14 @@ pub struct Stage {
     fingers: fingers::Fingers,
     /// On a phone only the tools for looking are shown.
     pub few_tools: bool,
+    /// The part of the view that is free of other controls, for this frame.
+    pub room: Option<egui::Rect>,
+    /// What is selected was tapped, so that the view of a phone says what can be done with it.
+    pub touched: bool,
+    /// The selection that was last looked at for that.
+    offered: Selection,
+    /// The panel of the selected thing was asked for on the view.
+    pub details: bool,
     /// The window is a phone held upright, where the tools lie over the top of the view.
     pub narrow: bool,
     /// What the kid on the move shows and sounds like.
@@ -225,6 +234,10 @@ impl Stage {
             fly: false,
             fingers: Default::default(),
             few_tools: false,
+            room: None,
+            touched: false,
+            offered: Selection::Kid,
+            details: false,
             narrow: false,
             overlays: true,
             presets: maps::builtin_map_presets(),
@@ -280,9 +293,9 @@ impl Stage {
             self.camera = self.cameras.remove(&scene.id).unwrap_or_else(|| {
                 let mut c = camera_of(&scene.camera);
                 if self.narrow && scene.camera == SceneCamera::default() {
-                    // The whole kid below the tools.
-                    c.distance = 34.0;
-                    c.target.y += 2.2;
+                    // The whole kid above the tools.
+                    c.distance = 35.0;
+                    c.target.y -= 0.8;
                 }
                 c
             });

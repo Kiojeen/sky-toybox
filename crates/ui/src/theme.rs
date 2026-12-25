@@ -82,8 +82,53 @@ pub fn focus() -> egui::Color32 {
     palette().focus
 }
 
-/// Corner radius of controls and floating cards. Panels and docks have square corners.
+/// Corner radius of controls and floating cards with a mouse. Panels and docks have square corners.
 pub const RADIUS: u8 = 4;
+/// The same on a phone, where controls are larger.
+const ROUND: u8 = 10;
+
+thread_local!(static SOFT: std::cell::Cell<bool> = const { std::cell::Cell::new(false) });
+
+/// Corner radius of controls and floating cards in the window as it is now.
+pub fn radius() -> u8 {
+    if soft() { ROUND } else { RADIUS }
+}
+
+/// Whether [`soften`] is on.
+pub fn soft() -> bool {
+    SOFT.get()
+}
+
+/// The height of buttons, fields and property rows in the window as it is now.
+pub fn control() -> f32 {
+    if soft() { 34.0 } else { height::CONTROL }
+}
+
+/// The height of a row of a list in the window as it is now.
+pub fn row() -> f32 {
+    if soft() { 40.0 } else { height::ROW }
+}
+
+/// Has controls look and measure as on a phone, or as on a computer.
+pub fn soften(ctx: &egui::Context, on: bool) {
+    SOFT.set(on);
+    let id = egui::Id::unique("soft-style");
+    if ctx.data(|d| d.get_temp(id)) != Some(on) {
+        ctx.data_mut(|d| d.insert_temp(id, on));
+        ctx.all_styles_mut(shape);
+    }
+}
+
+/// What of the style depends on [`soften`].
+fn shape(style: &mut egui::Style) {
+    let soft = soft();
+    style.visuals = visuals_for(palette());
+    let s = &mut style.spacing;
+    s.button_padding = if soft { egui::vec2(12.0, 6.0) } else { egui::vec2(10.0, 3.0) };
+    s.interact_size.y = control();
+    s.item_spacing = egui::vec2(space::S, if soft { 6.0 } else { space::XS });
+    s.menu_margin = egui::Margin::same(if soft { 10 } else { 6 });
+}
 
 /// Spacing steps, in points. Gaps and paddings use only these.
 pub mod space {
@@ -126,7 +171,9 @@ pub enum Type {
     Strong,
     /// Dialog and page headings: body + 4, semibold.
     Title,
-    /// The Home page only: body + 15, semibold.
+    /// The name of a section on a phone: body + 7, semibold.
+    Head,
+    /// Pages one begins on: body + 15, semibold.
     Display,
 }
 
@@ -140,6 +187,7 @@ impl Type {
             Self::Body => egui::FontId::proportional(body),
             Self::Strong => egui::FontId::new(body, semibold()),
             Self::Title => egui::FontId::new(body + 4.0, semibold()),
+            Self::Head => egui::FontId::new(body + 7.0, semibold()),
             Self::Display => egui::FontId::new(body + 15.0, semibold()),
         }
     }
@@ -181,20 +229,15 @@ pub fn apply_scaled(ctx: &egui::Context, font_size: f32, ui_scale: f32, theme: U
     set_active_theme(theme);
     BODY_SIZE.store(font_size.clamp(11.0, 18.0).round() as u8, Ordering::Relaxed);
     ctx.set_zoom_factor(ui_scale.clamp(0.75, 2.0));
-    let p = palette();
     ctx.all_styles_mut(|style| {
         // Nothing eases open: panels, menus and switches are at their final size at once.
         style.animation_time = 0.0;
-        style.visuals = visuals_for(p);
+        shape(style);
         let s = &mut style.spacing;
-        s.item_spacing = egui::vec2(space::S, space::XS);
-        s.button_padding = egui::vec2(10.0, 3.0);
-        s.interact_size.y = height::CONTROL;
         s.icon_width = 16.0;
         s.icon_width_inner = 10.0;
         s.icon_spacing = 6.0;
         s.combo_width = 96.0;
-        s.menu_margin = egui::Margin::same(6);
         s.window_margin = egui::Margin::same(16);
         s.tooltip_width = 320.0;
         // Lists slide under a finger, so the bar only has to show how far.
@@ -243,10 +286,10 @@ pub fn visuals_for(p: Palette) -> egui::Visuals {
     visuals.override_text_color = Some(p.text);
     visuals.weak_text_color = Some(p.text_weak);
     visuals.widgets.noninteractive = widget(p.region, p.hairline, p.text, 0);
-    visuals.widgets.inactive = widget(p.widget, egui::Color32::TRANSPARENT, p.text, RADIUS);
-    visuals.widgets.hovered = widget(p.widget_hover, egui::Color32::TRANSPARENT, p.text, RADIUS);
-    visuals.widgets.active = widget(p.widget_active, p.focus, p.text, RADIUS);
-    visuals.widgets.open = widget(p.widget_hover, p.accent, p.text, RADIUS);
+    visuals.widgets.inactive = widget(p.widget, egui::Color32::TRANSPARENT, p.text, radius());
+    visuals.widgets.hovered = widget(p.widget_hover, egui::Color32::TRANSPARENT, p.text, radius());
+    visuals.widgets.active = widget(p.widget_active, p.focus, p.text, radius());
+    visuals.widgets.open = widget(p.widget_hover, p.accent, p.text, radius());
     visuals.selection.bg_fill = p.select_bg;
     visuals.selection.stroke = egui::Stroke::new(1.0, p.text);
     visuals.hyperlink_color = p.accent;
@@ -256,7 +299,7 @@ pub fn visuals_for(p: Palette) -> egui::Visuals {
     visuals.code_bg_color = p.inset;
     visuals.warn_fg_color = p.warn();
     visuals.error_fg_color = p.error();
-    visuals.window_corner_radius = egui::CornerRadius::same(RADIUS);
+    visuals.window_corner_radius = egui::CornerRadius::same(radius());
     visuals.window_fill = p.region;
     visuals.window_stroke = egui::Stroke::new(1.0, p.hairline);
     visuals.window_shadow = egui::Shadow {
@@ -266,7 +309,7 @@ pub fn visuals_for(p: Palette) -> egui::Visuals {
         color: egui::Color32::from_black_alpha(if p.is_light() { 36 } else { 120 }),
     };
     visuals.window_highlight_topmost = false;
-    visuals.menu_corner_radius = egui::CornerRadius::same(RADIUS);
+    visuals.menu_corner_radius = egui::CornerRadius::same(radius());
     visuals.panel_fill = p.window;
     visuals.popup_shadow = visuals.window_shadow;
     visuals.text_cursor.stroke = egui::Stroke::new(1.5, p.focus);

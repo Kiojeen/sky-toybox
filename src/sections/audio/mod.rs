@@ -58,6 +58,15 @@ impl Panel for P {
         }
     }
 
+    fn icon(self) -> Icon {
+        match self {
+            P::Sounds => Icon::Sound,
+            P::Effects => Icon::Sliders,
+            P::About => Icon::Info,
+            P::Export => Icon::Export,
+        }
+    }
+
     fn purpose(self) -> &'static str {
         match self {
             P::Sounds => "Every sound and piece of music in the game",

@@ -9,7 +9,7 @@ use egui::{Align2, Key, Modifiers, Rect, pos2, vec2};
 use audio::bank::{AudioIndex, Category};
 use ui::icon::{Icon, icon_toggle, paint_icon};
 use ui::palette;
-use ui::theme::{Type, height, space};
+use ui::theme::{Type, space};
 use ui::widgets::{count, empty_state, paint_text, row, search_field_id, segmented};
 use std::collections::BTreeSet;
 
@@ -155,7 +155,7 @@ impl List {
     pub fn show(&mut self, ui: &mut egui::Ui, cx: &mut Cx, index: &AudioIndex, names: &Names, now: Option<usize>) -> Option<Ask> {
         egui::Frame::new().inner_margin(egui::Margin { left: 8, right: 8, top: 8, bottom: 4 }).show(ui, |ui| self.filters(ui));
         let changed = self.refresh(cx, index, names);
-        let foot = 26.0;
+        let foot = ui::icon::icon_side(ui.ctx()) + 2.0;
         let mut ask = None;
         let body = Rect::from_min_max(ui.cursor().min, pos2(ui.max_rect().right(), ui.max_rect().bottom() - foot));
         let mut inner = ui.new_child(egui::UiBuilder::new().id_salt("sounds").max_rect(body));
@@ -172,7 +172,7 @@ impl List {
 
     fn filters(&mut self, ui: &mut egui::Ui) {
         ui.horizontal(|ui| {
-            let w = ui.available_width() - 2.0 * (24.0 + space::XS) - space::XS;
+            let w = ui.available_width() - 2.0 * (ui::icon::icon_side(ui.ctx()) + space::XS) - space::XS;
             ui.spacing_mut().item_spacing.x = space::XS;
             search_field_id(ui, &mut self.text, "Search sounds, emotes, spirits", Some(search_id()), w);
             ui.add_space(space::XS);
@@ -280,9 +280,9 @@ impl List {
         } else if let Some(at) = self.reveal.take().and_then(|i| self.lines.iter().position(|l| *l == Line::Sound(i))) {
             // Only as far as it takes, with two rows to spare.
             let (h, top) = (ui.available_height(), ui.data(|d| d.get_temp::<f32>(ui.scope_id().with("at"))).unwrap_or(0.0));
-            let y = at as f32 * height::ROW;
-            if y < top + height::ROW || y > top + h - 3.0 * height::ROW {
-                area = area.vertical_scroll_offset((y - h * 0.4).min(self.lines.len() as f32 * height::ROW - h).max(0.0));
+            let y = at as f32 * ui::theme::row();
+            if y < top + ui::theme::row() || y > top + h - 3.0 * ui::theme::row() {
+                area = area.vertical_scroll_offset((y - h * 0.4).min(self.lines.len() as f32 * ui::theme::row() - h).max(0.0));
             }
         }
         let mut ask = None;
@@ -290,7 +290,7 @@ impl List {
         let mut star = None;
         let lines = std::mem::take(&mut self.lines);
         let tree = self.sort == Sort::Bank;
-        let out = area.show_rows(ui, height::ROW, lines.len(), |ui, range| {
+        let out = area.show_rows(ui, ui::theme::row(), lines.len(), |ui, range| {
             for line in &lines[range] {
                 match *line {
                     Line::Realm(name) => {
@@ -365,7 +365,7 @@ impl List {
         let (s, n) = (&index.sounds[i], &names.sounds[i]);
         let p = palette();
         let marked = self.marked.contains(&i);
-        let (rect, r) = row(ui, on || marked, height::ROW);
+        let (rect, r) = row(ui, on || marked, ui::theme::row());
         let name = if cx.prefs.audio.file_names { &s.info.name } else { &n.title };
         let spot = Rect::from_center_size(pos2(rect.right() - 16.0, rect.center().y), vec2(20.0, 20.0));
         let over = r.contains_pointer();
@@ -460,7 +460,7 @@ impl List {
             (_, f, all) => format!("{} of {} sounds", count(f), count(all)),
         };
         ui.painter().text(rect.left_center() + vec2(10.0, 0.0), Align2::LEFT_CENTER, text, Type::Caption.font(), p.text_weak);
-        let spot = Rect::from_center_size(pos2(rect.right() - 16.0, rect.center().y), vec2(24.0, 24.0));
+        let spot = Rect::from_center_size(pos2(rect.right() - 4.0 - ui::icon::icon_side(ui.ctx()) * 0.5, rect.center().y), egui::Vec2::splat(ui::icon::icon_side(ui.ctx())));
         let auto = &mut cx.prefs.audio.autoplay;
         ui.scope_builder(egui::UiBuilder::new().max_rect(spot), |ui| {
             if icon_toggle(ui, *auto, Icon::Play, "Play sounds as they are picked").clicked() {
@@ -514,7 +514,7 @@ pub fn toggle_favourite(cx: &mut Cx, index: &AudioIndex, names: &Names, i: usize
 /// A realm or bank line that folds.
 fn header(ui: &mut egui::Ui, name: &str, note: &str, indent: f32, open: bool) -> egui::Response {
     let p = palette();
-    let (rect, r) = row(ui, false, height::ROW);
+    let (rect, r) = row(ui, false, ui::theme::row());
     let x = rect.left() + 8.0 + indent;
     let chevron = Rect::from_center_size(pos2(x + 4.0, rect.center().y), vec2(12.0, 12.0));
     paint_icon(ui.painter(), chevron, if open { Icon::ChevronDown } else { Icon::ChevronRight }, p.text_weak);

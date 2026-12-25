@@ -127,6 +127,9 @@ icons! {
     Droplet = "M8 1.8 C5 5.8 3.6 7.8 3.6 9.8 C3.6 15.2 12.4 15.2 12.4 9.8 C12.4 7.8 11 5.8 8 1.8 Z",
     Dice = "R 2.4 2.4 11.2 11.2 2 f O 5.4 5.4 1 f O 10.6 5.4 1 f O 8 8 1 f O 5.4 10.6 1 f O 10.6 10.6 1",
     Layers = "M8 2 L14 5.4 L8 8.8 L2 5.4 Z M2 8.4 L8 11.8 L14 8.4 M2 11 L8 14.4 L14 11",
+    Hanger = "M8 5.4 V4.8 C10 4.2 9.8 2 8 2 C7 2 6.3 2.6 6.3 3.5 M8 5.4 L14 11 C14.6 11.8 14 12.6 13.2 12.6 H2.8 C2 12.6 1.4 11.8 2 11 Z",
+    Smile = "O 8 8 5.8 f O 6 6.8 0.8 f O 10 6.8 0.8 M5.2 9.6 C6.4 11.6 9.6 11.6 10.8 9.6",
+    Sliders = "M2 5 H8.3 M11.7 5 H14 M2 11 H4.3 M7.7 11 H14 O 10 5 1.7 O 6 11 1.7",
     Brush = "M13.6 2.2 L7.4 8.4 L8.8 9.8 L13.8 3.4 Z M7 9 C4.8 8.6 4.2 10.4 4 11.6 C3.8 12.6 3 13 2.2 13.2 C4.8 14.6 8.6 13.8 8.2 10.4",
     Ruler = "M1.8 10.8 L10.8 1.8 L14.2 5.2 L5.2 14.2 Z M4.6 8 L6 9.4 M6.8 5.8 L8.8 7.8 M9 3.6 L10.4 5",
     // An armchair: furniture and other items one places. The cube is for pieces and props, and
@@ -297,7 +300,24 @@ enum Face {
 
 /// The side of an icon button: a finger needs more than a mouse does.
 pub fn icon_side(ctx: &egui::Context) -> f32 {
-    if crate::form::touch(ctx) { 30.0 } else { 24.0 }
+    if super::theme::soft() { 36.0 } else if crate::form::touch(ctx) { 30.0 } else { 24.0 }
+}
+
+/// The side of a [`round_button`], which a thumb hits without looking.
+pub const ROUND: f32 = 42.0;
+
+/// A button that lies on the picture by itself.
+pub fn round_button(ui: &mut egui::Ui, icon: Icon, on: bool, tip: &str) -> egui::Response {
+    let (rect, r) = ui.allocate_exact_size(Vec2::splat(ROUND), egui::Sense::click());
+    let enabled = ui.is_enabled();
+    r.widget_info(|| egui::WidgetInfo::selected(egui::Role::Button, enabled, on, tip));
+    let p = palette();
+    let fill = if on { p.accent } else if r.is_pointer_button_down_on() { p.widget_active } else { p.region };
+    let ink = if on { p.on_accent() } else { p.text };
+    let faint = if enabled { 1.0 } else { 0.4 };
+    ui.painter().circle(rect.center(), ROUND * 0.5 - 1.0, fill, Stroke::new(1.0, if r.has_focus() { p.focus } else { p.hairline }));
+    paint_icon(ui.painter(), Rect::from_center_size(rect.center(), Vec2::splat(19.0)), icon, ink.gamma_multiply(faint));
+    r.on_hover_text(tip)
 }
 
 fn icon_face(ui: &mut egui::Ui, icon: Icon, size: Vec2, selected: bool, face: Face, tip: &str) -> egui::Response {
@@ -317,9 +337,9 @@ fn icon_face(ui: &mut egui::Ui, icon: Icon, size: Vec2, selected: bool, face: Fa
         } else {
             Color32::TRANSPARENT
         };
-        ui.painter().rect_filled(rect, 4.0, fill);
+        ui.painter().rect_filled(rect, super::theme::radius(), fill);
         if r.has_focus() {
-            ui.painter().rect_stroke(rect, 4.0, Stroke::new(1.5, p.focus), StrokeKind::Inside);
+            ui.painter().rect_stroke(rect, super::theme::radius(), Stroke::new(1.5, p.focus), StrokeKind::Inside);
         }
         let [cr, cg, cb] = if selected { p.chrome_icon_selected_rgb() } else { p.chrome_icon_rgb() };
         let mut color = Color32::from_rgb(cr, cg, cb);
@@ -366,7 +386,8 @@ fn text_face(ui: &mut egui::Ui, icon: Icon, text: &str, selected: bool, primary:
     let tight = TIGHT.get();
     let font = egui::TextStyle::Button.resolve(ui.style());
     let galley = ui.painter().layout_no_wrap(text.to_owned(), font, Color32::PLACEHOLDER);
-    let size = if tight { vec2(32.0, 26.0) } else { vec2(galley.size().x + 8.0 + 16.0 + 6.0 + 10.0, if crate::form::touch(ui.ctx()) { 30.0 } else { 24.0 }) };
+    let soft = super::theme::soft();
+    let size = if tight { if soft { vec2(40.0, 34.0) } else { vec2(32.0, 26.0) } } else { vec2(galley.size().x + 8.0 + 16.0 + 6.0 + 10.0, if soft { 36.0 } else if crate::form::touch(ui.ctx()) { 30.0 } else { 24.0 }) };
     let (rect, r) = ui.allocate_exact_size(size, egui::Sense::click());
     r.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, ui.is_enabled(), text));
     if ui.is_rect_visible(rect) {
@@ -386,11 +407,13 @@ fn text_face(ui: &mut egui::Ui, icon: Icon, text: &str, selected: bool, primary:
             (p.widget, p.text)
         };
         let ink = if enabled { ink } else { ink.gamma_multiply(0.4) };
-        ui.painter().rect_filled(rect, 4.0, if enabled { fill } else { fill.gamma_multiply(0.6) });
+        // In the head of a phone's section only the main button has a face.
+        let fill = if tight && soft && !primary && !selected { if r.is_pointer_button_down_on() { fill } else { Color32::TRANSPARENT } } else { fill };
+        ui.painter().rect_filled(rect, super::theme::radius(), if enabled { fill } else { fill.gamma_multiply(0.6) });
         if r.has_focus() {
-            ui.painter().rect_stroke(rect, 4.0, Stroke::new(1.5, p.focus), StrokeKind::Inside);
+            ui.painter().rect_stroke(rect, super::theme::radius(), Stroke::new(1.5, p.focus), StrokeKind::Inside);
         }
-        let icon_rect = Rect::from_center_size(pos2(rect.left() + 16.0, rect.center().y), Vec2::splat(15.0));
+        let icon_rect = Rect::from_center_size(pos2(if tight { rect.center().x } else { rect.left() + 16.0 }, rect.center().y), Vec2::splat(15.0));
         paint_icon(ui.painter(), icon_rect, icon, ink);
         if tight {
             return r.on_hover_text(text);

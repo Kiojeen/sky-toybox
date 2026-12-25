@@ -35,6 +35,7 @@ use data::game::texture::edits::{Edits, Rgba};
 use data::game::texture::items::{Filter, Group, Items};
 use data::game::texture::uses::LevelUses;
 use ui::dock::{Dock, DockLayout, Edge, Panel, Side, Stack};
+use ui::Form;
 use ui::icon::{Icon, icon_text_button};
 use ui::widgets::{scroll_body, segmented};
 use std::collections::BTreeMap;
@@ -64,6 +65,17 @@ impl Panel for P {
             P::Adjust => "Adjust",
             P::Export => "Export",
             P::Combine => "Combine",
+        }
+    }
+
+    fn icon(self) -> Icon {
+        match self {
+            P::Browse => Icon::Grid,
+            P::Info => Icon::Info,
+            P::View => Icon::Eye,
+            P::Adjust => Icon::Sliders,
+            P::Export => Icon::Export,
+            P::Combine => Icon::Layers,
         }
     }
 
@@ -324,8 +336,32 @@ impl Textures {
     }
 }
 
+impl Textures {
+    fn modes(&mut self, ui: &mut egui::Ui, cx: &mut Cx) {
+        let mut mode = self.mode;
+        if segmented(ui, &mut mode, &[(Mode::Library, "Library"), (Mode::Viewer, "Viewer"), (Mode::Atlas, "Atlases")]) {
+            self.set_mode(mode, cx);
+        }
+    }
+}
+
+/// The height of the row of [`Mode`]s on a phone.
+const MODES: f32 = 40.0;
+
 impl Pane for Textures {
     fn show(&mut self, ui: &mut egui::Ui, cx: &mut Cx, _stage: &mut Stage) {
+        // The head of a phone has no room for the three ways to look at textures.
+        let mut below;
+        let ui = if Form::now(cx.ctx) == Form::Tall {
+            let all = ui.max_rect();
+            let row = all.with_max_y(all.top() + MODES);
+            ui.painter().rect_filled(row, 0.0, ui::palette().region);
+            ui.scope_builder(UiBuilder::new().id_salt("modes").max_rect(row.shrink2(egui::vec2(8.0, 0.0))).layout(egui::Layout::left_to_right(egui::Align::Center)), |ui| self.modes(ui, cx));
+            below = ui.new_child(UiBuilder::new().id_salt("below").max_rect(all.with_min_y(row.bottom())));
+            &mut below
+        } else {
+            ui
+        };
         let area = ui.max_rect();
         let ready = self.ready(cx);
         self.take_files(cx);
@@ -380,9 +416,8 @@ impl Pane for Textures {
                 self.export_now(cx);
             }
         });
-        let mut mode = self.mode;
-        if segmented(ui, &mut mode, &[(Mode::Library, "Library"), (Mode::Viewer, "Viewer"), (Mode::Atlas, "Atlases")]) {
-            self.set_mode(mode, cx);
+        if Form::now(cx.ctx) != Form::Tall {
+            self.modes(ui, cx);
         }
     }
 

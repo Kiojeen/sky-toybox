@@ -14,7 +14,7 @@ use data::game::texture::atlas::PixelRect;
 use data::game::texture::atlas::doc::{ImageSource, Merge, new_id};
 use ui::icon::{Icon, icon_button, icon_text_button, icon_toggle, paint_icon};
 use ui::palette;
-use ui::theme::{RADIUS, Type, space};
+use ui::theme::{Type, radius, space};
 use ui::widgets::{empty_state, paint_text};
 
 mod geometry;
@@ -226,7 +226,7 @@ impl Editor {
         if let Some(text) = note {
             let g = painter.layout_no_wrap(text.into(), Type::Body.font(), p.text);
             let r = Rect::from_center_size(pos2(area.center().x, area.top() + 24.0), g.size() + vec2(20.0, 10.0));
-            painter.rect(r, RADIUS, p.region, Stroke::new(1.0, p.accent), StrokeKind::Inside);
+            painter.rect(r, radius(), p.region, Stroke::new(1.0, p.accent), StrokeKind::Inside);
             painter.galley(r.center() - g.size() * 0.5, g, p.text);
         }
     }

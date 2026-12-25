@@ -7,7 +7,7 @@ use crate::core::{APP_NAME, Action, Pick, Section, pick};
 use crate::stage::detail::Detail;
 use egui::{Align, Button, Key, Layout, Modal, vec2};
 use ui::icon::{Icon, icon_button};
-use ui::theme::{Group, Type, UiThemeId, RADIUS, height, space};
+use ui::theme::{Group, Type, UiThemeId, radius, space};
 use ui::widgets::{ValueFormat, dialog_frame, hint, key_hint, property_with, section_label, segmented, slider_row, tab_strip, toggle_row};
 use ui::{Form, apply_scaled, palette};
 
@@ -262,13 +262,13 @@ fn swatch(ui: &mut egui::Ui, t: UiThemeId, current: &mut UiThemeId) {
     let on = *current == t;
     resp.widget_info(|| egui::WidgetInfo::selected(egui::Role::RadioButton, true, on, t.label()));
     let paint = ui.painter();
-    paint.rect_filled(r, RADIUS, c.region);
+    paint.rect_filled(r, radius(), c.region);
     let side = egui::Rect::from_min_size(r.min, vec2(30.0, r.height()));
-    paint.rect_filled(side, egui::CornerRadius { nw: RADIUS, sw: RADIUS, ne: 0, se: 0 }, c.header);
+    paint.rect_filled(side, egui::CornerRadius { nw: radius(), sw: radius(), ne: 0, se: 0 }, c.header);
     paint.circle_filled(side.center(), 5.0, c.accent);
     ui::widgets::paint_text(paint, r.left_center() + vec2(42.0, 0.0), t.label(), Type::Body.font(), c.text, w - 50.0);
     let edge = if on { palette().accent } else if resp.hovered() { palette().focus } else { palette().hairline };
-    paint.rect_stroke(r, RADIUS, egui::Stroke::new(if on { 2.0 } else { 1.0 }, edge), egui::StrokeKind::Inside);
+    paint.rect_stroke(r, radius(), egui::Stroke::new(if on { 2.0 } else { 1.0 }, edge), egui::StrokeKind::Inside);
     if resp.clicked() {
         *current = t;
     }
@@ -289,12 +289,12 @@ fn accents(ui: &mut egui::Ui, accent: &mut Option<[u8; 3]>) {
         ("Violet", [164, 128, 244]),
     ];
     ui.horizontal(|ui| {
-        if ui.add(Button::selectable(accent.is_none(), "The theme's").min_size(vec2(0.0, height::CONTROL))).clicked() {
+        if ui.add(Button::selectable(accent.is_none(), "The theme's").min_size(vec2(0.0, ui::theme::control()))).clicked() {
             *accent = None;
         }
         ui.spacing_mut().item_spacing.x = space::XS;
         for (name, rgb) in PICKS {
-            let (r, resp) = ui.allocate_exact_size(vec2(height::CONTROL, height::CONTROL), egui::Sense::click());
+            let (r, resp) = ui.allocate_exact_size(vec2(ui::theme::control(), ui::theme::control()), egui::Sense::click());
             let on = *accent == Some(rgb);
             resp.widget_info(|| egui::WidgetInfo::selected(egui::Role::RadioButton, true, on, name));
             let [x, y, z] = rgb;
@@ -332,12 +332,12 @@ fn keys(s: &mut PrefsUi, keys: &mut Keys, ui: &mut egui::Ui) {
     }
     let rows: Vec<_> = keys.rows().into_iter().map(|(a, b, c)| (a, b, c.to_owned())).collect();
     for (id, label, key) in rows {
-        ui.allocate_ui_with_layout(vec2(ui.available_width(), height::ROW), Layout::left_to_right(Align::Center), |ui| {
+        ui.allocate_ui_with_layout(vec2(ui.available_width(), ui::theme::row()), Layout::left_to_right(Align::Center), |ui| {
             ui.label(label);
             ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
                 let asking = s.asking == Some(id);
                 let text = if asking { "Press a key" } else { &key };
-                if ui.add(Button::new(text).selected(asking).min_size(vec2(96.0, height::CONTROL))).clicked() {
+                if ui.add(Button::new(text).selected(asking).min_size(vec2(96.0, ui::theme::control()))).clicked() {
                     s.asking = (!asking).then_some(id);
                     s.refused = None;
                 }
@@ -374,7 +374,7 @@ fn shortcuts(app: &mut App, ui: &mut egui::Ui) {
         ("Esc", "Close or cancel"),
     ];
     let line = |ui: &mut egui::Ui, keys: &str, what: &str| {
-        ui.allocate_ui_with_layout(vec2(ui.available_width(), height::CONTROL), Layout::left_to_right(Align::Center), |ui| {
+        ui.allocate_ui_with_layout(vec2(ui.available_width(), ui::theme::control()), Layout::left_to_right(Align::Center), |ui| {
             ui.label(what);
             ui.with_layout(Layout::right_to_left(Align::Center), |ui| key_hint(ui, keys));
         });
@@ -419,7 +419,7 @@ fn named(s: Section) -> &'static str {
 }
 
 fn tutorials(app: &mut App, ui: &mut egui::Ui) {
-    let room = ui.available_height() - height::CONTROL - 2.0 * space::M;
+    let room = ui.available_height() - ui::theme::control() - 2.0 * space::M;
     ui.allocate_ui(vec2(ui.available_width(), room), |ui| super::guide::list(app, ui));
     ui.add_space(space::M);
     ui.horizontal(|ui| {

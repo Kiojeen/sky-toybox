@@ -48,6 +48,15 @@ impl Panel for P {
         }
     }
 
+    fn icon(self) -> Icon {
+        match self {
+            P::Animations => Icon::Folder,
+            P::Underneath => Icon::Kid,
+            P::Pose => Icon::Animate,
+            P::Timeline => Icon::Key,
+        }
+    }
+
     fn purpose(self) -> &'static str {
         match self {
             P::Animations => "Your animations: make, import, use and export them",

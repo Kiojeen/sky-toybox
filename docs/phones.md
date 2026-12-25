@@ -2,7 +2,7 @@
 
 The app runs on Android 11 and later, on 64-bit ARM and a graphics chip with Vulkan 1.1. It is the
 same program as on a computer, not a smaller one: every section is there except Live, which needs
-the PC game running beside it, and Home, whose list of projects is in the menu. It starts in Avatar. There is no build for iPhone and iPad: that takes a Mac with Xcode.
+the PC game running beside it, and Home, whose list of projects is under More. It starts in Avatar. There is no build for iPhone and iPad: that takes a Mac with Xcode.
 The layout does not know which system it is on, so it would serve there as well.
 
 ## Installing
@@ -59,10 +59,21 @@ a phone, and tests do not need one.
 | Form | When | Layout |
 | :-- | :-- | :-- |
 | `Wide` | Tablets sideways, computers | The panels on both sides |
-| `Tall` | Phones, and tablets held upright | View above, one panel below with a strip of names, sections in a bar at the bottom |
+| `Tall` | Phones, and tablets held upright | The view, a row of tools below it, and a sheet that a tool brings up; sections in a bar at the bottom |
 | `Low` | Phones held sideways | Rail at the left, view, one panel at the right |
 
+Upright, Avatar and World have a view that fills the screen (`Section::fills_the_screen`): the
+tools lie on it as a card, and so do a few round buttons (`src/shell/small.rs`, `src/stage/hand.rs`).
+Whatever is tapped or placed in World offers what can be done with it. World begins with cards of
+the levels (`src/sections/studio/worlds.rs`). The other sections have a head with their name. The bar
+holds four sections and More, a page with the rest, the project and the app (`src/shell/more.rs`).
+
 What to use when adding to a section:
+
+- `Panel::icon` for its picture in the row of tools, and `Dock::on_phones` for their order. The
+  first one should be what most people come for.
+- `ui::form::in_head` for buttons in the head of a sheet, beside its name.
+- `ui::theme::control()`, `row()` and `radius()` for sizes: they are larger and rounder on a phone.
 
 - `ui::form::bar` for a row of buttons: it slides on a phone. `bar_end` puts the last ones at the
   right where there is room.
@@ -80,11 +91,12 @@ What to use when adding to a section:
 
 One finger turns, two pinch and slide, a long press is the right mouse button. Walking and flying
 have a stick under the left thumb and buttons under the right; a finger anywhere else looks around
-(`src/stage/fingers.rs`). Back closes what is open, then stops walking, then goes to Avatar, then leaves.
+(`src/stage/fingers.rs`). Back closes what is open, then stops
+walking, then goes to Avatar, then leaves.
 The tutorials have words of their own for fingers (`TOUCH` in `src/shell/guide/mod.rs`).
 
-The panel below the view is pulled by its handle or its names: shut, half or nearly all of the
-screen. On the instrument pad every finger is a key of its own (`src/sections/music/pad.rs`).
+The sheet is pulled by its head: shut, half or nearly all of the screen. A tap on its lit tool, its
+cross and Back close it. On the instrument pad every finger is a key of its own (`src/sections/music/pad.rs`).
 
 Taps, steps of a value, keys of the pad, held emotes and finished or failed work are felt.
 `core::device` answers egui's own reports of clicks and changes, so a new button needs nothing;

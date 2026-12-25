@@ -20,6 +20,11 @@ use ui::{Icon, palette};
 /// Where a bar goes that lies below the tools and not at the bottom, among the thumbs.
 const UNDER_TOOLS: egui::Vec2 = vec2(space::S, 48.0);
 
+/// The same upright, where the tools are at the right.
+fn under_tools(ctx: &egui::Context) -> egui::Vec2 {
+    if ui::Form::now(ctx) == ui::Form::Tall { vec2(space::S, space::S) } else { UNDER_TOOLS }
+}
+
 /// Between two frames of a scene that moves by itself while another window has the keyboard.
 const RESTING: std::time::Duration = std::time::Duration::from_millis(33);
 
@@ -167,6 +172,8 @@ impl Stage {
     pub fn view(&mut self, ui: &mut egui::Ui, cx: &mut Cx, opts: ViewOpts) -> ViewOut {
         let size = ui.available_size().max(vec2(64.0, 64.0));
         let (rect, response) = ui.allocate_exact_size(size, Sense::click_and_drag());
+        let tall = ui::Form::now(ui.ctx()) == ui::Form::Tall;
+        let room = self.room.take().filter(|_| tall).unwrap_or(rect);
         let mut out = ViewOut { rect, response, steered: false, show: None, joints: None };
         if cx.lib.outfits.is_none() || !self.render.is_ready() {
             self.waiting(ui, rect, cx);
@@ -179,8 +186,10 @@ impl Stage {
         // Walking and flying, the fingers have places of their own on the view.
         let hands = (self.walk.is_some() || self.fly) && opts.steer && opts.show.is_none() && ui::form::touch(&ctx);
         let all_buttons = self.fly || self.walk.as_ref().is_some_and(|w| w.flying());
+        // Not where a swipe is the phone's own.
+        let reach = rect.with_max_y(rect.bottom().min(ctx.content_rect().bottom()));
         if hands {
-            self.fingers.follow(&ctx, ui.layer_id(), rect, all_buttons);
+            self.fingers.follow(&ctx, ui.layer_id(), reach, all_buttons);
         } else {
             self.fingers.let_go();
         }
@@ -232,6 +241,7 @@ impl Stage {
         }
         let painter = ui.painter_at(rect);
         painter.image(self.render.texture_id, rect, Rect::from_min_max(pos2(0.0, 0.0), pos2(1.0, 1.0)), Color32::WHITE);
+        shade_the_clock(&painter, rect, ctx.content_rect().top());
 
         if live && self.set.is_ready() {
             cx.session.record();
@@ -272,10 +282,10 @@ impl Stage {
                     ui.ctx().set_cursor_icon(CursorIcon::PointingHand);
                 }
             }
-            if !held && out.response.clicked() && !posing
+            if !held && !hands && out.response.clicked() && !posing
                 && let Some(p) = out.response.interact_pointer_pos()
             {
-                self.pick_at(&lens, p, &mut cx.session.project);
+                self.touched = self.pick_at(&lens, p, &mut cx.session.project);
             }
             if !posing && self.overlays {
                 self.picture_menu(&out.response, &lens, cx);
@@ -286,20 +296,27 @@ impl Stage {
         }
         if hands {
             let up = if self.fly || all_buttons { Icon::ChevronUp } else { Icon::Jump };
-            self.fingers.draw(&painter, rect, all_buttons, [up, Icon::ChevronDown, Icon::Fast]);
+            self.fingers.draw(&painter, reach, all_buttons, [up, Icon::ChevronDown, Icon::Fast]);
         }
         if opts.tools {
-            self.tool_strip(ui, rect, cx, !acting);
+            if tall {
+                self.hand_tools(ui, room, cx, !acting, posing);
+                if !posing {
+                    self.offer(ui, room, cx);
+                }
+            } else {
+                self.tool_strip(ui, rect, cx, !acting);
+            }
             if !ui::Form::now(&ctx).is_small() {
                 self.compass(ui, rect);
             }
             if self.walk.is_some() {
-                self.walk_bar(ui, rect, cx);
+                self.walk_bar(ui, room, cx);
             } else if self.fly {
-                self.fly_bar(ui, rect, cx);
+                self.fly_bar(ui, room, cx);
             }
         }
-        self.level_card(ui, rect, cx);
+        self.level_card(ui, room, cx);
         out.show = live.then_some(show);
         out
     }
@@ -488,7 +505,7 @@ impl Stage {
         }
     }
 
-    fn camera_menu(&mut self, ui: &mut egui::Ui, cx: &mut Cx) {
+    pub(super) fn camera_menu(&mut self, ui: &mut egui::Ui, cx: &mut Cx) {
         ui.set_width(236.0);
         hint(ui, "Look at the kid from");
         ui.columns(2, |cols| {
@@ -584,16 +601,16 @@ impl Stage {
         egui::Area::new(egui::Id::unique("fly-bar"))
             .order(egui::Order::Middle)
             .pivot(if touch { Align2::LEFT_TOP } else { Align2::CENTER_BOTTOM })
-            .fixed_pos(if touch { rect.left_top() + UNDER_TOOLS } else { rect.center_bottom() - vec2(0.0, space::M) })
+            .fixed_pos(if touch { rect.left_top() + under_tools(ui.ctx()) } else { rect.center_bottom() - vec2(0.0, space::M) })
             .constrain_to(rect)
             .show(ui.ctx(), |ui| {
                 floating_frame().show(ui, |ui| {
                     ui.horizontal(|ui| {
-                        ui.label(Type::Caption.weak("Camera speed"));
+                        ui.label(Type::Caption.weak(if touch { "Speed" } else { "Camera speed" }));
                         let (lo, hi) = super::play::CAMERA_SPEEDS;
                         ui.add(egui::Slider::new(&mut prefs.camera_speed, lo..=hi).logarithmic(true).max_decimals(2).suffix("\u{d7}"))
                             .on_hover_text("How fast W A S D, Q and E move the camera. Shift is four times as fast.");
-                        if ui.add_enabled(prefs.camera_speed != 1.0, egui::Button::new("Usual")).on_hover_text("Back to the usual speed").clicked() {
+                        if !touch && ui.add_enabled(prefs.camera_speed != 1.0, egui::Button::new("Usual")).on_hover_text("Back to the usual speed").clicked() {
                             prefs.camera_speed = 1.0;
                         }
                         if touch {
@@ -615,7 +632,7 @@ impl Stage {
         let bar = egui::Area::new(egui::Id::unique("walk-bar"))
             .order(egui::Order::Middle)
             .pivot(if touch { Align2::LEFT_TOP } else { Align2::CENTER_BOTTOM })
-            .fixed_pos(if touch { rect.left_top() + UNDER_TOOLS } else { rect.center_bottom() - vec2(0.0, space::M) })
+            .fixed_pos(if touch { rect.left_top() + under_tools(ui.ctx()) } else { rect.center_bottom() - vec2(0.0, space::M) })
             .constrain_to(rect)
             .show(ui.ctx(), |ui| {
                 floating_frame().show(ui, |ui| {
@@ -784,6 +801,22 @@ impl Stage {
             self.duplicate_selection(&mut cx.session.project);
         }
     }
+}
+
+/// A phone writes its clock on the picture, in white: behind it the picture is darker.
+fn shade_the_clock(painter: &egui::Painter, rect: Rect, clear: f32) {
+    if clear <= rect.top() + 1.0 {
+        return;
+    }
+    let to = rect.with_max_y(clear + 22.0);
+    let (dark, none) = (Color32::from_black_alpha(120), Color32::TRANSPARENT);
+    let mut m = egui::Mesh::default();
+    for (at, c) in [(to.left_top(), dark), (to.right_top(), dark), (to.right_bottom(), none), (to.left_bottom(), none)] {
+        m.colored_vertex(at, c);
+    }
+    m.add_triangle(0, 1, 2);
+    m.add_triangle(0, 2, 3);
+    painter.add(m);
 }
 
 pub fn preset_label(p: CameraPreset) -> &'static str {

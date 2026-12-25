@@ -84,6 +84,20 @@ impl Panel for P {
         matches!(self, P::Instruments | P::Sheets)
     }
 
+    fn icon(self) -> Icon {
+        match self {
+            P::Instruments => Icon::Piano,
+            P::Sheets => Icon::Music,
+            P::Timeline => Icon::Layers,
+            P::Sheet => Icon::Text,
+            P::Export => Icon::Export,
+            P::Record => Icon::Record,
+            P::Practice => Icon::Star,
+            P::Midi => Icon::Sliders,
+            P::Game => Icon::Live,
+        }
+    }
+
     fn purpose(self) -> &'static str {
         match self {
             P::Instruments => "Every instrument of the game, for the selected layer",
@@ -106,6 +120,9 @@ fn home(p: P) -> Edge {
         _ => Edge::Right,
     }
 }
+
+/// The panels as a phone has them, what one comes for first.
+const TOOLS: &[P] = &[P::Instruments, P::Sheets, P::Record, P::Timeline, P::Practice, P::Sheet, P::Export, P::Midi, P::Game];
 
 fn layout() -> DockLayout<P> {
     DockLayout {
@@ -192,7 +209,7 @@ impl Music {
             begun: false,
             loud: 0.8,
         };
-        Self { dock: load_dock(prefs, "music", layout()).keeping(Edge::Left).shut_on_phones(), room }
+        Self { dock: load_dock(prefs, "music", layout()).on_phones(TOOLS).keeping(Edge::Left).shut_on_phones(), room }
     }
 
     /// The user's sheets, for the search. Empty until the section was open.
@@ -400,7 +417,7 @@ impl Pane for Music {
     }
 
     fn view_menu(&mut self, ui: &mut egui::Ui, cx: &mut Cx, _stage: &mut Stage) {
-        crate::sections::dock_menu(ui, &mut self.dock, home, || Dock::new(layout()).keeping(Edge::Left).shut_on_phones());
+        crate::sections::dock_menu(ui, &mut self.dock, home, || Dock::new(layout()).on_phones(TOOLS).keeping(Edge::Left).shut_on_phones());
         ui.radio_value(&mut self.room.show, Show::Pad, "The pad");
         ui.radio_value(&mut self.room.show, Show::Pages, "The sheet as pages");
         ui.radio_value(&mut self.room.show, Show::Score, "The sheet as music notation");

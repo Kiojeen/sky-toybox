@@ -10,7 +10,7 @@ use audio::dsp::settings::{DistMode, FilterKind};
 use audio::dsp::{FxSettings, Preset, builtin_presets};
 use ui::icon::{Icon, icon_button, icon_toggle, paint_icon, primary_button};
 use ui::palette;
-use ui::theme::{Type, height, space};
+use ui::theme::{Type, space};
 use ui::widgets::{PROPERTY_KEY_WIDTH, ValueFormat, paint_text, property_key, property_row, property_with, scroll_body, section_label, segmented, toggle_row, toggle_switch};
 use std::ops::RangeInclusive;
 
@@ -296,7 +296,7 @@ pub fn choose(prefs: &mut AudioPrefs, name: &str, fx: FxSettings) {
 /// One effect: its name, what it is set to and a switch. The row opens its sliders.
 fn effect(ui: &mut egui::Ui, open: &mut bool, name: &str, about: &str, note: &str, on: &mut bool, body: impl FnOnce(&mut egui::Ui)) {
     let p = palette();
-    let (rect, r) = ui.allocate_exact_size(vec2(ui.available_width(), height::ROW), Sense::click());
+    let (rect, r) = ui.allocate_exact_size(vec2(ui.available_width(), ui::theme::row()), Sense::click());
     r.widget_info(|| egui::WidgetInfo::selected(egui::Role::DisclosureTriangle, true, *open, name));
     if r.clicked() {
         *open = !*open;
@@ -343,7 +343,7 @@ fn number_row(ui: &mut egui::Ui, key: &str, value: &mut f32, range: RangeInclusi
     const VALUE: f32 = 64.0;
     property_row(ui, |ui| {
         let row = ui.max_rect();
-        let name = Rect::from_min_size(ui.cursor().min, vec2(PROPERTY_KEY_WIDTH, height::CONTROL));
+        let name = Rect::from_min_size(ui.cursor().min, vec2(PROPERTY_KEY_WIDTH, ui::theme::control()));
         property_key(ui, key);
         let r = ui.interact(name, ui.scope_id().with(("reset", key)), Sense::click());
         if r.on_hover_text(format!("Double-click to reset to {}", format.show(default))).double_clicked() {

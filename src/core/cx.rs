@@ -102,6 +102,11 @@ impl Section {
         matches!(self, Self::Avatar | Self::World | Self::Animate | Self::Film)
     }
 
+    /// On a phone held upright its view is the whole screen, with controls on it.
+    pub fn fills_the_screen(self) -> bool {
+        matches!(self, Self::Avatar | Self::World)
+    }
+
     /// Shows a world that is worth the whole window.
     pub fn has_view(self) -> bool {
         self.uses_stage() || self == Self::Live

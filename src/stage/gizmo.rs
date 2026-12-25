@@ -406,7 +406,7 @@ impl Stage {
             let text = painter.layout_no_wrap(name, ui::theme::Type::Caption.font(), pal.text);
             let at = p + egui::vec2(14.0, 16.0);
             let r = Rect::from_min_size(at, text.size()).expand2(egui::vec2(6.0, 3.0));
-            painter.rect_filled(r, ui::theme::RADIUS, pal.window.gamma_multiply(0.92));
+            painter.rect_filled(r, ui::theme::radius(), pal.window.gamma_multiply(0.92));
             painter.galley(at, text, pal.text);
         }
         waiting

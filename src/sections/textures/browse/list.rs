@@ -218,7 +218,7 @@ impl Textures {
         let hot = ui.rect_contains_pointer(rect);
         let paint = ui.painter_at(rect);
         let fill = if on || marked { p.select_bg } else if hot { p.widget_hover } else { p.widget };
-        paint.rect_filled(rect, theme::RADIUS, fill);
+        paint.rect_filled(rect, theme::radius(), fill);
         let art = Rect::from_min_size(rect.min, vec2(rect.width(), rect.height() - LABEL)).shrink2(vec2(6.0, 0.0));
         let art = Rect::from_min_max(art.min + vec2(0.0, 6.0), art.max);
         self.picture(ui, &paint, art, i, &it.key);
@@ -235,7 +235,7 @@ impl Textures {
         }
         if on || r.has_focus() {
             let edge = if r.has_focus() { p.focus } else { p.accent };
-            paint.rect_stroke(rect, theme::RADIUS, Stroke::new(1.5, edge), egui::StrokeKind::Inside);
+            paint.rect_stroke(rect, theme::radius(), Stroke::new(1.5, edge), egui::StrokeKind::Inside);
         }
         let star = self.star(ui, cx, rect.right_top() + vec2(-13.0, 13.0), hot, i, &it.key);
         r.on_hover_ui(|ui| {

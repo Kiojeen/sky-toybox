@@ -7,7 +7,7 @@ use crate::stage::place::{group_of, pretty_name};
 use crate::stage::{Selection, Stage};
 use std::collections::BTreeSet;
 use ui::icon::Icon;
-use ui::theme::{height, space};
+use ui::theme::{space};
 use ui::widgets::{fold, hint, search_field_id};
 
 #[derive(Default)]
@@ -154,7 +154,7 @@ impl Pieces {
             ui.label(ui::theme::Type::Caption.text(format!("{groups_of} groups of the same thing. Open one to pick a piece in it.")));
         }
 
-        let row_h = height::ROW + ui.spacing().item_spacing.y;
+        let row_h = ui::theme::row() + ui.spacing().item_spacing.y;
         let h = (lines.len() as f32 * row_h).min(420.0);
         let mut area = egui::ScrollArea::vertical().id_salt("pieces").max_height(h).auto_shrink(false);
         if let Some(i) = reveal
@@ -163,7 +163,7 @@ impl Pieces {
             area = area.vertical_scroll_offset((k as f32 * row_h - h * 0.5 + row_h).max(0.0));
         }
         let mut asked: Option<Asked> = None;
-        area.show_rows(ui, height::ROW, lines.len(), |ui, rows| {
+        area.show_rows(ui, ui::theme::row(), lines.len(), |ui, rows| {
             for k in rows {
                 match &lines[k] {
                     Line::Group { key, members, open } => {

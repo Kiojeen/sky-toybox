@@ -49,12 +49,12 @@ pub(super) fn item(ui: &mut egui::Ui, r: Rect, icon: Icon, name: &str, on: bool,
     resp.widget_info(|| egui::WidgetInfo::selected(egui::Role::Button, true, on, if name.is_empty() { tip } else { name }));
     let inner = r.shrink2(vec2(space::XS, 2.0));
     if on {
-        ui.painter().rect_filled(inner, theme::RADIUS, p.select_bg);
+        ui.painter().rect_filled(inner, theme::radius(), p.select_bg);
     } else if resp.hovered() {
-        ui.painter().rect_filled(inner, theme::RADIUS, p.widget_hover);
+        ui.painter().rect_filled(inner, theme::radius(), p.widget_hover);
     }
     if resp.has_focus() {
-        ui.painter().rect_stroke(inner, theme::RADIUS, Stroke::new(1.0, p.focus), egui::StrokeKind::Inside);
+        ui.painter().rect_stroke(inner, theme::radius(), Stroke::new(1.0, p.focus), egui::StrokeKind::Inside);
     }
     let ink = if on || resp.hovered() { p.text } else { p.text_weak };
     let named = !name.is_empty() && r.height() >= NAMED;
