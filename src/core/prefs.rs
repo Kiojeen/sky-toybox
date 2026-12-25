@@ -50,6 +50,8 @@ pub struct Prefs {
     pub camera_speed: f32,
     /// Where pictures, films and models go unless the user picks a place.
     pub export_dir: Option<PathBuf>,
+    /// The project that was open when a phone's app was left.
+    pub open_project: Option<PathBuf>,
     /// The render styles a Blender export puts in the file.
     pub blend_styles: BlendStyles,
     pub volume: f32,
@@ -82,7 +84,8 @@ impl Default for Prefs {
             theme: UiThemeId::default(),
             accent: None,
             font_size: 13.0,
-            ui_scale: 1.0,
+            // Fingers need larger things than a mouse.
+            ui_scale: if phone::HERE { 1.2 } else { 1.0 },
             detail: Detail::Auto,
             recent: Vec::new(),
             section: Section::Home,
@@ -94,6 +97,7 @@ impl Default for Prefs {
             walk_keys: true,
             camera_speed: 1.0,
             export_dir: None,
+            open_project: None,
             blend_styles: BlendStyles::All,
             volume: 0.8,
             emote_sounds: true,

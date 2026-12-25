@@ -54,6 +54,8 @@ icons! {
     ChevronLeft = "M9.8 4 L5.8 8 L9.8 12",
     ChevronRight = "M6.2 4 L10.2 8 L6.2 12",
     ChevronUp = "M4 9.8 L8 5.8 L12 9.8",
+    Jump = "M8 13 V3.5 M4 7.5 L8 3.5 L12 7.5",
+    Fast = "M3.5 4 L7.5 8 L3.5 12 M8.5 4 L12.5 8 L8.5 12",
     ChevronDown = "M4 6.2 L8 10.2 L12 6.2",
     Plus = "M8 3 V13 M3 8 H13",
     Minus = "M3 8 H13",
@@ -336,13 +338,30 @@ pub fn icon_toggle(ui: &mut egui::Ui, selected: bool, icon: Icon, tooltip: &str)
     icon_face(ui, icon, Vec2::splat(24.0), selected, Face::Quiet, tooltip)
 }
 
+/// [`icon_button`] that opens a menu.
+pub fn menu_icon(ui: &mut egui::Ui, icon: Icon, tooltip: &str, menu: impl FnOnce(&mut egui::Ui)) {
+    let r = icon_button(ui, icon, tooltip);
+    egui::Popup::menu(&r).close_behavior(egui::PopupCloseBehavior::CloseOnClickOutside).show(menu);
+}
+
+/// Buttons drawn inside `f` show only their icon, for bars without room for words.
+pub fn tightly<R>(tight: bool, f: impl FnOnce() -> R) -> R {
+    let before = TIGHT.replace(tight);
+    let r = f();
+    TIGHT.set(before);
+    r
+}
+
+thread_local!(static TIGHT: std::cell::Cell<bool> = const { std::cell::Cell::new(false) });
+
 /// A text button with an icon in front. `primary` gives it the accent fill; use at most one per
 /// view, for the thing the view is for.
 fn text_face(ui: &mut egui::Ui, icon: Icon, text: &str, selected: bool, primary: bool) -> egui::Response {
     let p = palette();
+    let tight = TIGHT.get();
     let font = egui::TextStyle::Button.resolve(ui.style());
     let galley = ui.painter().layout_no_wrap(text.to_owned(), font, Color32::PLACEHOLDER);
-    let size = vec2(galley.size().x + 8.0 + 16.0 + 6.0 + 10.0, 24.0);
+    let size = if tight { vec2(32.0, 26.0) } else { vec2(galley.size().x + 8.0 + 16.0 + 6.0 + 10.0, 24.0) };
     let (rect, r) = ui.allocate_exact_size(size, egui::Sense::click());
     r.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, ui.is_enabled(), text));
     if ui.is_rect_visible(rect) {
@@ -368,6 +387,9 @@ fn text_face(ui: &mut egui::Ui, icon: Icon, text: &str, selected: bool, primary:
         }
         let icon_rect = Rect::from_center_size(pos2(rect.left() + 16.0, rect.center().y), Vec2::splat(15.0));
         paint_icon(ui.painter(), icon_rect, icon, ink);
+        if tight {
+            return r.on_hover_text(text);
+        }
         let pos = pos2(rect.left() + 30.0, rect.center().y - galley.size().y * 0.5);
         ui.painter().galley(pos, galley, ink);
     }

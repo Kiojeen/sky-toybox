@@ -99,7 +99,7 @@ impl Textures {
         let p = palette();
         let area = ui.max_rect();
         // Too narrow for the list of categories: the viewer's panel has them in a menu.
-        if area.width() < SIDE + 320.0 {
+        if area.width() < SIDE + 500.0 {
             ui.painter().rect_filled(area, 0.0, p.region);
             return self.browse_panel(ui, cx);
         }

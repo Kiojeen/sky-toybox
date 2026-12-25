@@ -1,0 +1,12 @@
+[package]
+name = "phone"
+description = "What the app asks of a phone or tablet: files, the on-screen keyboard, sharing, safe edges"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+authors.workspace = true
+repository.workspace = true
+
+[target.'cfg(target_os = "android")'.dependencies]
+# The version the window library already uses.
+jni = "0.22"

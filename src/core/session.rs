@@ -140,10 +140,29 @@ impl Session {
         let _ = std::fs::remove_file(&self.recovery_file);
     }
 
-    /// Takes over work a broken run left behind: it counts as unsaved.
-    pub fn restore_lost(&mut self, project: Project) {
+    /// Takes over work a broken run left behind, and its file: it counts as unsaved.
+    pub fn restore_lost(&mut self, copy: &Path) -> Result<()> {
+        let mut project: Project = serde_json::from_str(&std::fs::read_to_string(copy)?)?;
+        project.repair();
         self.replace(project, None);
         self.saved = Arc::new(Project::default());
+        let _ = std::fs::remove_file(copy);
+        Ok(())
+    }
+
+    /// Goes on where a phone ended the app: with the work that was not saved, or else with the
+    /// project that was open.
+    pub fn come_back(&mut self, open: Option<&Path>) -> Result<()> {
+        let open = open.filter(|p| p.is_file());
+        match (super::recovery::lost_work().first(), open) {
+            (Some((copy, _)), _) => {
+                self.restore_lost(copy)?;
+                self.path = open.map(Path::to_path_buf);
+                Ok(())
+            }
+            (None, Some(p)) => self.open(p),
+            (None, None) => Ok(()),
+        }
     }
 
     /// Opens a project, or a scene from Sky Kid Studio as a new project.
@@ -195,6 +214,16 @@ impl Session {
                 eprintln!("could not write the recovery copy: {e:#}");
             }
         });
+    }
+
+    /// Writes the recovery copy at once, before the system may end the app.
+    pub fn keep_now(&mut self) {
+        self.record();
+        if self.is_dirty()
+            && let Err(e) = data::paths::save_json(&self.recovery_file, &*self.seen)
+        {
+            eprintln!("could not write the recovery copy: {e:#}");
+        }
     }
 
     /// Call when the app closes normally: the recovery copy is not needed.

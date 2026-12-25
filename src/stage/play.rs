@@ -229,7 +229,7 @@ impl Stage {
         if self.walk.is_some() {
             let heard = Heard::of(cx.prefs);
             self.feel.prepare(ctx, cx.jobs, cx.lib, cx.audio, heard.any());
-            let input = Input { endless_flaps: cx.prefs.endless_flaps, ..keys(ctx) };
+            let input = Input { endless_flaps: cx.prefs.endless_flaps, ..self.fingers.asked.over(keys(ctx)) };
             self.step_walk(&mut cx.session.project, cx.lib, &input, heard, cx.dt);
         } else if self.fly {
             self.step_fly(ctx, cx.dt, cx.prefs.camera_speed);
@@ -283,13 +283,15 @@ impl Stage {
         if ctx.egui_wants_keyboard_input() {
             return;
         }
-        let i = keys(ctx);
-        let up = ctx.input(|i| i.key_down(egui::Key::E) as i32 - i.key_down(egui::Key::Q) as i32) as f32;
+        let hand = self.fingers.asked;
+        let i = hand.over(keys(ctx));
+        let up = ctx.input(|i| i.key_down(egui::Key::E) as i32 - i.key_down(egui::Key::Q) as i32) as f32 + f32::from(hand.up) - f32::from(hand.down);
         let (right, _, back) = self.camera.basis();
         let go = -back * i.forward + right * i.right + Vec3::Y * up;
         if go.length_squared() > 0.0 {
             let speed = self.camera.distance.clamp(12.0, 120.0) * speed.clamp(CAMERA_SPEEDS.0, CAMERA_SPEEDS.1) * if i.boost { 4.0 } else { 1.0 };
-            self.camera.target += go.normalize() * speed * dt;
+            // A stick pushed half as far goes half as fast.
+            self.camera.target += go.clamp_length_max(1.0) * speed * dt;
             ctx.request_repaint();
         }
     }

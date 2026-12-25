@@ -115,6 +115,10 @@ impl Browser {
         if let Some(i) = place {
             stage.place_item(&mut cx.session.project, i, None);
         }
+        if cx.lib.outfits.is_none() {
+            // Nothing can be drawn yet, and a picture that failed is not tried again.
+            return;
+        }
         let crate::core::Cx { gpu, lib, ctx, .. } = cx;
         self.pictures.work(ctx, gpu, |id| {
             let i = items.get(id).ok_or_else(|| anyhow::anyhow!("gone"))?;
@@ -207,6 +211,9 @@ impl Sets {
         if let Some(s) = place {
             let Cx { lib, session, prefs, .. } = cx;
             stage.place_set(&mut session.project, lib, s, None, |i| prefs.spaces.mine.contains(&i.id));
+        }
+        if cx.lib.outfits.is_none() {
+            return;
         }
         let Cx { gpu, lib, ctx, prefs, .. } = cx;
         let mine = &prefs.spaces.mine;

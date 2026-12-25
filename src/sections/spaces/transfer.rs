@@ -10,7 +10,7 @@ use crate::core::{Cx, DIRS, Job, Scene, jobs};
 use crate::stage::Stage;
 use ::account::{Fault, Note, Pool, Service, Session};
 use anyhow::{Context, Result};
-use egui::{Align, Layout as Arrange, Modal, Rect, pos2, vec2};
+use egui::{Align, Layout as Arrange, Rect, pos2, vec2};
 use spaces::compare::{Changes, changes};
 use spaces::{Items, Layout, Place};
 use std::path::{Path, PathBuf};
@@ -18,7 +18,7 @@ use std::time::{Duration, Instant, SystemTime};
 use ui::icon::{Icon, icon_button, paint_icon, primary_button};
 use ui::palette;
 use ui::theme::{Type, height, space};
-use ui::widgets::{StatusKind, dialog_frame, fold, hint, paint_text, progress_bar, property_with, row, section_label, status_box, text_row};
+use ui::widgets::{StatusKind, fold, hint, paint_text, progress_bar, property_with, row, section_label, status_box, text_row};
 
 mod post;
 
@@ -366,9 +366,8 @@ impl Load {
     fn show(&mut self, cx: &mut Cx, account: &mut Account, service: &Service) -> bool {
         let busy = self.job.is_some();
         let mut close = false;
-        let m = Modal::new(egui::Id::unique("load-space")).frame(dialog_frame()).show(cx.ctx, |ui| {
+        let m = ui::form::dialog(cx.ctx, "load-space", 440.0, |ui| {
             let most = ui.ctx().content_rect().height() - 120.0;
-            ui.set_width(440.0);
             ui.set_max_height(most);
             close = head(ui, "Load from the game", false);
             ui.add(egui::Label::new("Reads the layout of one of your own spaces and opens it here as a new design. Nothing is changed in the game.").wrap());
@@ -392,7 +391,7 @@ impl Load {
                 s.show(ui, account);
             }
             ui.add_space(space::M);
-            ui.horizontal(|ui| {
+            ui.horizontal_wrapped(|ui| {
                 let Some(place) = self.place.clone() else { return };
                 if let Some(s) = go(ui, account, busy, Icon::Import, "Load it") {
                     let service = service.clone();
@@ -414,19 +413,18 @@ impl Notes {
     fn show(&mut self, cx: &mut Cx, account: &mut Account, service: &Service, level: &mut String, text: &mut String) -> bool {
         let busy = self.job.is_some();
         let mut close = false;
-        let m = Modal::new(egui::Id::unique("load-notes")).frame(dialog_frame()).show(cx.ctx, |ui| {
-            ui.set_width(440.0);
+        let m = ui::form::dialog(cx.ctx, "load-notes", 440.0, |ui| {
             close = head(ui, "Read your boats", false);
             ui.add(egui::Label::new("Copies the messages you left on the water of a level into this project. Only your own are read, and nothing is changed in the game.").wrap());
             ui.add_space(space::S);
-            property_with(ui, "Level", |ui| level_box(ui, cx.lib, "notes-level", text, level, "Choose a level", 300.0));
+            property_with(ui, "Level", |ui| level_box(ui, cx.lib, "notes-level", text, level, "Choose a level", ui.available_width().min(300.0)));
             if busy {
                 waiting(ui, "Asking the game");
             } else if let Some(s) = &self.said {
                 s.show(ui, account);
             }
             ui.add_space(space::M);
-            ui.horizontal(|ui| {
+            ui.horizontal_wrapped(|ui| {
                 if let Some(s) = go(ui, account, busy || level.is_empty(), Icon::Import, "Read them") {
                     let (service, level) = (service.clone(), level.clone());
                     self.said = None;

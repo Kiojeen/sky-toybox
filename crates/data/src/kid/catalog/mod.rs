@@ -179,7 +179,8 @@ pub struct AssetCatalog {
 
 impl AssetCatalog {
     pub fn load(game_root: &Path) -> Result<Self> {
-        let res_dir = game_root.join("data/assets/initial/Data/Resources");
+        let assets = &crate::game::install::assets_dir(game_root);
+        let res_dir = assets.join("initial/Data/Resources");
         let outfits_path = res_dir.join("OutfitDefs.json");
         let outfits_json = std::fs::read_to_string(&outfits_path)
             .with_context(|| format!("failed to read {}", outfits_path.display()))?;
@@ -203,9 +204,9 @@ impl AssetCatalog {
 
         let mut mesh_files = HashMap::new();
         let mut image_files = HashMap::new();
-        index_asset_files(&game_root.join("data/assets"), &mut mesh_files, &mut image_files);
+        index_asset_files(assets, &mut mesh_files, &mut image_files);
 
-        let prop_clip_marks = crate::kid::anim::find_animation_list(&game_root.join("data/assets"))
+        let prop_clip_marks = crate::kid::anim::find_animation_list(assets)
             .and_then(|p| crate::kid::anim::parse_prop_clip_marks(&p).ok())
             .unwrap_or_default();
 

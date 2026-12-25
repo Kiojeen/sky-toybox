@@ -98,6 +98,9 @@ impl Props {
             }
             r.on_hover_text(format!("{}\nClick to place it by the kid, or drag it into the view", m.name));
         });
+        if cx.lib.outfits.is_none() {
+            return;
+        }
         let crate::core::Cx { gpu, lib, ctx, .. } = cx;
         self.pictures.work(ctx, gpu, |name| {
             let e = meshes.iter().find(|m| m.name == name).ok_or_else(|| anyhow::anyhow!("gone"))?;
@@ -142,7 +145,8 @@ impl Props {
             let start = cx.prefs.exports();
             self.pick = Some(Pick::open(cx.ctx, &start, "Open a model", Some(("Models", &["glb", "gltf", "obj", "mesh"]))));
         }
-        hint(ui, "glTF, OBJ and Sky .mesh files, placed at their real size beside the selected kid. You can also drop files on the window.");
+        let drop = if phone::HERE { "" } else { " You can also drop files on the window." };
+        hint(ui, format!("glTF, OBJ and Sky .mesh files, placed at their real size beside the selected kid.{drop}"));
         let mut again: Option<PathBuf> = None;
         let mut seen = std::collections::BTreeSet::new();
         for s in &cx.session.project.scenes {

@@ -60,8 +60,7 @@ impl Post {
     pub(super) fn show(&mut self, cx: &mut Cx, account: &mut Account, service: &Service, posted: Option<Instant>) -> bool {
         let sending = self.sending.is_some();
         let mut close = false;
-        let m = Modal::new(egui::Id::unique("post-space")).frame(dialog_frame()).show(cx.ctx, |ui| {
-            ui.set_width(500.0);
+        let m = ui::form::dialog(cx.ctx, "post-space", 500.0, |ui| {
             ui.set_max_height((ui.ctx().content_rect().height() - 140.0).max(240.0));
             let title = match &self.from {
                 Source::Scene(_) => "Post to the game",
@@ -137,7 +136,7 @@ impl Post {
                 });
             }
             _ => {
-                ui.horizontal(|ui| {
+                ui.horizontal_wrapped(|ui| {
                     if let Some(s) = go(ui, account, busy || !ready, Icon::Compare, "Compare with the game") {
                         let (service, place) = (service.clone(), self.place.clone());
                         self.said = None;

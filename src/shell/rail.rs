@@ -18,11 +18,11 @@ pub fn show(app: &mut App, ui: &mut egui::Ui) {
     ui.painter().rect_filled(rect, 0.0, p.header);
     ui.painter().vline(rect.right() - 0.5, rect.y_range(), Stroke::new(1.0, p.hairline));
     let mut y = rect.top() + space::XS;
-    let (n, gaps) = (Section::ALL.len() as f32, 3.0 * space::XS);
+    let (n, gaps) = (Section::ALL.iter().filter(|s| s.is_here()).count() as f32, 3.0 * space::XS);
     let tall = ((rect.height() - SETTINGS - gaps) / n).min(ITEM);
     // In a very low window the sections need the room of the settings button, which is in the menu too.
     let tall = if tall < 28.0 { ((rect.height() - gaps) / n).clamp(20.0, 28.0) } else { tall };
-    for (i, s) in Section::ALL.into_iter().enumerate() {
+    for (i, s) in Section::ALL.into_iter().filter(|s| s.is_here()).enumerate() {
         let r = Rect::from_min_size(pos2(rect.left(), y), vec2(rect.width() - 1.0, tall));
         y += tall;
         if s == Section::Home {
@@ -33,17 +33,17 @@ pub fn show(app: &mut App, ui: &mut egui::Ui) {
         }
         let tip = format!("{}\n{}", s.title(), s.purpose());
         let keys = if i < 9 { format!("Ctrl+{}", i + 1) } else { String::new() };
-        if item(ui, r, s.icon(), s.title(), app.section == s, &tip, &keys) {
+        if item(ui, r, s.icon(), s.title(), app.section == s, &tip, &keys).clicked() {
             app.actions.push(Action::Go(s));
         }
     }
     let r = Rect::from_min_size(pos2(rect.left(), rect.bottom() - SETTINGS), vec2(rect.width() - 1.0, 40.0));
-    if r.top() >= y - 1.0 && item(ui, r, Icon::Settings, "", false, "Preferences", "Ctrl+,") {
+    if r.top() >= y - 1.0 && item(ui, r, Icon::Settings, "", false, "Preferences", "Ctrl+,").clicked() {
         app.actions.push(Action::Preferences);
     }
 }
 
-fn item(ui: &mut egui::Ui, r: Rect, icon: Icon, name: &str, on: bool, tip: &str, keys: &str) -> bool {
+pub(super) fn item(ui: &mut egui::Ui, r: Rect, icon: Icon, name: &str, on: bool, tip: &str, keys: &str) -> egui::Response {
     let p = palette();
     let resp = ui.interact(r, ui.scope_id().with(("rail", tip)), Sense::click());
     resp.widget_info(|| egui::WidgetInfo::selected(egui::Role::Button, true, on, if name.is_empty() { tip } else { name }));
@@ -75,5 +75,4 @@ fn item(ui: &mut egui::Ui, r: Rect, icon: Icon, name: &str, on: bool, tip: &str,
             ui.label(Type::Body.weak(body));
         }
     })
-    .clicked()
 }

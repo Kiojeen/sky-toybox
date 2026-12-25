@@ -171,7 +171,7 @@ pub fn unique_capture_stem(dir: &Path, prefix: &str) -> PathBuf {
     candidate
 }
 
-/// Shows a file (or folder) in the system file manager.
+/// Shows a file (or folder) in the system file manager; on a phone, offers it to other apps.
 pub fn reveal_in_file_manager(path: &Path) -> anyhow::Result<()> {
     let dir = if path.is_dir() { path.to_path_buf() } else { path.parent().map(Path::to_path_buf).unwrap_or_default() };
     #[cfg(target_os = "windows")]
@@ -194,19 +194,25 @@ pub fn reveal_in_file_manager(path: &Path) -> anyhow::Result<()> {
         }
         cmd.spawn()?;
     }
-    #[cfg(all(unix, not(target_os = "macos")))]
+    #[cfg(target_os = "android")]
+    {
+        let _ = dir;
+        phone::share(path);
+    }
+    #[cfg(all(unix, not(any(target_os = "macos", target_os = "android"))))]
     {
         std::process::Command::new("xdg-open").arg(&dir).spawn()?;
     }
     Ok(())
 }
 
+#[cfg(not(target_os = "android"))]
 fn program_exists(name: &str) -> bool {
     std::env::var_os("PATH").is_some_and(|paths| std::env::split_paths(&paths).any(|d| d.join(name).is_file()))
 }
 
 /// Pipes `bytes` into a clipboard helper program.
-#[cfg(all(unix, not(target_os = "macos")))]
+#[cfg(all(unix, not(any(target_os = "macos", target_os = "android"))))]
 fn pipe_to(program: &str, args: &[&str], bytes: &[u8]) -> anyhow::Result<()> {
     use std::io::Write;
     use std::process::{Command, Stdio};
@@ -229,11 +235,30 @@ fn pipe_to(program: &str, args: &[&str], bytes: &[u8]) -> anyhow::Result<()> {
     Ok(())
 }
 
+/// The system's clipboard while the app holds a picture on it.
+#[cfg(not(target_os = "android"))]
+pub type Clip = arboard::Clipboard;
+#[cfg(target_os = "android")]
+pub type Clip = ();
+
+/// Offers a picture to other apps: a phone's clipboard takes no pictures from an app that keeps no
+/// file of them, so this one is kept in the gallery.
+#[cfg(target_os = "android")]
+pub fn copy_image_to_clipboard(_: &mut Option<Clip>, w: u32, h: u32, rgba: &[u8]) -> anyhow::Result<()> {
+    let dir = super::DIRS.pictures_dir();
+    std::fs::create_dir_all(&dir)?;
+    let to = data::paths::timestamped_file(&dir, "Picture", "png");
+    std::fs::write(&to, encode_png_bytes(w, h, rgba)?)?;
+    phone::share(&to);
+    Ok(())
+}
+
 /// Puts an image on the system clipboard. On Linux the image stays available after the app
 /// quits when `wl-copy` (Wayland) or `xclip` (X11) is installed; otherwise the app's own
 /// clipboard connection (`clip`) serves it while the app runs.
+#[cfg(not(target_os = "android"))]
 pub fn copy_image_to_clipboard(
-    clip: &mut Option<arboard::Clipboard>,
+    clip: &mut Option<Clip>,
     w: u32,
     h: u32,
     rgba: &[u8],

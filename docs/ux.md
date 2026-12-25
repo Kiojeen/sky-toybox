@@ -23,6 +23,8 @@ wrong and what was done. The last part lists what was found and left alone.
 - **"3D picture" in Preferences** (Look) chooses how sharp the 3D view is. Automatic draws fewer
   pixels only while the machine cannot keep up. Pictures and films are always made in full.
 
+- **Phones and tablets** have layouts of their own, and controls for fingers: `docs/phones.md`.
+
 ## Movement on the stage
 
 - **Walkers in films were slow.** Films laid kids' marks at paces from an old table (4.2 and 12.5

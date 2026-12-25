@@ -4,7 +4,7 @@ use crate::core::project::Kid;
 use crate::core::{Cx, Library};
 use crate::stage::Stage;
 use crate::stage::clips::CLIP_RATE;
-use egui::{Align, Align2, CursorIcon, Layout, Rect, Sense, Stroke, pos2, vec2};
+use egui::{Align2, CursorIcon, Rect, Sense, Stroke, pos2, vec2};
 use film::ClipRef;
 use ui::icon::{Icon, icon_button, icon_toggle};
 use ui::theme::{Type, space};
@@ -55,7 +55,7 @@ pub fn show(ui: &mut egui::Ui, cx: &mut Cx, stage: &mut Stage) {
 
 fn transport(ui: &mut egui::Ui, scene: &mut crate::core::Scene, stage: &mut Stage, lib: &mut Library) {
     let Some(kid) = scene.active_kid_mut() else { return };
-    ui.horizontal(|ui| {
+    ui::form::bar(ui, "playback", |ui| {
         let still = kid.play.clips.is_empty();
         let playing = kid.play.paused.is_none() && !still;
         ui.add_enabled_ui(!still, |ui| {
@@ -78,7 +78,7 @@ fn transport(ui: &mut egui::Ui, scene: &mut crate::core::Scene, stage: &mut Stag
         let (at, secs) = stage.progress(kid, lib);
         let label = if still { "Standing" } else { kid.play.label.as_str() };
         ui.label(Type::Strong.text(label));
-        ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+        ui::form::bar_end(ui, |ui| {
             if !still && icon_button(ui, Icon::Stop, "Stop and stand").clicked() {
                 let speed = kid.play.speed;
                 kid.play = crate::core::Play { speed, ..Default::default() };

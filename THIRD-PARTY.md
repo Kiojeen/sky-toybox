@@ -14,6 +14,8 @@
 | `ureq`, `rustls`, `ring` | Encrypted requests to the game's servers, for Spaces, and the maker's picture in About | MIT, Apache 2.0, ISC |
 | The GitHub mark in `assets/github.svg`, redrawn from the Octicons mark | The picture in About while the maker's own is not there | MIT (Octicons). GitHub and its mark belong to GitHub, Inc. |
 | `webpki-roots`, the certificate authorities Mozilla trusts | Checking the servers' certificates | CDLA-Permissive 2.0 |
+| `jni`, `android-activity` | Talking to Android | MIT or Apache 2.0 |
+| LLVM's C++ library, in the Android download | The video encoder needs it there | Apache 2.0 with LLVM exceptions |
 | egui, wgpu and the other Rust crates | Interface, graphics and the rest | MIT, Apache 2.0, BSD, Zlib, ISC or similar |
 
 Every crate with its version is in `Cargo.lock`; `cargo metadata` prints the licence of each.

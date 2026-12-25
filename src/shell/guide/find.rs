@@ -88,7 +88,7 @@ pub fn find(ctx: &Context, places: &[At], area: Rect) -> Option<Rect> {
             At::Tab(n) => s.role == Role::Tab && s.name == *n,
             At::Panel(n) => s.role == Role::TabPanel && s.name == *n,
             // The rail is the leftmost place that says the section's name.
-            At::Rail(section) => s.role == Role::Button && s.name == section.title() && s.rect.right() < area.left() + 80.0,
+            At::Rail(section) => s.role == Role::Button && s.name == section.title() && (s.rect.right() < area.left() + 80.0 || s.rect.top() > area.bottom() - 60.0),
         };
         let seen = |s: &&Spot| s.rect.is_positive() && area.expand(1.0).contains_rect(s.rect);
         f.spots.iter().filter(fits).filter(seen).map(|s| s.rect).min_by(|a, b| a.min.y.total_cmp(&b.min.y))

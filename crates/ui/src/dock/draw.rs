@@ -5,6 +5,11 @@ impl<T: Panel> Dock<T> {
     /// Draws the docks in `area` with `body` drawing each visible panel, and returns the centre
     /// rectangle for the caller's own view. Call [`Dock::show_floats`] after the centre is drawn.
     pub fn show(&mut self, ui: &mut egui::Ui, area: Rect, body: &mut dyn FnMut(&mut egui::Ui, T)) -> Rect {
+        let form = crate::form::Form::now(ui.ctx());
+        self.small.active = form.is_small();
+        if form.is_small() {
+            return self.show_small(ui, area, form, body);
+        }
         let (left, right, bottom, _) = self.arrange(area);
         self.folded = self.fit(area.size()).0;
         self.resize(ui, Edge::Left, left);

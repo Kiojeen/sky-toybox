@@ -155,10 +155,17 @@ impl Editor {
     fn pack_images(&mut self, ui: &mut egui::Ui, cx: &mut Cx) {
         let p = palette();
         let reading = self.job.is_some();
-        match super::inspector::button_pair(ui, [("Add pictures\u{2026}", "PNG or KTX files", !reading), ("Add a folder\u{2026}", "Every PNG and KTX in it", !reading)]) {
-            Some(0) => self.ask(Wants::PackImages, cx),
-            Some(_) => self.ask(Wants::PackFolder, cx),
-            None => {}
+        // A phone's picker gives files, any number of them, but no folder to look through.
+        if phone::HERE {
+            if ui.add_enabled(!reading, egui::Button::new("Add pictures\u{2026}")).clicked() {
+                self.ask(Wants::PackImages, cx);
+            }
+        } else {
+            match super::inspector::button_pair(ui, [("Add pictures\u{2026}", "PNG or KTX files", !reading), ("Add a folder\u{2026}", "Every PNG and KTX in it", !reading)]) {
+                Some(0) => self.ask(Wants::PackImages, cx),
+                Some(_) => self.ask(Wants::PackFolder, cx),
+                None => {}
+            }
         }
         let images = Arc::clone(&self.pack.images);
         let mut remove = None;
@@ -175,7 +182,7 @@ impl Editor {
                     }
                     ui.label(Type::Strong.text("No pictures yet"));
                     ui.set_max_width(rect.width() - 32.0);
-                    ui.label(Type::Caption.weak("Add some, or drop them on the window. Each becomes a sprite named after its file."));
+                    ui.label(Type::Caption.weak(if phone::HERE { "Add some. Each becomes a sprite named after its file." } else { "Add some, or drop them on the window. Each becomes a sprite named after its file." }));
                 });
                 return;
             }

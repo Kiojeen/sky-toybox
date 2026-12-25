@@ -26,11 +26,13 @@ server for AI agents, `docs/agents.md`) and `core/` (project, history, preferenc
 | `audio` | FMOD banks, decoding, effects, playback | data |
 | `input` | Synthetic key presses and a look at the screen, per operating system (`docs/autoplay.md`) | nothing here |
 | `music` | The game's instruments, sheets and their file formats, MIDI keyboards, sending a sheet to the game | data, audio, input |
-| `ui` | Theme, icons, widgets, docks | data |
+| `ui` | Theme, icons, widgets, docks | data, phone |
 | `exchange` | Model files in and out (FBX, glTF, OBJ, COLLADA, Blender) | data |
 | `suggest` | Outfit suggestions | data |
 | `render` | Stage and level renderers | data, exchange |
 | `film` | Film model, camera language, encoding | data |
+| `phone` | What the app asks of Android: files, keyboard, sharing. Does nothing elsewhere (`docs/phones.md`) | nothing here |
+| `android` | The library Android loads; starts the app | the app |
 | `spaces` | Shared spaces, memories, messages: items, places, limits, design files | data |
 | `account` | The user's session and the few requests made with it | data, spaces |
 | `print` | Watertight solids, stands, checks, STL/3MF | data, exchange |
@@ -51,6 +53,8 @@ Keep files under about 1,000 lines and split by what a reader looks for. Core cr
   Plain sentences. No decorative banners.
 - Parsers return `Err` on bad input and never panic. Check sizes before allocating.
 - Work that can take longer than a frame runs on a worker with progress and cancel.
+- The window may be a phone: use `ui::form` for rows, dialogs and shapes (`docs/phones.md`), and
+  look at `pictures_of_small_screens` after changing a layout.
 - UI text is short, sentence case, no emoji, no exclamation marks. British spelling
   ("colour", "grey") as in the source apps.
 

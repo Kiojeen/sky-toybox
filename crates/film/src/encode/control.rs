@@ -94,7 +94,10 @@ impl Part {
         let n = COUNT.fetch_add(1, Ordering::Relaxed);
         let mut name = target.file_name().unwrap_or_default().to_os_string();
         name.push(format!(".{tag}-{}-{n}.part", std::process::id()));
-        Self { path: target.with_file_name(name), armed: true }
+        // A phone's shared folders take finished films and pictures only, nothing half written.
+        // Folders of pictures go to the one that takes anything.
+        let own = data::paths::cache_base().filter(|d| cfg!(target_os = "android") && target.extension().is_some() && std::fs::create_dir_all(d).is_ok());
+        Self { path: own.map_or_else(|| target.with_file_name(&name), |d| d.join(&name)), armed: true }
     }
 
     pub fn path(&self) -> &Path {
@@ -108,9 +111,19 @@ impl Part {
         if self.path.is_dir() && target.is_dir() {
             std::fs::remove_dir(target)?;
         }
-        std::fs::rename(&self.path, target)?;
-        self.armed = false;
-        Ok(())
+        if std::fs::rename(&self.path, target).is_ok() {
+            self.armed = false;
+            return Ok(());
+        }
+        // Another disk, or a phone's shared folder. Dropping `self` removes the original.
+        if self.path.is_dir() {
+            std::fs::rename(&self.path, target)?;
+            self.armed = false;
+            return Ok(());
+        }
+        std::fs::copy(&self.path, target).map(|_| ()).inspect_err(|_| {
+            let _ = std::fs::remove_file(target);
+        })
     }
 }
 

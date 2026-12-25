@@ -1,24 +1,31 @@
 //! The frame around every section: menus on top, sections on the left, status at the bottom.
 //!
-//! Every bar has a fixed size, so nothing moves when a section or a panel opens.
+//! Every bar has a fixed size, so nothing moves when a section or a panel opens. A phone has the
+//! sections at the bottom instead ([`small`]) and no status bar.
 
 mod author;
+pub mod fetch;
 pub mod guide;
 mod rail;
 mod search;
+mod small;
 mod status;
 mod top;
 mod windows;
 
 use crate::app::{App, Then};
-use crate::core::{Action, Section};
+use crate::core::{Action, Section, pick};
 use egui::{Key, Modifiers, Rect, UiBuilder, pos2};
-use ui::palette;
+use ui::{Form, palette};
 use ui::widgets::status_toast_with;
 
 const TOP: f32 = 40.0;
 const RAIL: f32 = 68.0;
 const STATUS: f32 = 24.0;
+/// The sections below the view on a phone, and the bars of one held sideways.
+const BAR: f32 = 54.0;
+const LOW_RAIL: f32 = 58.0;
+const LOW_TOP: f32 = 34.0;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Window {
@@ -26,6 +33,8 @@ pub enum Window {
     Shortcuts,
     Tutorials,
     About,
+    /// Copying the game to a phone.
+    Fetch,
 }
 
 pub struct Shell {
@@ -38,13 +47,17 @@ pub struct Shell {
     /// The tutorial that is running.
     pub guide: Option<guide::Run>,
     prefs_ui: windows::PrefsUi,
+    pub fetch: fetch::Fetch,
 }
 
 impl Shell {
     pub fn new() -> Self {
-        Self { search: Default::default(), show: None, unsaved: None, hidden: false, guide: None, prefs_ui: Default::default() }
+        Self { search: Default::default(), show: None, unsaved: None, hidden: false, guide: None, prefs_ui: Default::default(), fetch: Default::default() }
     }
 }
+
+/// What brings the game's files to the app.
+pub const FIND_GAME: &str = if phone::HERE { "Bring Sky here" } else { "Choose the Sky folder" };
 
 /// Shortcuts that work everywhere.
 pub fn keys(ctx: &egui::Context, actions: &mut Vec<Action>, walking: bool, section: Section) {
@@ -70,18 +83,19 @@ pub fn keys(ctx: &egui::Context, actions: &mut Vec<Action>, walking: bool, secti
         }
         // Nine keys for eleven sections: egui has Ctrl+0 for the size of the interface.
         let keys = [Key::Num1, Key::Num2, Key::Num3, Key::Num4, Key::Num5, Key::Num6, Key::Num7, Key::Num8, Key::Num9];
-        for (key, s) in keys.into_iter().zip(Section::ALL) {
+        let here: Vec<_> = Section::ALL.into_iter().filter(|s| s.is_here()).collect();
+        for (key, &s) in keys.into_iter().zip(&here) {
             if i.consume_key(Modifiers::COMMAND, key) {
                 actions.push(Action::Go(s));
             }
         }
         // The next and the one before, for the sections that have no number.
-        let at = Section::ALL.iter().position(|s| *s == section).unwrap_or(0);
-        let n = Section::ALL.len();
+        let at = here.iter().position(|s| *s == section).unwrap_or(0);
+        let n = here.len();
         if i.consume_key(Modifiers::COMMAND, Key::PageDown) {
-            actions.push(Action::Go(Section::ALL[(at + 1) % n]));
+            actions.push(Action::Go(here[(at + 1) % n]));
         } else if i.consume_key(Modifiers::COMMAND, Key::PageUp) {
-            actions.push(Action::Go(Section::ALL[(at + n - 1) % n]));
+            actions.push(Action::Go(here[(at + n - 1) % n]));
         }
     });
     // A text field keeps its own undo.
@@ -100,6 +114,7 @@ pub fn draw(app: &mut App, ui: &mut egui::Ui, dt: f32) {
     let ctx = ui.ctx().clone();
     let p = palette();
     let all = ctx.content_rect();
+    let form = Form::now(&ctx);
     ui.painter().rect_filled(all, 0.0, p.window);
     if crate::core::prefs::Keys::hit(&ctx, &app.prefs.keys.hide_ui) && (app.section.has_view() || app.shell.hidden) {
         app.shell.hidden = !app.shell.hidden;
@@ -111,6 +126,16 @@ pub fn draw(app: &mut App, ui: &mut egui::Ui, dt: f32) {
 
     let (top, rail, status, body) = if app.shell.hidden {
         (Rect::NOTHING, Rect::NOTHING, Rect::NOTHING, all)
+    } else if form == Form::Tall {
+        let top = Rect::from_min_max(all.min, pos2(all.right(), all.top() + TOP));
+        // The keyboard takes the bar's place.
+        let bar = if phone::edges().keyboard > 0.0 { 0.0 } else { BAR };
+        let bar = Rect::from_min_max(pos2(all.left(), all.bottom() - bar), all.max);
+        (top, bar, Rect::NOTHING, Rect::from_min_max(top.left_bottom(), bar.right_top()))
+    } else if form == Form::Low {
+        let rail = Rect::from_min_max(all.min, pos2(all.left() + LOW_RAIL, all.bottom()));
+        let top = Rect::from_min_max(rail.right_top(), pos2(all.right(), all.top() + LOW_TOP));
+        (top, rail, Rect::NOTHING, Rect::from_min_max(top.left_bottom(), all.max))
     } else {
         let top = Rect::from_min_max(all.min, pos2(all.right(), all.top() + TOP));
         let status = Rect::from_min_max(pos2(all.left(), all.bottom() - STATUS), all.max);
@@ -125,13 +150,24 @@ pub fn draw(app: &mut App, ui: &mut egui::Ui, dt: f32) {
         c
     };
     if !app.shell.hidden {
-        rail::show(app, &mut body_ui(ui, "rail", rail));
+        match form {
+            Form::Wide => rail::show(app, &mut body_ui(ui, "rail", rail)),
+            Form::Tall if rail.height() < 1.0 => {}
+            Form::Tall => small::bar(app, &mut body_ui(ui, "rail", rail)),
+            Form::Low => small::rail(app, &mut body_ui(ui, "rail", rail)),
+        }
         top::show(app, &mut body_ui(ui, "top", top));
     }
     let mut c = body_ui(ui, section.title(), body);
     app.with_cx(&ctx, dt, |cx, stage, sections, _| sections.get(section).show(&mut c, cx, stage));
-    if !app.shell.hidden {
+    if app.shell.hidden {
+        if ui::form::touch(&ctx) {
+            small::show_again(app, &ctx, body);
+        }
+    } else if form == Form::Wide {
         status::show(app, &mut body_ui(ui, "status", status));
+    } else {
+        small::working(app, &ctx, body);
     }
 
     let file = app.notes.file.clone();
@@ -139,10 +175,10 @@ pub fn draw(app: &mut App, ui: &mut egui::Ui, dt: f32) {
     status_toast_with(&ctx, body, &mut app.notes.message, |ui| {
         if let Some(file) = file {
             ui.horizontal(|ui| {
-                if ui.button("Show in folder").clicked() {
+                if ui.button(if phone::HERE { "Share" } else { "Show in folder" }).clicked() {
                     actions.push(Action::Reveal(file.clone()));
                 }
-                if ui.button("Copy path").clicked() {
+                if !phone::HERE && ui.button("Copy path").clicked() {
                     ui.ctx().copy_text(file.display().to_string());
                 }
             });
@@ -150,7 +186,9 @@ pub fn draw(app: &mut App, ui: &mut egui::Ui, dt: f32) {
     });
     search::show(app, &ctx, body);
     drop_target(&ctx, body, section);
+    fetch::follow(app, &ctx);
     windows::show(app, &ctx);
+    pick::name_window(&ctx);
     guide::show(app, &ctx);
 }
 

@@ -102,7 +102,7 @@ impl Animate {
 
     fn transport(&mut self, ui: &mut egui::Ui, cx: &mut Cx) {
         let keys = cx.prefs.keys.clone();
-        ui.horizontal(|ui| {
+        ui::form::bar(ui, "animate-bar", |ui| {
             let playing = self.running.is_some();
             if icon_button(ui, Icon::ToStart, "To the start  Home").clicked() {
                 self.seek(0, cx);

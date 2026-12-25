@@ -197,7 +197,8 @@ pub fn apply_scaled(ctx: &egui::Context, font_size: f32, ui_scale: f32, theme: U
         s.menu_margin = egui::Margin::same(6);
         s.window_margin = egui::Margin::same(16);
         s.tooltip_width = 320.0;
-        s.scroll.bar_width = 8.0;
+        // Lists slide under a finger, so the bar only has to show how far.
+        s.scroll.bar_width = if phone::HERE { 4.0 } else { 8.0 };
         s.scroll.floating = false;
         s.scroll.bar_inner_margin = 4.0;
         s.scroll.bar_outer_margin = 0.0;

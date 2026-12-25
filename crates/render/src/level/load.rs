@@ -142,7 +142,20 @@ pub fn texture_for(img: ktx::KtxImage, bc_supported: bool) -> Result<Upload> {
     if bc_supported && img.codec == ktx::Codec::Bc4 && full_chain && aligned {
         return Ok(Upload { width: img.width, height: img.height, format: wgpu::TextureFormat::Bc4RUnorm, levels: img.levels });
     }
+    if !bc_supported {
+        return ktx::prepare_upload(&smaller(img), false);
+    }
     ktx::prepare_upload(&img, bc_supported)
+}
+
+/// Unpacked, a texture takes four times the memory. A large one starts from its next smaller
+/// level then, which makes up for it: phones, which are the ones to need this, have little.
+fn smaller(mut img: ktx::KtxImage) -> ktx::KtxImage {
+    if img.levels.len() > 1 && img.width.min(img.height) >= 1024 && img.codec.block_bytes().is_some() {
+        img.levels.remove(0);
+        (img.width, img.height) = (img.width / 2, img.height / 2);
+    }
+    img
 }
 
 /// One file to read on a worker.
@@ -519,4 +532,21 @@ fn assemble(
         missing_meshes,
         missing_textures,
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn large_textures_shrink_only_where_they_must_be_unpacked() {
+        let of = |size: u32| {
+            let levels = (0..=size.ilog2()).map(|l| vec![0; ktx::level_size(ktx::Codec::Bc7, size >> l, size >> l) as usize]).collect();
+            ktx::KtxImage { width: size, height: size, codec: ktx::Codec::Bc7, srgb: false, levels }
+        };
+        assert_eq!(texture_for(of(1024), true).unwrap().width, 1024);
+        let small = texture_for(of(1024), false).unwrap();
+        assert_eq!((small.width, small.levels.len(), small.format), (512, 10, wgpu::TextureFormat::Rgba8Unorm));
+        assert_eq!(texture_for(of(512), false).unwrap().width, 512);
+    }
 }

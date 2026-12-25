@@ -220,24 +220,30 @@ impl Spaces {
         let mut ui = ui.new_child(UiBuilder::new().id_salt("strip").max_rect(bar.shrink2(vec2(space::S, 0.0))).layout(Layout::left_to_right(Align::Center)));
         ui.spacing_mut().item_spacing.x = space::S;
         let mut ask = None;
+        ui::form::bar(&mut ui, "space-bar", |ui| self.strip_row(ui, cx, &mut ask));
+        ask
+    }
+
+    fn strip_row(&mut self, ui: &mut egui::Ui, cx: &mut Cx, ask: &mut Option<Ask>) {
         let was = cx.prefs.spaces.mode;
-        if segmented(&mut ui, &mut cx.prefs.spaces.mode, &[(Mode::Spaces, "Spaces"), (Mode::Memories, "Memories"), (Mode::Messages, "Messages")]) && was != cx.prefs.spaces.mode {
+        if segmented(ui, &mut cx.prefs.spaces.mode, &[(Mode::Spaces, "Spaces"), (Mode::Memories, "Memories"), (Mode::Messages, "Messages")]) && was != cx.prefs.spaces.mode {
             self.choosing = false;
         }
         match cx.prefs.spaces.mode {
-            Mode::Spaces => self.space_strip(&mut ui, cx, &mut ask),
-            Mode::Memories => self.memory_strip(&mut ui, cx, &mut ask),
+            Mode::Spaces => self.space_strip(ui, cx, ask),
+            Mode::Memories => self.memory_strip(ui, cx, ask),
             Mode::Messages => {
                 ui.label(Type::Body.weak("Written here, put up in the game by hand"));
             }
         }
-        ask
     }
 
     fn space_strip(&mut self, ui: &mut egui::Ui, cx: &mut Cx, ask: &mut Option<Ask>) {
         let scene = cx.session.project.scene();
         let Some(sp) = scene.space.as_ref().filter(|_| !self.choosing) else {
-            ui.label(Type::Body.weak("Choose where to build"));
+            if !ui::Form::now(ui.ctx()).is_small() {
+                ui.label(Type::Body.weak("Choose where to build"));
+            }
             if scene.space.is_some() && ui.button("Back to the design").clicked() {
                 self.choosing = false;
             }
@@ -249,7 +255,7 @@ impl Spaces {
             *ask = Some(Ask::New);
         }
         let tally = cx.lib.items.as_ref().map(|i| model::tally(scene, sp, i));
-        ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+        ui::form::bar_end(ui, |ui| {
             let snap = &mut cx.prefs.spaces.snap;
             if icon_toggle(ui, *snap, Icon::Magnet, "Move and turn in the game's steps. Hold Ctrl for the opposite").clicked() {
                 *snap = !*snap;

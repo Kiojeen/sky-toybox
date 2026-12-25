@@ -6,7 +6,7 @@ use crate::core::project::own_play;
 use crate::core::{Cx, Project};
 use crate::stage::Stage;
 use data::kid::motion::{Base, BaseKind, EXTENSION, MAX_FRAMES, Motion, RATE};
-use egui::{Align, Layout, Modal, vec2};
+use egui::{Align, Layout, vec2};
 use exchange::export::{ExportFormat, export_scene_watched, write_bvh};
 use exchange::import::{Moves, load_moves};
 use std::path::{Path, PathBuf};
@@ -14,7 +14,7 @@ use std::sync::Arc;
 use ui::icon::{Icon, icon_button, primary_button};
 use ui::palette;
 use ui::theme::{Type, space};
-use ui::widgets::{dialog_frame, hint, row, section_label};
+use ui::widgets::{hint, row, section_label};
 
 /// What can be brought in.
 const READS: &[&str] = &[EXTENSION, "glb", "gltf", "bvh"];
@@ -170,8 +170,7 @@ impl Files {
         let name = m.name.clone();
         let p = palette();
         let mut go = false;
-        let modal = Modal::new(egui::Id::unique("export-animation")).frame(dialog_frame()).show(cx.ctx, |ui| {
-            ui.set_width(440.0);
+        let modal = ui::form::dialog(cx.ctx, "export-animation", 440.0, |ui| {
             ui.horizontal(|ui| {
                 ui.label(Type::Title.text("Export the animation"));
                 ui.with_layout(Layout::right_to_left(Align::Center), |ui| {

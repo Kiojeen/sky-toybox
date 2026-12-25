@@ -75,6 +75,11 @@ impl Panel for P {
         }
     }
 
+    /// No app on a phone may press another's keys.
+    fn is_here(self) -> bool {
+        !phone::HERE || self != P::Game
+    }
+
     fn purpose(self) -> &'static str {
         match self {
             P::Instruments => "Every instrument of the game, for the selected layer",
@@ -289,7 +294,7 @@ impl Room {
             if let Some(why) = &self.stand.problem {
                 empty_state(ui, Icon::Warning, "The instruments could not be read", why, None);
             } else if cx.lib.root.is_none() {
-                if empty_state(ui, Icon::Music, "Sky was not found", "The pad plays with the recordings of your own copy of the game. Sheets can be opened and edited without it.", Some("Choose the Sky folder")) {
+                if empty_state(ui, Icon::Music, "Sky was not found", "The pad plays with the recordings of your own copy of the game. Sheets can be opened and edited without it.", Some(crate::shell::FIND_GAME)) {
                     cx.act(Action::ChooseGameFolder);
                 }
             } else {

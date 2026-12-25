@@ -21,16 +21,20 @@ pub fn backends() -> wgpu::Backends {
     static CHOSEN: std::sync::OnceLock<wgpu::Backends> = std::sync::OnceLock::new();
     *CHOSEN.get_or_init(|| match wgpu::Backends::from_env() {
         Some(asked) => asked,
-        None if cfg!(windows) && has_dx12_card() => wgpu::Backends::DX12,
+        None if cfg!(windows) && has_card(wgpu::Backends::DX12) => wgpu::Backends::DX12,
+        // Both ask Android for the same window, and the second one to ask is refused.
+        None if cfg!(target_os = "android") && has_card(wgpu::Backends::VULKAN) => wgpu::Backends::VULKAN,
+        None if cfg!(target_os = "android") => wgpu::Backends::GL,
         None => wgpu::Backends::PRIMARY | wgpu::Backends::GL,
     })
 }
 
-/// Whether DirectX 12 reaches real hardware. Windows also offers a software renderer through
-/// it, which must not be preferred over a card that only Vulkan or OpenGL reaches.
-fn has_dx12_card() -> bool {
-    let instance = instance(wgpu::Backends::DX12);
-    let adapters = block_on(instance.enumerate_adapters(wgpu::Backends::DX12));
+/// Whether an API reaches real hardware. Windows also offers a software renderer through
+/// DirectX 12, which must not be preferred over a card that only Vulkan or OpenGL reaches, and a
+/// virtual phone a Vulkan driver that wgpu knows not to be sound and leaves out.
+fn has_card(backend: wgpu::Backends) -> bool {
+    let instance = instance(backend);
+    let adapters = block_on(instance.enumerate_adapters(backend));
     adapters.iter().any(|a| a.get_info().device_type != wgpu::DeviceType::Cpu)
 }
 
@@ -38,14 +42,12 @@ fn instance(backends: wgpu::Backends) -> wgpu::Instance {
     wgpu::Instance::new(wgpu::InstanceDescriptor { backends, ..wgpu::InstanceDescriptor::new_without_display_handle().with_env() })
 }
 
-/// The optional GPU features the app turns on when the adapter has them.
+/// The optional GPU features the app turns on when the adapter has them. Few phones read the PC
+/// game's packed textures; `TOYBOX_PLAIN_GPU` goes without on a computer too, to try what they do.
 pub fn wanted_features() -> wgpu::Features {
+    let packed = if std::env::var_os("TOYBOX_PLAIN_GPU").is_some() { wgpu::Features::empty() } else { wgpu::Features::TEXTURE_COMPRESSION_BC };
     // Tests time their passes.
-    if cfg!(test) {
-        wgpu::Features::TEXTURE_COMPRESSION_BC | wgpu::Features::TIMESTAMP_QUERY
-    } else {
-        wgpu::Features::TEXTURE_COMPRESSION_BC
-    }
+    if cfg!(test) { packed | wgpu::Features::TIMESTAMP_QUERY } else { packed }
 }
 
 /// What the app asks of a device: the wanted features the adapter has, and its own limits for
@@ -58,7 +60,8 @@ pub fn device_descriptor(adapter: &wgpu::Adapter) -> wgpu::DeviceDescriptor<'sta
         required_limits: wgpu::Limits {
             max_texture_dimension_2d: have.max_texture_dimension_2d,
             max_buffer_size: have.max_buffer_size,
-            ..wgpu::Limits::default()
+            // Some phones have a little less than the usual, in things the app does not use.
+            ..wgpu::Limits::default().or_worse_values_from(&have)
         },
         ..Default::default()
     }

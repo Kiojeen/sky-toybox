@@ -314,7 +314,7 @@ impl Room {
         } else if let Some(d) = cx.audio.player.delay().filter(|d| *d > LATE && self.pad.last.is_some()) {
             format!("Keys are heard {d:.1} s late on this output, as on most Bluetooth headphones. A cable is quicker")
         } else {
-            "Click the keys, use your computer's keyboard or plug in a MIDI keyboard".to_owned()
+            if phone::HERE { "Tap the keys" } else { "Click the keys, use your computer's keyboard or plug in a MIDI keyboard" }.to_owned()
         };
         line_in(ui, inner, &text);
     }

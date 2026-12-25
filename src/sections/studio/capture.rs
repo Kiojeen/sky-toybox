@@ -114,7 +114,7 @@ struct Running {
 pub struct Capture {
     want: Option<Want>,
     saving: Option<Job<PathBuf>>,
-    clipboard: Option<arboard::Clipboard>,
+    clipboard: Option<crate::core::pixels::Clip>,
     running: Option<Running>,
     formats: Formats,
 }
@@ -156,13 +156,17 @@ impl Capture {
             property_with(ui, "Size", |ui| {
                 segmented(ui, &mut s.long, &[(1280, "S"), (1920, "HD"), (2560, "2K"), (3840, "4K"), (7680, "8K")]);
             });
-            toggle_row(ui, "Also copy to the clipboard", &mut s.copy);
+            // A phone passes pictures on by sharing them, which the note after saving offers.
+            if !phone::HERE {
+                toggle_row(ui, "Also copy to the clipboard", &mut s.copy);
+            }
             ui.add_space(space::XS);
             ui.horizontal_wrapped(|ui| {
                 if primary_button(ui, Icon::Camera, "Take a picture").clicked() {
                     self.want = Some(Want::File);
                 }
-                if icon_button(ui, Icon::Copy, "Copy the picture without saving it").clicked() {
+                let (icon, tip) = if phone::HERE { (Icon::Export, "Share the picture without saving it") } else { (Icon::Copy, "Copy the picture without saving it") };
+                if icon_button(ui, icon, tip).clicked() {
                     self.want = Some(Want::Copy);
                 }
                 if icon_text_button(ui, Icon::List, "Outfit card").on_hover_text("The kid with a list of everything it wears and its dyes").clicked() {
@@ -220,6 +224,10 @@ impl Capture {
     /// Takes a picture as soon as the next frame is drawn.
     pub fn shoot(&mut self) {
         self.want = Some(Want::File);
+    }
+
+    pub fn is_recording(&self) -> bool {
+        self.running.is_some()
     }
 
     /// The frame being recorded, to show in place of the live view.
@@ -296,7 +304,7 @@ impl Capture {
         }
         if want == Want::Copy || s.copy {
             match copy_image_to_clipboard(&mut self.clipboard, w, h, &px) {
-                Ok(()) if want == Want::Copy => cx.notes.info("Copied the picture"),
+                Ok(()) if want == Want::Copy && !phone::HERE => cx.notes.info("Copied the picture"),
                 Ok(()) => {}
                 Err(e) => cx.notes.error(format!("{e:#}")),
             }

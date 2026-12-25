@@ -6,13 +6,13 @@ use crate::core::{Cx, Jobs, Project, audio};
 use crate::stage::Stage;
 use crate::stage::capture::Picture;
 use crate::stage::record::{Formats, Recording, Sound};
-use egui::{Align, Layout, Modal, TextureOptions};
+use egui::{Align, Layout, TextureOptions};
 use serde::{Deserialize, Serialize};
 use film::Aspect;
 use film::encode::{AudioSettings, Fps, Quality, VideoFormat, VideoSettings};
 use ui::icon::{Icon, icon_button, primary_button};
 use ui::theme::{Type, space};
-use ui::widgets::{dialog_frame, hint, property, property_with, segmented, toggle_row};
+use ui::widgets::{hint, property, property_with, segmented, toggle_row};
 use std::path::PathBuf;
 use std::sync::{Arc, Mutex};
 
@@ -247,8 +247,7 @@ impl Film {
         };
         let film = &cx.session.project.film;
         let s = &mut cx.prefs.film;
-        let m = Modal::new(egui::Id::unique("export-film")).frame(dialog_frame()).show(cx.ctx, |ui| {
-            ui.set_width(440.0);
+        let m = ui::form::dialog(cx.ctx, "export-film", 440.0, |ui| {
             ui.horizontal(|ui| {
                 ui.label(Type::Title.text("Export the film"));
                 ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
@@ -281,7 +280,7 @@ impl Film {
             ui.add_space(space::S);
             match &self.export.preview {
                 Some((was, t)) if *was == made => {
-                    let k = 416.0 / t.size_vec2().x;
+                    let k = ui.available_width().min(416.0) / t.size_vec2().x;
                     ui.vertical_centered(|ui| ui.add(egui::Image::new(t).fit_to_exact_size(t.size_vec2() * k).corner_radius(3.0)));
                     ui.add_space(space::XS);
                     hint(ui, "The frame at the playhead, as the file will have it.");
@@ -300,7 +299,9 @@ impl Film {
             if heard && !s.format.has_sound() {
                 hint(ui, format!("{} has no sound.", s.format.label()));
             }
-            if self.export.formats.only_built_in() {
+            if phone::HERE {
+                hint(ui, "Films are written by the app itself as MP4, GIF or pictures.");
+            } else if self.export.formats.only_built_in() {
                 hint(ui, "ffmpeg was not found, so films are written by the app itself as MP4, GIF or pictures. Install ffmpeg for H.265, ProRes and WebM.");
             }
             ui.add_space(space::M);
@@ -368,11 +369,10 @@ impl Film {
     fn progress(&mut self, cx: &mut Cx, stage: &mut Stage) {
         let Some(r) = &self.export.running else { return };
         let mut stop = false;
-        Modal::new(egui::Id::unique("exporting-film")).frame(dialog_frame()).show(cx.ctx, |ui| {
-            ui.set_width(420.0);
+        ui::form::dialog(cx.ctx, "exporting-film", 420.0, |ui| {
             if let Some(t) = &r.peek {
                 let s = t.size_vec2();
-                let k = (420.0 / s.x).min(300.0 / s.y);
+                let k = (ui.available_width() / s.x).min(300.0 / s.y);
                 ui.vertical_centered(|ui| ui.add(egui::Image::new(t).fit_to_exact_size(s * k).corner_radius(3.0)));
                 ui.add_space(space::M);
             } else {

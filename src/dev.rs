@@ -10,6 +10,7 @@ use egui::{Event, Key, Modifiers, PointerButton, Pos2, RawInput, Rect, Vec2};
 use std::path::Path;
 
 mod robot;
+mod small;
 
 pub struct Window {
     pub app: App,
@@ -253,9 +254,8 @@ impl Window {
         self.ctx.enable_accesskit();
         self.frame();
         let Some(tree) = self.frame().platform_output.accesskit_update else { return Vec::new() };
-        let ppp = f64::from(self.ctx.pixels_per_point());
         let tabs = tree.nodes.iter().filter(|(_, n)| n.role() == egui::Role::Tab).filter_map(|(_, n)| n.bounds());
-        tabs.map(|b| Pos2::new(((b.x0 + b.x1) * 0.5 / ppp) as f32, ((b.y0 + b.y1) * 0.5 / ppp) as f32)).collect()
+        tabs.map(|b| Pos2::new(((b.x0 + b.x1) * 0.5) as f32, ((b.y0 + b.y1) * 0.5) as f32)).collect()
     }
 
     /// What everything on screen is called, with its role.
@@ -276,9 +276,7 @@ impl Window {
         for (_, n) in &tree.nodes {
             let name = n.label().or(n.value()).unwrap_or_default();
             if name == label && role(n.role()) && let Some(b) = n.bounds() {
-                let c = Pos2::new(((b.x0 + b.x1) * 0.5) as f32, ((b.y0 + b.y1) * 0.5) as f32);
-                // Accesskit bounds are in pixels.
-                best = Some((c.to_vec2() / self.ctx.pixels_per_point()).to_pos2());
+                best = Some(Pos2::new(((b.x0 + b.x1) * 0.5) as f32, ((b.y0 + b.y1) * 0.5) as f32));
             }
         }
         best

@@ -314,3 +314,18 @@ fn the_cut_scene_guide_can_be_followed() {
     assert_eq!(at(&w), None);
     assert!(w.app.prefs.seen.contains("guide:cut-scenes"));
 }
+
+/// Someone with a finger is not told about the mouse or the keyboard.
+#[test]
+fn tutorials_speak_of_fingers_on_a_phone() {
+    let all: Vec<_> = GUIDES.iter().filter(|g| g.section != Section::Live).flat_map(|g| g.steps).map(|s| s.text).collect();
+    for (mouse, _) in super::TOUCH {
+        assert!(GUIDES.iter().flat_map(|g| g.steps).any(|s| s.text.contains(mouse)), "no longer said: {mouse}");
+    }
+    for text in all {
+        let said = super::by_touch(text);
+        for word in ["Ctrl", "wheel", "mouse", "right button", "click", "Click", "W A S D", "computer"] {
+            assert!(!said.contains(word), "{word}: {said}");
+        }
+    }
+}

@@ -20,7 +20,7 @@ pub fn show(app: &mut App, ui: &mut egui::Ui) {
     ui.scope_builder(egui::UiBuilder::new().max_rect(rect.shrink2(egui::vec2(space::M, 0.0))).layout(Layout::right_to_left(Align::Center)), |ui| {
         ui.spacing_mut().interact_size.y = rect.height() - 4.0;
         if app.lib.root.is_none() {
-            if ui.button(Type::Caption.text("Choose the Sky folder")).clicked() {
+            if ui.button(Type::Caption.text(super::FIND_GAME)).clicked() {
                 app.actions.push(Action::ChooseGameFolder);
             }
             ui.label(Type::Caption.text("Sky was not found").color(p.warn()));

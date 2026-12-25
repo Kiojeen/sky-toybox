@@ -13,7 +13,6 @@ name = "toybox"
 
 [dependencies]
 anyhow.workspace = true
-arboard.workspace = true
 base64.workspace = true
 bytemuck.workspace = true
 eframe.workspace = true
@@ -42,6 +41,13 @@ account.workspace = true
 capture.workspace = true
 live.workspace = true
 input.workspace = true
+phone.workspace = true
+
+[target.'cfg(not(target_os = "android"))'.dependencies]
+arboard.workspace = true
+
+[target.'cfg(target_os = "android")'.dependencies]
+winit.workspace = true
 
 [build-dependencies]
 winresource.workspace = true
@@ -72,6 +78,7 @@ account = { path = "crates/account" }
 capture = { path = "crates/capture" }
 live = { path = "crates/live" }
 input = { path = "crates/input" }
+phone = { path = "crates/phone" }
 
 anyhow = "1"
 ash = { version = "0.38", default-features = false }
@@ -97,6 +104,8 @@ serde_json = "1"
 ureq = { version = "3.6", default-features = false, features = ["rustls-no-provider", "rustls-webpki-roots"] }
 weezl = "0.1"
 wgpu = "30.0"
+# Only for the type of what Android starts the app with; it is the one eframe uses.
+winit = { version = "0.30", default-features = false, features = ["android-native-activity"] }
 winresource = { version = "0.1", default-features = false }
 zeroize = "1"
 zune-jpeg = "0.5"

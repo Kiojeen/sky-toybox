@@ -8,6 +8,8 @@
 //! window and the stored layout, never of what the panel draws. egui's own panels size
 //! themselves from their content, which is why panels used to creep to their width over several
 //! frames when opened.
+//!
+//! A window of a phone's shape shows one panel at a time ([`small`]).
 
 use super::icon::{Icon, icon_button, paint_icon};
 use super::theme::{Type, height, palette, space};
@@ -20,6 +22,7 @@ use std::hash::Hash;
 mod arrange;
 mod draw;
 mod floating;
+mod small;
 
 /// A panel the dock can hold.
 pub trait Panel: Copy + Eq + Hash + Debug + Serialize + for<'de> Deserialize<'de> + 'static {
@@ -27,6 +30,10 @@ pub trait Panel: Copy + Eq + Hash + Debug + Serialize + for<'de> Deserialize<'de
     fn title(self) -> &'static str;
     /// One line for the tab's tooltip: what the panel is for.
     fn purpose(self) -> &'static str;
+    /// Whether this device can do what the panel is for. One that cannot does not show it.
+    fn is_here(self) -> bool {
+        true
+    }
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
@@ -139,12 +146,13 @@ pub struct Dock<T: Panel> {
     folded: Vec<Edge>,
     /// The side opened last, which stays when there is not room for all.
     wanted: Option<Edge>,
+    small: small::Small<T>,
 }
 
 impl<T: Panel> Dock<T> {
     pub fn new(layout: DockLayout<T>) -> Self {
         let mut dock =
-            Self { layout, drag: None, stack_rects: Vec::new(), centre: Rect::NOTHING, changed: false, float_top: None, folded: Vec::new(), wanted: None };
+            Self { layout, drag: None, stack_rects: Vec::new(), centre: Rect::NOTHING, changed: false, float_top: None, folded: Vec::new(), wanted: None, small: Default::default() };
         dock.tidy();
         dock
     }
@@ -194,7 +202,7 @@ impl<T: Panel> Dock<T> {
             let side = self.side_mut(edge);
             for s in &mut side.stacks {
                 s.tabs.retain(|t| {
-                    let fresh = !seen.contains(t);
+                    let fresh = !seen.contains(t) && t.is_here();
                     if fresh {
                         seen.push(*t);
                     }
@@ -211,7 +219,7 @@ impl<T: Panel> Dock<T> {
             }
         }
         self.layout.floats.retain(|f| {
-            let fresh = !seen.contains(&f.panel);
+            let fresh = !seen.contains(&f.panel) && f.panel.is_here();
             if fresh {
                 seen.push(f.panel);
             }
@@ -236,6 +244,9 @@ impl<T: Panel> Dock<T> {
 
     /// Its content is on screen.
     pub fn is_showing(&self, panel: T) -> bool {
+        if self.small.active {
+            return !self.small.closed && self.small.front == Some(panel);
+        }
         if let Some((edge, i, j)) = self.find(panel) {
             let side = self.side(edge);
             return !self.is_folded(edge) && side.stacks[i].front == j;
@@ -265,6 +276,7 @@ impl<T: Panel> Dock<T> {
 
     /// Brings a panel to the front, opening its side; a panel that was closed docks on `home`.
     pub fn reveal(&mut self, panel: T, home: Edge) {
+        (self.small.front, self.small.closed) = (Some(panel), false);
         if let Some((edge, i, j)) = self.find(panel) {
             self.side_mut(edge).stacks[i].front = j;
             self.open(edge);
@@ -327,7 +339,7 @@ fn panel_body<T: Panel>(ui: &mut egui::Ui, panel: T, rect: Rect, body: &mut dyn 
 
 /// A "Panels" menu: every panel of the dock with a check mark, in order.
 pub fn panels_menu<T: Panel>(ui: &mut egui::Ui, dock: &mut Dock<T>, home: impl Fn(T) -> Edge) {
-    for &panel in T::ALL {
+    for &panel in T::ALL.iter().filter(|p| p.is_here()) {
         let on = dock.contains(panel);
         let r = ui.add(egui::Button::new(format!("      {}", panel.title())).min_size(vec2(180.0, height::CONTROL)));
         if on {

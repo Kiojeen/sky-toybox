@@ -506,3 +506,27 @@ fn pictures_of_items_have_their_colours() {
         assert!(strong * 4 > seen.len(), "{def} is not grey: {strong} of {}", seen.len());
     }
 }
+
+/// An item is pictured alone, whoever stood in the same small studio before it.
+#[test]
+fn pictures_of_items_have_no_kid_in_them() {
+    let Some(mut w) = nest("spaces_alone", [1280.0, 720.0]) else { return };
+    let items = w.app.lib.items.clone().unwrap();
+    let gpu = render::headless::gpu().unwrap();
+    let picture = |w: &mut Window| {
+        let piece = crate::stage::build::fresh(items.by_def("BeachChairCloth").unwrap(), glam::Vec3::ZERO, glam::Quat::IDENTITY);
+        let coming = w.app.stage.piece_portrait(&gpu, &mut w.app.lib, piece, [96, 72]).unwrap();
+        loop {
+            if let Some(c) = coming.poll(&gpu.device) {
+                break c.unwrap().rgba;
+            }
+        }
+    };
+    let alone = picture(&mut w);
+    let kid = w.app.session.project.kid().cloned().unwrap();
+    w.app.stage.style_portrait(&gpu, &mut w.app.lib, &kid, data::look::RenderStyle::Original, [64, 64]).unwrap();
+    w.frames(2);
+    let after = picture(&mut w);
+    let off = alone.iter().zip(&after).filter(|(a, b)| a.abs_diff(**b) > 24).count();
+    assert!(off * 50 < alone.len(), "{off} of {} values differ", alone.len());
+}

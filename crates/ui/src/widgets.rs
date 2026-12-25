@@ -328,8 +328,10 @@ pub fn empty_state(ui: &mut egui::Ui, icon: super::icon::Icon, title: &str, body
         super::icon::paint_icon(ui.painter(), rect, icon, p.text_weak.gamma_multiply(0.8));
         ui.add_space(space::S);
         ui.label(Type::Strong.text(title));
-        ui.set_max_width((ui.available_width() - space::L).clamp(80.0, 340.0));
-        ui.label(Type::Body.weak(body));
+        let w = (ui.available_width() - 2.0 * space::L).clamp(80.0, 340.0);
+        ui.allocate_ui_with_layout(egui::vec2(w, 0.0), egui::Layout::top_down(egui::Align::Center), |ui| {
+            ui.label(Type::Body.weak(body));
+        });
         if let Some(label) = action {
             ui.add_space(space::S);
             clicked = ui.button(label).clicked();

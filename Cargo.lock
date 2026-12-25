@@ -74,6 +74,14 @@ dependencies = [
 ]
 
 [[package]]
+name = "android"
+version = "0.6.0"
+dependencies = [
+ "sky-toybox",
+ "winit",
+]
+
+[[package]]
 name = "android-activity"
 version = "0.6.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -2386,6 +2394,13 @@ dependencies = [
 ]
 
 [[package]]
+name = "phone"
+version = "0.6.0"
+dependencies = [
+ "jni",
+]
+
+[[package]]
 name = "pin-project"
 version = "1.2.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -2962,6 +2977,7 @@ dependencies = [
  "jpeg-encoder",
  "live",
  "music",
+ "phone",
  "png",
  "print",
  "render",
@@ -2973,6 +2989,7 @@ dependencies = [
  "ui",
  "ureq",
  "wgpu",
+ "winit",
  "winresource",
  "zune-jpeg",
 ]
@@ -3335,6 +3352,7 @@ version = "0.6.0"
 dependencies = [
  "data",
  "egui",
+ "phone",
  "rfd",
  "serde",
  "serde_json",

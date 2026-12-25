@@ -117,8 +117,10 @@ pub fn show(app: &mut App, ctx: &egui::Context, body: Rect) {
     let mut run = enter.then_some(s.at);
     let moved = up || down;
     let mut close = esc;
-    let width = WIDTH.min(body.width() - 2.0 * space::XL);
-    let at = pos2(body.center().x - width * 0.5, body.top() + (body.height() * 0.1).min(72.0));
+    // The frame has a margin and a line of its own.
+    let frame = space::S + 1.0;
+    let width = WIDTH.min(body.width() - 2.0 * (space::S + frame));
+    let at = pos2(body.center().x - width * 0.5 - frame, body.top() + (body.height() * 0.1).min(72.0));
     let area = egui::Area::new(egui::Id::unique("search")).order(egui::Order::Foreground).fixed_pos(at).show(ctx, |ui| {
         floating_frame().inner_margin(space::S).shadow(ui.visuals().window_shadow).show(ui, |ui| {
             ui.set_width(width);
@@ -221,8 +223,10 @@ fn find(text: &str, lib: &Library, session: &Session, music: &Music, things: &[T
         hits.truncate(most);
         all.extend(hits);
     };
-    let sections = Section::ALL.into_iter().map(|s| (s.icon(), format!("Go to {}", s.title()), "Section".into(), s.purpose().into(), vec![Action::Go(s)]));
-    let cmd = |icon, name: &str, note: &str, also: &str, a: Action| (icon, name.to_owned(), note.to_owned(), also.to_owned(), vec![a]);
+    let sections = Section::ALL.into_iter().filter(|s| s.is_here()).map(|s| (s.icon(), format!("Go to {}", s.title()), "Section".into(), s.purpose().into(), vec![Action::Go(s)]));
+    // Keys say nothing where there are none.
+    let key = |note: &str| phone::HERE && (note == "F1" || note.contains('+'));
+    let cmd = |icon, name: &str, note: &str, also: &str, a: Action| (icon, name.to_owned(), if key(note) { "" } else { note }.to_owned(), also.to_owned(), vec![a]);
     let commands = vec![
         cmd(Icon::New, "New project", "Ctrl+N", "", Action::NewProject),
         cmd(Icon::Open, "Open a project", "Ctrl+O", "load", Action::OpenDialog),
@@ -241,11 +245,12 @@ fn find(text: &str, lib: &Library, session: &Session, music: &Music, things: &[T
         cmd(Icon::Key, "Shortcuts", "F1", "keys keyboard", Action::Shortcuts),
         cmd(Icon::Help, "About Sky Toybox", "Help", "version licence credits", Action::About),
         cmd(Icon::Eye, "Hide the interface", "", "clean view full screen", Action::HideUi),
-        cmd(Icon::Folder, "Choose the Sky folder", "", "game install path", Action::ChooseGameFolder),
+        cmd(Icon::Folder, super::FIND_GAME, "", "game install path", Action::ChooseGameFolder),
         cmd(Icon::Close, "Quit", "Ctrl+Q", "exit close", Action::Quit),
     ];
-    let guides = GUIDES.iter().map(|g| (Icon::Help, g.title.to_owned(), "Tutorial".to_owned(), format!("tutorial help how {}", g.about), vec![Action::Guide(g.id)]));
-    let commands = commands.into_iter().chain(guides.filter(|_| !words.is_empty()));
+    let commands = commands.into_iter().filter(|c| !(phone::HERE && c.4.iter().any(|a| matches!(a, Action::Quit))));
+    let guides = GUIDES.iter().filter(|g| g.section.is_here()).map(|g| (Icon::Help, g.title.to_owned(), "Tutorial".to_owned(), format!("tutorial help how {}", g.about), vec![Action::Guide(g.id)]));
+    let commands = commands.chain(guides.filter(|_| !words.is_empty()));
     group(&mut sections.chain(commands), if words.is_empty() { 20 } else { PER_KIND });
     let project = &session.project;
     group(

@@ -48,7 +48,7 @@ impl Room {
             if let Some(why) = &self.stand.problem {
                 empty_state(ui, Icon::Warning, "The instruments could not be read", why, None);
             } else if cx.lib.root.is_none() {
-                if empty_state(ui, Icon::Music, "Sky was not found", "The instruments play with the recordings of your own copy of the game.", Some("Choose the Sky folder")) {
+                if empty_state(ui, Icon::Music, "Sky was not found", "The instruments play with the recordings of your own copy of the game.", Some(crate::shell::FIND_GAME)) {
                     cx.act(Action::ChooseGameFolder);
                 }
             } else {

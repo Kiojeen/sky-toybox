@@ -3,12 +3,12 @@
 use super::model;
 use super::prefs::Mode;
 use crate::core::{Cx, Pick, pick};
-use egui::{Align, Layout as Arrange, Modal};
+use egui::{Align, Layout as Arrange};
 use spaces::{Design, Layout, Message, layout};
 use std::path::{Path, PathBuf};
 use ui::icon::{Icon, icon_button, icon_text_button, primary_button};
 use ui::theme::{Type, space};
-use ui::widgets::{StatusKind, dialog_frame, hint, property, status_box};
+use ui::widgets::{StatusKind, hint, property, status_box};
 
 const FILTER: pick::Filter = ("Design", &["json"]);
 
@@ -153,8 +153,7 @@ impl Files {
         let sure = space.is_some_and(|s| super::origin_of(s, cx.prefs).is_some());
         let layout = origin.and_then(|o| model::layout_of(scene, o));
         let (mut close, mut own, mut theirs) = (false, false, false);
-        let m = Modal::new(egui::Id::unique("share-space")).frame(dialog_frame()).show(cx.ctx, |ui| {
-            ui.set_width(440.0);
+        let m = ui::form::dialog(cx.ctx, "share-space", 440.0, |ui| {
             ui.horizontal(|ui| {
                 ui.label(Type::Title.text("Share this space"));
                 ui.with_layout(Arrange::right_to_left(Align::Center), |ui| close = icon_button(ui, Icon::Close, "Close  Esc").clicked());

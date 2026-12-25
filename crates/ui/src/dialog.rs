@@ -1,4 +1,5 @@
-//! Native file dialogs (rfd) that always open somewhere sensible.
+//! Native file dialogs (rfd) that always open somewhere sensible. A phone has none of them and asks
+//! in its own way (`phone`).
 
 use std::path::{Path, PathBuf};
 

@@ -181,6 +181,10 @@ pub struct Studio {
 }
 
 impl Studio {
+    pub fn is_recording(&self) -> bool {
+        self.panels.capture.is_recording()
+    }
+
     pub fn new(prefs: &Prefs) -> Self {
         Self {
             panels: Panels::default(),
@@ -366,7 +370,7 @@ impl Pane for Studio {
 /// What a panel shows until its part of the game is read, or when there is no game.
 pub fn waiting(ui: &mut egui::Ui, cx: &mut Cx) {
     if cx.lib.root.is_none() {
-        if empty_state(ui, Icon::Folder, "Sky was not found", "Sky Toybox reads clothes, levels and sounds from your own copy of the game.", Some("Choose the Sky folder")) {
+        if empty_state(ui, Icon::Folder, "Sky was not found", "Sky Toybox reads clothes, levels and sounds from your own copy of the game.", Some(crate::shell::FIND_GAME)) {
             cx.act(Action::ChooseGameFolder);
         }
         return;

@@ -12,6 +12,7 @@ pub mod exchange;
 pub mod feel;
 pub mod figure;
 pub mod film;
+mod fingers;
 pub mod detail;
 mod film_replay;
 pub mod focus;
@@ -84,6 +85,8 @@ pub struct Stage {
     pub walk: Option<play::Walk>,
     /// Flying with the keyboard.
     pub fly: bool,
+    /// Fingers on the view while walking or flying.
+    fingers: fingers::Fingers,
     /// What the kid on the move shows and sounds like.
     pub feel: feel::Feel,
     /// Draw pins and handles over the picture.
@@ -213,6 +216,7 @@ impl Stage {
             walk: None,
             feel: Default::default(),
             fly: false,
+            fingers: Default::default(),
             overlays: true,
             presets: maps::builtin_map_presets(),
             time: 0.0,

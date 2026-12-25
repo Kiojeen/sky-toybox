@@ -6,7 +6,7 @@ use crate::core::{Action, Section};
 use egui::{Align, Button, Layout, Rect, Sense, Stroke, UiBuilder, pos2, vec2};
 use ui::icon::{Icon, icon_button, paint_chevron, paint_icon};
 use ui::theme::{Type, height, space};
-use ui::{palette, theme};
+use ui::{Form, palette, theme};
 
 /// Room for the four menus and undo. With less they go into one.
 const MENUS: f32 = 250.0;
@@ -18,28 +18,51 @@ pub fn show(app: &mut App, ui: &mut egui::Ui) {
     ui.painter().hline(rect.x_range(), rect.bottom() - 0.5, Stroke::new(1.0, p.hairline));
     let ctx = ui.ctx().clone();
     let section = app.section;
+    let small = Form::now(&ctx).is_small();
     // The right side is drawn first: its width decides how much is left for the name.
     let mut right = ui.new_child(
         UiBuilder::new().id_salt("right").max_rect(rect.shrink2(vec2(space::M, 0.0))).layout(Layout::right_to_left(Align::Center)),
     );
-    if icon_button(&mut right, Icon::Help, if section == Section::Home { "Tutorials" } else { "Show me how this section works" }).clicked() {
+    // On a phone the tutorial is in the menu.
+    if !small && icon_button(&mut right, Icon::Help, if section == Section::Home { "Tutorials" } else { "Show me how this section works" }).clicked() {
         app.actions.push(if section == Section::Home { Action::Tutorials } else { Action::Guide(super::guide::here(app).id) });
     }
     search_button(&mut right, app);
     right.add_space(space::XS);
-    app.with_cx(&ctx, 0.0, |cx, stage, sections, _| sections.get(section).bar(&mut right, cx, stage));
+    ui::icon::tightly(small, || app.with_cx(&ctx, 0.0, |cx, stage, sections, _| sections.get(section).bar(&mut right, cx, stage)));
     let left_edge = right.min_rect().left() - space::M;
 
     let left = Rect::from_min_max(pos2(rect.left() + space::S, rect.top()), pos2(left_edge, rect.bottom()));
     let mut ui = ui.new_child(UiBuilder::new().id_salt("left").max_rect(left).layout(Layout::left_to_right(Align::Center)));
     ui.set_clip_rect(left);
-    if left.width() < MENUS {
+    if left.width() < MENUS || small {
         ui.spacing_mut().item_spacing.x = 0.0;
-        ui.menu_button("Menu", |ui| menus(ui, app, &ctx));
+        if small {
+            ui::icon::menu_icon(&mut ui, Icon::Menu, "Menu", |ui| menus(ui, app, &ctx));
+        } else {
+            ui.menu_button("Menu", |ui| menus(ui, app, &ctx));
+            return;
+        }
+        if left.width() > 90.0 {
+            undo_redo(&mut ui, app);
+        }
         return;
     }
     menus(&mut ui, app, &ctx);
     ui.add_space(space::XS);
+    undo_redo(&mut ui, app);
+    // A name cut down to a letter says nothing.
+    if ui.available_width() < 70.0 {
+        return;
+    }
+    divider(&mut ui);
+    name(&mut ui, app);
+    if section.uses_stage() {
+        scenes(&mut ui, app);
+    }
+}
+
+fn undo_redo(ui: &mut egui::Ui, app: &mut App) {
     let [undo, redo] = history(app);
     let (undo, redo) = (undo.as_deref(), redo.as_deref());
     let tip = |verb: &str, what: Option<&str>, keys: &str| match what {
@@ -51,15 +74,6 @@ pub fn show(app: &mut App, ui: &mut egui::Ui) {
     }
     if ui.add_enabled_ui(redo.is_some(), |ui| icon_button(ui, Icon::Redo, &tip("Redo", redo, "Ctrl+Shift+Z"))).inner.clicked() {
         app.actions.push(Action::Redo);
-    }
-    // A name cut down to a letter says nothing.
-    if ui.available_width() < 70.0 {
-        return;
-    }
-    divider(&mut ui);
-    name(&mut ui, app);
-    if section.uses_stage() {
-        scenes(&mut ui, app);
     }
 }
 
@@ -168,7 +182,7 @@ fn search_button(ui: &mut egui::Ui, app: &mut App) {
 }
 
 fn entry(ui: &mut egui::Ui, text: impl Into<String>, keys: &str) -> bool {
-    let b = Button::new(text.into()).shortcut_text(keys).min_size(vec2(230.0, height::CONTROL));
+    let b = Button::new(text.into()).shortcut_text(if phone::HERE { "" } else { keys }).min_size(vec2(230.0, height::CONTROL));
     let hit = ui.add(b).clicked();
     if hit {
         ui.close();
@@ -212,10 +226,12 @@ fn menus(ui: &mut egui::Ui, app: &mut App, ctx: &egui::Context) {
             go(ui, "Export\u{2026}", "Ctrl+E", Action::Export);
         }
         ui.separator();
-        go(ui, "Choose the Sky folder\u{2026}", "", Action::ChooseGameFolder);
+        go(ui, &format!("{}\u{2026}", super::FIND_GAME), "", Action::ChooseGameFolder);
         go(ui, "Preferences\u{2026}", "Ctrl+,", Action::Preferences);
-        ui.separator();
-        go(ui, "Quit", "Ctrl+Q", Action::Quit);
+        if !phone::HERE {
+            ui.separator();
+            go(ui, "Quit", "Ctrl+Q", Action::Quit);
+        }
     });
     ui.menu_button("Edit", |ui| {
         let [undo, redo] = history(app);

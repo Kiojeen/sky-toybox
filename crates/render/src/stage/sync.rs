@@ -37,6 +37,10 @@ impl AvatarRenderState {
             self.avatars.push(AvatarSlotGpu::default());
         }
         self.avatars.truncate(target_len);
+        if configs.is_empty() {
+            // The one place that is always there keeps nobody from the scene before.
+            self.avatars[0] = AvatarSlotGpu::default();
+        }
         for (idx, cfg) in configs.iter().enumerate() {
             self.sync_single_avatar(
                 idx,

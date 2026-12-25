@@ -368,6 +368,7 @@ impl Room {
                 glyph(&painter, r.center(), radius * (1.0 + t * 0.85), face, Stroke::new(weight, c));
             }
             let text = match labels {
+                Labels::Keys if phone::HERE => None,
                 Labels::Keys => computer_keys(pad).get(k).map(|c| cap(*self.pad.caps.get(c).unwrap_or(c))),
                 Labels::Notes => instrument.and_then(|i| i.note(k, tonic)).map(note_name),
                 Labels::Places => Some(pad.label(k)),

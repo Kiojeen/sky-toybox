@@ -4,10 +4,10 @@
 use super::level_title;
 use crate::core::{Cx, Job, jobs};
 use ::account::{Service, Session, find, session::wipe};
-use egui::{Align, Layout, Modal};
+use egui::{Align, Layout};
 use ui::icon::{Icon, icon_button, icon_toggle, primary_button};
 use ui::theme::{Type, space};
-use ui::widgets::{StatusKind, dialog_frame, fold, hint, progress_bar, section_label, status_box};
+use ui::widgets::{StatusKind, fold, hint, progress_bar, section_label, status_box};
 
 #[derive(Default)]
 pub struct Account {
@@ -87,8 +87,7 @@ impl Account {
         }
         let mut close = false;
         let busy = self.checking.is_some();
-        let m = Modal::new(egui::Id::unique("account")).frame(dialog_frame()).show(cx.ctx, |ui| {
-            ui.set_width(500.0);
+        let m = ui::form::dialog(cx.ctx, "account", 500.0, |ui| {
             ui.set_max_height((ui.ctx().content_rect().height() - 140.0).max(240.0));
             ui.horizontal(|ui| {
                 ui.label(Type::Title.text("Account"));
@@ -144,13 +143,14 @@ impl Account {
         hint(ui, "The number of your account: 36 letters and digits in five groups.");
         ui.horizontal(|ui| {
             let find = "From the game's files";
-            let w = ui.available_width() - 190.0;
+            let w = ui.available_width() - if phone::HERE { 36.0 } else { 190.0 };
             ui.add(egui::TextEdit::singleline(&mut self.user).id(user_id()).password(!self.show_user).desired_width(w).hint_text("Paste your user id"));
             if icon_toggle(ui, self.show_user, if self.show_user { Icon::Eye } else { Icon::EyeClosed }, "Show the user id").clicked() {
                 self.show_user = !self.show_user;
             }
             let tip = "Looks once into the settings file the game keeps in your own profile. It holds the user id, not the session.";
-            if ui.add_enabled(self.finding.is_none(), egui::Button::new(find)).on_hover_text(tip).clicked() {
+            // The computer game keeps that file; another app's files are out of reach on a phone.
+            if !phone::HERE && ui.add_enabled(self.finding.is_none(), egui::Button::new(find)).on_hover_text(tip).clicked() {
                 self.said = None;
                 self.finding = Some(Job::start(cx.jobs, cx.ctx, "Looking for the user id", |_| Ok(find::user_id())));
             }

@@ -164,7 +164,8 @@ impl Room {
             hint(ui, "Quantise above the timeline does the same later, to a selection or the whole layer.");
 
             section_label(ui, "How to play");
-            hint(ui, format!("Computer keys, by their place on the keyboard: {}. The mouse slides from key to key. A MIDI keyboard connects by itself.", computer_keys_text(self.pad_now())));
+            let by_hand = "Tap a key, or slide from key to key.";
+            hint(ui, if phone::HERE { by_hand.to_owned() } else { format!("Computer keys, by their place on the keyboard: {}. The mouse slides from key to key. A MIDI keyboard connects by itself.", computer_keys_text(self.pad_now())) });
             if let Some(d) = cx.audio.player.delay() {
                 hint(ui, format!("Your sound output answers after about {:.0} ms. Recordings allow for it.", f64::from(d) * 1000.0));
             }

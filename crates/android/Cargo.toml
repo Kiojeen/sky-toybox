@@ -1,0 +1,18 @@
+[package]
+name = "android"
+description = "Sky Toybox as the library an Android app loads"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+authors.workspace = true
+repository.workspace = true
+
+[lib]
+name = "skytoybox"
+crate-type = ["cdylib"]
+test = false
+doctest = false
+
+[target.'cfg(target_os = "android")'.dependencies]
+sky-toybox = { path = "../.." }
+winit.workspace = true

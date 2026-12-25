@@ -136,7 +136,7 @@ impl Cast {
         });
         let scene = cx.session.project.scene_mut();
         if scene.props.is_empty() && scene.groups.is_empty() {
-            hint(ui, "Pick scenery under Props, or drop a model file on the window.");
+            hint(ui, if phone::HERE { "Pick scenery under Props." } else { "Pick scenery under Props, or drop a model file on the window." });
             return;
         }
         let groups = scene.groups.clone();

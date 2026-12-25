@@ -168,9 +168,10 @@ impl AnimLibrary {
             .unwrap_or(30.0)
     }
 
-    /// Discover `.animpack` files and parse `AnimationList.dat` under Sky's data directory.
+    /// Finds the `.animpack` files and reads `AnimationList.dat` of an install, its `data` folder
+    /// or the assets themselves.
     pub fn load(game_data_root: &Path) -> Result<Self> {
-        let assets_root = game_data_root.join("assets");
+        let assets_root = crate::game::install::assets_dir(game_data_root);
         let mut pack_paths = HashMap::new();
         let mut anim_list_path: Option<PathBuf> = None;
 

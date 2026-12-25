@@ -91,8 +91,7 @@ fn heading(ui: &mut egui::Ui, title: &str) -> bool {
 
 /// A dialog over the window. Returns true when it should close.
 pub(super) fn dialog(ctx: &egui::Context, id: &str, title: &str, width: f32, add: impl FnOnce(&mut egui::Ui)) -> bool {
-    let m = egui::Modal::new(egui::Id::unique(id)).frame(frame()).show(ctx, |ui| {
-        ui.set_width(width);
+    let m = ui::form::dialog(ctx, id, width, |ui| {
         let hit = heading(ui, title);
         add(ui);
         hit

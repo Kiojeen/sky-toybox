@@ -1,6 +1,7 @@
 //! Sky Toybox: one desktop app for everything made of Sky.
 //!
-//! The library holds the whole app; `main.rs` only picks which of three things to start.
+//! The library holds the whole app; `main.rs` only picks which of three things to start, and
+//! `crates/android` starts it on a phone.
 
 mod agent;
 mod app;
@@ -13,4 +14,6 @@ mod stage;
 
 pub use agent::serve;
 pub use app::run;
+#[cfg(target_os = "android")]
+pub use app::run_android;
 pub use sections::music::remote::command as music_command;

@@ -8,7 +8,10 @@ authors.workspace = true
 
 [dependencies]
 egui.workspace = true
-rfd.workspace = true
 serde.workspace = true
 serde_json.workspace = true
 data.workspace = true
+phone.workspace = true
+
+[target.'cfg(not(target_os = "android"))'.dependencies]
+rfd.workspace = true

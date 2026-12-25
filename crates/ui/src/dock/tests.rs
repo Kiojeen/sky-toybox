@@ -116,14 +116,37 @@ fn sides_fold_in_a_small_window_and_come_back() {
     };
     assert_eq!(shown(&mut dock, 1280.0, 720.0), [P::A, P::C, P::D]);
     assert_eq!(shown(&mut dock, 700.0, 720.0), [P::A, P::D], "room for one side");
-    assert_eq!(shown(&mut dock, 412.0, 160.0), [], "room for the view alone");
-    assert!(!dock.is_showing(P::A));
+    assert!(!dock.is_showing(P::C));
     dock.reveal(P::C, Edge::Right);
-    assert_eq!(shown(&mut dock, 412.0, 720.0), [P::C, P::D], "what is asked for opens");
-    assert_eq!(shown(&mut dock, 700.0, 720.0), [P::C, P::D]);
+    assert_eq!(shown(&mut dock, 700.0, 720.0), [P::C, P::D], "what is asked for opens");
     assert_eq!(shown(&mut dock, 1280.0, 720.0), [P::A, P::C, P::D]);
     assert!(!dock.layout.left.collapsed, "folding is not saved");
     for (w, h) in [(0.0, 0.0), (20.0, 10.0), (100.0, 900.0), (250.0, 60.0)] {
         shown(&mut dock, w, h);
     }
+}
+
+#[test]
+fn a_phone_shows_one_panel_at_a_time() {
+    let ctx = egui::Context::default();
+    super::super::theme::install_fonts(&ctx);
+    let mut dock = Dock::new(layout());
+    let shown = |dock: &mut Dock<P>, w: f32, h: f32| {
+        let mut seen = Vec::new();
+        frame(&ctx, dock, &mut seen, vec2(w, h));
+        for (p, r) in &seen {
+            assert!(r.width() >= BODY_MIN.x && r.height() >= BODY_MIN.y, "{p:?} at {w}x{h}: {r:?}");
+        }
+        seen.iter().map(|(p, _)| *p).collect::<Vec<_>>()
+    };
+    assert_eq!(shown(&mut dock, 343.0, 640.0), [P::A]);
+    assert_eq!(shown(&mut dock, 690.0, 300.0), [P::A], "held sideways");
+    dock.reveal(P::C, Edge::Right);
+    assert_eq!(shown(&mut dock, 343.0, 640.0), [P::C], "what is asked for opens");
+    assert!(dock.is_showing(P::C) && !dock.is_showing(P::A));
+    dock.small.closed = true;
+    assert_eq!(shown(&mut dock, 343.0, 640.0), []);
+    dock.reveal(P::D, Edge::Bottom);
+    assert_eq!(shown(&mut dock, 343.0, 640.0), [P::D]);
+    assert_eq!(shown(&mut dock, 1280.0, 720.0), [P::A, P::C, P::D], "a large window is as it was");
 }

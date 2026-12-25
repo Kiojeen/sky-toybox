@@ -5,14 +5,14 @@ use crate::core::pick::{self, Pick};
 use crate::core::Cx;
 use crate::stage::exchange::ExportParts;
 use crate::stage::{Show, Stage};
-use egui::{Align, Layout, Modal, vec2};
+use egui::{Align, Layout, vec2};
 use exchange::BlendStyles;
 use exchange::export::{ExportFormat, Exported, export_scene_watched};
 use render::stage::realm::light_level;
 use ui::icon::{Icon, icon_button, primary_button};
 use ui::palette;
 use ui::theme::{Type, space};
-use ui::widgets::{dialog_frame, hint, row, section_label, segmented, toggle_row};
+use ui::widgets::{hint, paint_text, row, section_label, segmented, toggle_row};
 use std::path::PathBuf;
 
 pub struct Export {
@@ -76,8 +76,7 @@ impl Export {
         }
         let p = palette();
         let mut go = false;
-        let m = Modal::new(egui::Id::unique("export")).frame(dialog_frame()).show(cx.ctx, |ui| {
-            ui.set_width(440.0);
+        let m = ui::form::dialog(cx.ctx, "export", 440.0, |ui| {
             ui.horizontal(|ui| {
                 ui.label(Type::Title.text("Export a model"));
                 ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
@@ -92,7 +91,7 @@ impl Export {
                 let (r, resp) = row(ui, self.format == f, 44.0);
                 resp.widget_info(|| egui::WidgetInfo::selected(egui::Role::RadioButton, true, self.format == f, name));
                 ui.painter().text(r.left_top() + vec2(space::M, 6.0), egui::Align2::LEFT_TOP, name, Type::Strong.font(), p.text);
-                ui.painter().text(r.left_bottom() + vec2(space::M, -6.0), egui::Align2::LEFT_BOTTOM, about, Type::Caption.font(), p.text_weak);
+                paint_text(ui.painter(), r.left_bottom() + vec2(space::M, -13.0), about, Type::Caption.font(), p.text_weak, r.width() - space::M * 2.0);
                 if resp.clicked() {
                     self.format = f;
                 }

@@ -25,13 +25,29 @@ keeps that small.
 | `…-macos.dmg` | `packaging/macos` | For Apple's and Intel's processors in one |
 | `…-linux-x86_64.AppImage`, `….tar.gz` | `packaging/linux` | Built on Debian 12, so it needs glibc 2.35 or later |
 | `….flatpak` | `packaging/flatpak` | The same program, in Flatpak's sandbox |
+| `…-android.apk` | `packaging/android` | For 64-bit ARM, Android 11 and later. Built without Gradle |
 | `SHA256SUMS.txt` | the workflow | |
 
 `packaging/licences.py` gathers the licences of all crates and fonts; every download has the
 result in it. `packaging/notes.md` is the text above the list of changes.
 
-Nothing is signed. Windows and macOS therefore warn on the first start; avoiding that takes a
+Nothing is signed by an authority. Windows and macOS therefore warn on the first start; avoiding that takes a
 certificate from a recognised authority, or a paid Apple developer account.
+
+## The key of the Android build
+
+Android installs a new version over an old one only if both carry the same signature. Make a key
+once, and keep it and its password somewhere safe: without it everyone has to remove the app, and
+the copy of the game in it, before the next version.
+
+```
+keytool -genkeypair -keystore toybox.jks -alias toybox -keyalg RSA -keysize 3072 -validity 10000
+base64 -w0 toybox.jks
+```
+
+In the repository's settings, under **Secrets and variables**, **Actions**, put the second
+command's output in `ANDROID_KEYSTORE` and the password in `ANDROID_KEYSTORE_PASSWORD`. Without
+them the workflow signs with a key it throws away, and says so.
 
 ## The Flatpak's sandbox
 
@@ -53,4 +69,5 @@ cargo build --release
 python3 packaging/licences.py target/LICENCES.txt
 packaging/linux/package.sh target/release/sky-toybox target/LICENCES.txt target/dist
 packaging/flatpak/package.sh target/dist/*.tar.gz target/dist
+packaging/android/package.sh target/LICENCES.txt target/dist
 ```

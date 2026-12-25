@@ -55,6 +55,9 @@ impl Room {
     /// The button of the transport: sends the sheet to the game, or pauses and stops what is being
     /// sent. The choices behind it are in the panel, which a right click opens.
     pub fn game_transport(&mut self, ui: &mut egui::Ui, cx: &mut Cx) {
+        if phone::HERE {
+            return;
+        }
         let tip = if self.game.running() { "" } else { "Play the sheet in the game" };
         if let Some(play) = &self.game.playing {
             let paused = play.is_paused();

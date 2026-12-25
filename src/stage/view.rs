@@ -17,6 +17,9 @@ use ui::theme::{Type, space};
 use ui::widgets::{centered_card, empty_state, floating_frame, hint, key_hint, progress_bar, slider_row, toggle_row};
 use ui::{Icon, palette};
 
+/// Where a bar goes that lies below the tools and not at the bottom, among the thumbs.
+const UNDER_TOOLS: egui::Vec2 = vec2(space::S, 48.0);
+
 /// Between two frames of a scene that moves by itself while another window has the keyboard.
 const RESTING: std::time::Duration = std::time::Duration::from_millis(33);
 
@@ -110,8 +113,21 @@ pub struct ViewOut {
     pub joints: Option<(CustomPoseState, bool)>,
 }
 
-/// Drag turns, right or middle drag slides, the wheel zooms.
+/// Drag turns, right or middle drag slides, the wheel zooms; two fingers slide and zoom.
 pub fn steer(camera: &mut OrbitCamera, ui: &egui::Ui, r: &Response, may_slide: bool) -> bool {
+    // Two fingers slide and zoom at once; the first of them is also egui's pointer, which must not
+    // turn the view meanwhile.
+    if let Some(two) = ui.input(|i| i.multi_touch()) {
+        if !r.rect.contains(two.center_pos) {
+            return false;
+        }
+        let k = 900.0 / r.rect.height().max(1.0);
+        if may_slide {
+            camera.pan(two.translation_delta.x * k, two.translation_delta.y * k);
+        }
+        camera.distance = (camera.distance / two.zoom_delta.max(0.1)).clamp(2.5, 600.0);
+        return true;
+    }
     let mut moved = false;
     let delta = ui.input(|i| i.pointer.delta());
     if delta != egui::Vec2::ZERO {
@@ -159,10 +175,18 @@ impl Stage {
         self.follow(&cx.session.project);
         let ctx = ui.ctx().clone();
 
+        // Walking and flying, the fingers have places of their own on the view.
+        let hands = (self.walk.is_some() || self.fly) && opts.steer && opts.show.is_none() && ui::form::touch(&ctx);
+        let all_buttons = self.fly || self.walk.as_ref().is_some_and(|w| w.flying());
+        if hands {
+            self.fingers.follow(&ctx, ui.layer_id(), rect, all_buttons);
+        } else {
+            self.fingers.let_go();
+        }
         // The camera moves before the frame is drawn, so the picture never trails the hand.
         let holding = self.view.drag.is_some() || self.view.pose_drag.is_some();
         if opts.steer && !holding {
-            out.steered = self.steer(ui, &out.response);
+            out.steered = if hands && ui.input(|i| i.any_touches()) { self.steer_by_hand() } else { self.steer(ui, &out.response) };
         }
         if opts.steer && opts.show.is_none() {
             let before = self.camera.target;
@@ -259,9 +283,15 @@ impl Stage {
                 self.frame_selection(cx.session.project.scene());
             }
         }
+        if hands {
+            let up = if self.fly || all_buttons { Icon::ChevronUp } else { Icon::Jump };
+            self.fingers.draw(&painter, rect, all_buttons, [up, Icon::ChevronDown, Icon::Fast]);
+        }
         if opts.tools {
             self.tool_strip(ui, rect, cx, !acting);
-            self.compass(ui, rect);
+            if !ui::Form::now(&ctx).is_small() {
+                self.compass(ui, rect);
+            }
             if self.walk.is_some() {
                 self.walk_bar(ui, rect, cx);
             } else if self.fly {
@@ -283,6 +313,22 @@ impl Stage {
             w.looked = 0.0;
         }
         moved
+    }
+
+    /// Turns and zooms by the fingers that are on no stick or button.
+    fn steer_by_hand(&mut self) -> bool {
+        let hand = self.fingers.asked;
+        if hand.look != egui::Vec2::ZERO {
+            self.camera.auto_rotate = false;
+            self.camera.orbit(hand.look.x, hand.look.y);
+            if let Some(w) = &mut self.walk {
+                w.looked = 0.0;
+            }
+        }
+        if hand.pinch != 0.0 {
+            self.camera.zoom(hand.pinch * 1.5);
+        }
+        hand.look != egui::Vec2::ZERO || hand.pinch != 0.0
     }
 
     /// The ground under a point of the view, at the height of the selected kid.
@@ -383,7 +429,8 @@ impl Stage {
             .show(ui.ctx(), |ui| {
                 floating_frame().show(ui, |ui| {
                     ui.horizontal(|ui| {
-                        ui.spacing_mut().item_spacing.x = 2.0;
+                        // The larger faces of a phone's buttons need the gaps' room.
+                        ui.spacing_mut().item_spacing.x = if ui::Form::now(ui.ctx()).is_small() { 0.0 } else { 2.0 };
                         for t in Tool::ALL {
                             // Items of a shared space have one size, and so have joints.
                             if t == Tool::Size && (self.build.is_some() || !may_go) {
@@ -515,10 +562,11 @@ impl Stage {
     /// and the speed grows with the zoom, so the slider is a share of that.
     fn fly_bar(&mut self, ui: &mut egui::Ui, rect: Rect, cx: &mut Cx) {
         let prefs = &mut *cx.prefs;
+        let touch = ui::form::touch(ui.ctx());
         egui::Area::new(egui::Id::unique("fly-bar"))
             .order(egui::Order::Middle)
-            .pivot(Align2::CENTER_BOTTOM)
-            .fixed_pos(rect.center_bottom() - vec2(0.0, space::M))
+            .pivot(if touch { Align2::LEFT_TOP } else { Align2::CENTER_BOTTOM })
+            .fixed_pos(if touch { rect.left_top() + UNDER_TOOLS } else { rect.center_bottom() - vec2(0.0, space::M) })
             .constrain_to(rect)
             .show(ui.ctx(), |ui| {
                 floating_frame().show(ui, |ui| {
@@ -529,6 +577,9 @@ impl Stage {
                             .on_hover_text("How fast W A S D, Q and E move the camera. Shift is four times as fast.");
                         if ui.add_enabled(prefs.camera_speed != 1.0, egui::Button::new("Usual")).on_hover_text("Back to the usual speed").clicked() {
                             prefs.camera_speed = 1.0;
+                        }
+                        if touch {
+                            return;
                         }
                         ui.separator();
                         ui.label(Type::Caption.weak("W A S D move, Q and E down and up, Shift faster"));
@@ -541,10 +592,12 @@ impl Stage {
         let Some(w) = &self.walk else { return };
         let (left, most) = (w.wing_energy, w.max_wing_energy);
         let prefs = &mut *cx.prefs;
+        // Thumbs are where the bar would be, and they need no list of keys.
+        let touch = ui::form::touch(ui.ctx());
         let bar = egui::Area::new(egui::Id::unique("walk-bar"))
             .order(egui::Order::Middle)
-            .pivot(Align2::CENTER_BOTTOM)
-            .fixed_pos(rect.center_bottom() - vec2(0.0, space::M))
+            .pivot(if touch { Align2::LEFT_TOP } else { Align2::CENTER_BOTTOM })
+            .fixed_pos(if touch { rect.left_top() + UNDER_TOOLS } else { rect.center_bottom() - vec2(0.0, space::M) })
             .constrain_to(rect)
             .show(ui.ctx(), |ui| {
                 floating_frame().show(ui, |ui| {
@@ -563,7 +616,7 @@ impl Stage {
                         if icon_toggle(ui, false, icon, tip).clicked() {
                             prefs.movement_sounds = !on;
                         }
-                        if icon_toggle(ui, prefs.walk_keys, Icon::Help, "Show the keys").clicked() {
+                        if !touch && icon_toggle(ui, prefs.walk_keys, Icon::Help, "Show the keys").clicked() {
                             prefs.walk_keys = !prefs.walk_keys;
                         }
                     });
@@ -571,7 +624,7 @@ impl Stage {
             })
             .response
             .rect;
-        if !prefs.walk_keys {
+        if !prefs.walk_keys || touch {
             return;
         }
         // Beside the bar where there is room, above it where there is not. The card's width is
@@ -652,7 +705,7 @@ impl Stage {
         ui.painter().rect_filled(rect, 0.0, palette().window);
         let mut child = ui.new_child(egui::UiBuilder::new().max_rect(rect));
         if let Some(e) = &cx.lib.error {
-            if empty_state(&mut child, Icon::Warning, "Sky's files could not be read", e, Some("Choose the game's folder")) {
+            if empty_state(&mut child, Icon::Warning, "Sky's files could not be read", e, Some(if phone::HERE { crate::shell::FIND_GAME } else { "Choose the game's folder" })) {
                 cx.act(Action::ChooseGameFolder);
             }
         } else if cx.lib.root.is_none() {
@@ -661,7 +714,7 @@ impl Stage {
                 Icon::Folder,
                 "Where is Sky installed?",
                 "Outfits, levels, textures and sounds are read from your own copy of the game.",
-                Some("Choose the game's folder"),
+                Some(if phone::HERE { crate::shell::FIND_GAME } else { "Choose the game's folder" }),
             ) {
                 cx.act(Action::ChooseGameFolder);
             }

@@ -71,7 +71,8 @@ fn filled(text: &str, keys: &Keys) -> String {
 /// Where a card of `size` goes: level with `target` and beside the panel it belongs to, so the
 /// panel stays in view, else beside the target itself, else in the lower right.
 fn place(target: Option<Rect>, panel: Option<Rect>, size: Vec2, area: Rect) -> egui::Pos2 {
-    let room = area.shrink(GAP);
+    // On a phone the card is as wide as the screen.
+    let room = area.shrink2(vec2(GAP.min((area.width() - size.x) * 0.5).max(0.0), GAP));
     let rest = room.right_bottom() - size;
     let Some(t) = target else { return rest };
     let x = (t.center().x - size.x * 0.5).clamp(room.left(), (room.right() - size.x).max(room.left()));
@@ -143,7 +144,7 @@ pub fn show(app: &mut App, ctx: &Context) {
     let mut close = false;
     Area::new(id).order(Order::Tooltip).fixed_pos(place(target, panel, size, area)).constrain_to(area).show(ctx, |ui| {
         floating_frame().inner_margin(space::M).stroke(Stroke::new(1.0, palette().outline)).shadow(ui.visuals().window_shadow).show(ui, |ui| {
-            ui.set_width(WIDTH);
+            ui.set_width(WIDTH.min(area.width() - 2.0 * space::M - 4.0));
             ui.spacing_mut().item_spacing.y = space::S;
             (to, close) = card(ui, app, &run, away);
         });
@@ -180,7 +181,8 @@ fn card(ui: &mut egui::Ui, app: &mut App, run: &Run, away: bool) -> (Option<usiz
     ui.painter().rect_filled(line, 1.0, p.widget);
     ui.painter().rect_filled(line.with_max_x(line.left() + line.width() * (run.at + 1) as f32 / steps as f32), 1.0, p.accent);
     ui.label(Type::Strong.text(step.title));
-    ui.label(filled(step.text, &app.prefs.keys));
+    let text = filled(step.text, &app.prefs.keys);
+    ui.label(if ui::form::touch(ui.ctx()) { by_touch(&text) } else { text });
     if away {
         let name = run.guide.section.title();
         ui.horizontal(|ui| {
@@ -218,6 +220,32 @@ fn card(ui: &mut egui::Ui, app: &mut App, run: &Run, away: bool) -> (Option<usiz
     (to, close)
 }
 
+/// What a step says about the mouse and the keyboard, and what it says to someone with neither.
+const TOUCH: [(&str, &str); 17] = [
+    ("watch your game in Live, ", ""),
+    ("open one of theirs by dropping it on the window", "open one of theirs"),
+    ("drag with the right button to slide it, and use the wheel to go closer. The line at the bottom of the window always says what the mouse does.", "drag with two fingers to slide it, and pinch to go closer."),
+    ("Click a tab to open its panel. Drag a tab to put the panel anywhere, even floating. View > Put panels back undoes all of it.", "Tap a name to open its panel. Pull the line between the picture and the panel to give either more room."),
+    (" Ctrl+K opens it.", ""),
+    ("Ctrl+Z undoes any change, in every section. Ctrl+S saves the whole project in one file.", "The arrow undoes any change, in every section. Save, in the menu, puts the whole project in one file."),
+    ("and use the wheel to go closer", "and pinch to go closer"),
+    ("Details on the right", "Details"),
+    ("lets you be the kid: W A S D to run, Shift to walk, Space to jump and again to fly, hold it to climb, C to dive, and drag to look around", "lets you be the kid: slide a thumb on the left to run, tap the arrow on the right to jump and again to fly, hold it to climb, and drag to look around"),
+    ("Ctrl+K finds one by its name", "The search finds one by its name"),
+    ("A right-click on it in the picture", "Holding a finger on it in the picture"),
+    ("Double-click a picture to open it", "Tap a picture twice to open it"),
+    ("The wheel zooms, and Info reads the colour under the pointer", "A pinch zooms, and Info reads the colour where you touch"),
+    ("The search on the left", "The search"),
+    ("Ctrl+S saves it", "Save, in the menu, keeps it"),
+    ("W A S D to fly, Q and E for down and up", "with the buttons to fly"),
+    ("Click the keys, or use your computer's keyboard: each key says which letter plays it.", "Tap the keys, with as many fingers as you like."),
+];
+
+fn by_touch(text: &str) -> String {
+    let text = TOUCH.iter().fold(text.to_owned(), |t, (mouse, touch)| t.replace(mouse, touch));
+    text.replace("Click", "Tap").replace("click", "tap")
+}
+
 /// A line round what the step is about. It closes in on it when the step begins.
 fn ring(ctx: &Context, target: Rect, since: f64) {
     const SETTLE: f64 = 0.35;
@@ -246,7 +274,7 @@ pub fn list(app: &mut App, ui: &mut egui::Ui) {
     ui.add_space(space::S);
     egui::ScrollArea::vertical().id_salt("tutorials").auto_shrink(false).show(ui, |ui| {
         ui.spacing_mut().item_spacing.y = 0.0;
-        for (i, g) in GUIDES.iter().enumerate() {
+        for (i, g) in GUIDES.iter().filter(|g| g.section.is_here()).enumerate() {
             let (r, resp) = ui.allocate_exact_size(vec2(ui.available_width(), 52.0), egui::Sense::click());
             resp.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, g.title));
             if i > 0 {

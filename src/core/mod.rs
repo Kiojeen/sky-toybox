@@ -8,11 +8,13 @@
 //! * [`pick`]: file dialogs that do not stop the window.
 //! * [`audio`]: the one sound output and the film's mix.
 //! * [`crash`]: what went wrong when the app stopped on an error.
+//! * [`device`]: what a phone's system says and is told.
 //! * [`icons`], [`prefs`], [`pixels`].
 
 pub mod audio;
 pub mod crash;
 pub mod cx;
+pub mod device;
 pub mod emote_sound;
 pub mod icons;
 pub mod jobs;

@@ -86,7 +86,7 @@ impl Library {
 
     pub fn open_with(root: &Path, ctx: &egui::Context, cache: Cache) -> Self {
         let (tx, rx) = channel();
-        let data = root.join("data");
+        let data = root.to_path_buf();
         let mut waiting = 0;
         let mut run = |work: Box<dyn FnOnce(&Sender<Piece>) + Send>| {
             waiting += 1;

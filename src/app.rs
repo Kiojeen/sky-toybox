@@ -50,6 +50,9 @@ pub struct App {
     pick: Option<(Asking, Option<Pick>)>,
     quitting: bool,
     title: String,
+    keyboard: crate::core::device::Keyboard,
+    /// A phone was asked to keep its screen on.
+    awake: bool,
 }
 
 impl App {
@@ -62,13 +65,22 @@ impl App {
         ui::theme::install_fonts(ctx);
         ui::theme::set_accent(prefs.accent);
         ui::apply_scaled(ctx, prefs.font_size, prefs.ui_scale, prefs.theme);
-        let root = install::find_install(prefs.game_path.as_deref());
+        let root = install::find_install(prefs.game_path.as_deref()).or_else(|| shell::fetch::find_in(&phone::own_folder()?));
         let now = Instant::now();
+        let mut session = Session::new(Project::starter());
+        // A phone ends apps it needs the room of: the work is simply there again. After an error
+        // Home asks first, in case the work is what caused it.
+        if phone::HERE
+            && crate::core::crash::report().is_none()
+            && let Err(e) = session.come_back(prefs.open_project.as_deref())
+        {
+            eprintln!("could not bring back the work: {e:#}");
+        }
         Self {
             lib: root.map(|r| Library::open(&r, ctx)).unwrap_or_default(),
             stage: Stage::new(ctx, &gpu),
             gpu,
-            session: Session::new(Project::starter()),
+            session,
             sections: Sections::new(&prefs),
             shell: Shell::new(),
             section: prefs.section,
@@ -86,6 +98,8 @@ impl App {
             pick: None,
             quitting: false,
             title: String::new(),
+            keyboard: Default::default(),
+            awake: false,
         }
     }
 
@@ -118,6 +132,24 @@ impl App {
         self.play_level_music(&ctx, dt);
         self.keep_history(&ctx);
         self.keep_prefs(false);
+        if phone::HERE {
+            self.keyboard.follow(&ctx);
+            crate::core::device::hand_out(&ctx);
+            let awake = self.sections.need_the_screen() || self.stage.walk.is_some() || !self.jobs.running().is_empty();
+            if awake != self.awake {
+                phone::stay_awake(awake);
+                self.awake = awake;
+            }
+            if phone::left() {
+                // The system may end the app from here on without a word.
+                self.prefs.open_project = self.session.path.clone();
+                self.keep_prefs(true);
+                self.session.record();
+                self.stage.store_cameras(&mut self.session.project);
+                self.session.absorb();
+                self.session.keep_now();
+            }
+        }
         self.set_title(&ctx);
         if !self.jobs.running().is_empty() || self.lib.is_loading() {
             // Progress bars move a few times a second; nothing else needs the frame.
@@ -313,7 +345,7 @@ impl App {
         }
     }
 
-    fn use_game(&mut self, ctx: &egui::Context, path: PathBuf) {
+    pub fn use_game(&mut self, ctx: &egui::Context, path: PathBuf) {
         let root = install::resolve_install_root(&path);
         if !install::looks_like_sky_assets(&root) {
             self.notes.error("That folder does not hold Sky. Choose the one with \u{201c}data\u{201d} inside.");
@@ -346,6 +378,25 @@ impl App {
             self.go(ctx, Section::Textures);
         }
         held
+    }
+
+    /// The system's Back: closes what is open, then goes Home, then leaves the app. True if it is
+    /// to close something the way Esc does.
+    pub fn back(&mut self, ctx: &egui::Context) -> bool {
+        let shell = &self.shell;
+        let open = shell.show.is_some() || shell.unsaved.is_some() || shell.search.is_open() || shell.hidden || self.stage.walk.is_some();
+        if open || egui::Popup::is_any_open(ctx) || ctx.memory(|m| m.top_modal_layer().is_some()) {
+            return true;
+        }
+        if self.stage.fly {
+            self.stage.fly = false;
+        } else if self.section != Section::Home {
+            self.actions.push(Action::Go(Section::Home));
+        } else {
+            phone::step_back();
+        }
+        ctx.request_repaint();
+        false
     }
 
     /// Call once as the window goes away.
@@ -423,6 +474,10 @@ impl App {
                 if !self.held(ctx) {
                     self.leave_project(ctx, Then::Quit);
                 }
+            }
+            Action::ChooseGameFolder if phone::HERE => {
+                self.shell.fetch.look(self.lib.root.as_deref());
+                self.shell.show = Some(shell::Window::Fetch);
             }
             Action::ChooseGameFolder => {
                 let start = self.lib.root.clone().or(self.prefs.game_path.clone()).unwrap_or_default();
@@ -525,8 +580,25 @@ fn is_design(path: &std::path::Path) -> bool {
 }
 
 impl eframe::App for App {
+    /// What is behind the clock and the system's own bar on a phone: the app's bars go on there.
+    fn clear_color(&self, _: &egui::Visuals) -> [f32; 4] {
+        ui::palette().header.to_normalized_gamma_f32()
+    }
+
     fn ui(&mut self, ui: &mut egui::Ui, _frame: &mut eframe::Frame) {
         self.frame(ui);
+    }
+
+    fn raw_input_hook(&mut self, ctx: &egui::Context, raw: &mut egui::RawInput) {
+        if phone::HERE {
+            let key = |e: &egui::Event| matches!(e, egui::Event::Key { key: egui::Key::BrowserBack, .. });
+            let back = raw.events.iter().any(|e| key(e) && matches!(e, egui::Event::Key { pressed: true, repeat: false, .. }));
+            raw.events.retain(|e| !key(e));
+            // The key comes to the window itself, or through the field that the keyboard types into.
+            let back = back.then_some(phone::Typed::Back);
+            let typed = phone::typed().into_iter().chain(back).filter(|t| *t != phone::Typed::Back || self.back(ctx)).collect();
+            crate::core::device::input(raw, ctx.pixels_per_point(), phone::edges(), typed);
+        }
     }
 
     fn on_exit(&mut self) {
@@ -534,12 +606,47 @@ impl eframe::App for App {
     }
 }
 
+/// What every system's window starts with.
+fn options() -> eframe::NativeOptions {
+    let mut options = eframe::NativeOptions { persist_window: false, ..Default::default() };
+    if let egui_wgpu::WgpuSetup::CreateNew(setup) = &mut options.wgpu_options.wgpu_setup {
+        setup.instance_descriptor.backends = render::headless::backends();
+        setup.device_descriptor = std::sync::Arc::new(render::headless::device_descriptor);
+    }
+    options
+}
+
+/// Runs on a phone or tablet, in the window the system made.
+#[cfg(target_os = "android")]
+pub fn run_android(app: winit::platform::android::activity::AndroidApp) -> eframe::Result {
+    // A second window in the same process: the Java side is about to start a new one.
+    static ONCE: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+    if ONCE.swap(true, std::sync::atomic::Ordering::Relaxed) {
+        return Ok(());
+    }
+    crate::core::crash::install();
+    let options = eframe::NativeOptions { android_app: Some(app), ..options() };
+    let ran = eframe::run_native(
+        crate::core::APP_NAME,
+        options,
+        Box::new(|cc| {
+            let ctx = cc.egui_ctx.clone();
+            phone::on_change(move || ctx.request_repaint());
+            Ok(Box::new(App::new(cc).ok_or("Sky Toybox needs a graphics chip with Vulkan")?))
+        }),
+    );
+    if let Err(e) = &ran {
+        crate::core::crash::note(&format!("could not start: {e}"));
+    }
+    ran
+}
+
 /// Opens the window and runs until it closes. `file` is a project to open first.
 pub fn run(file: Option<PathBuf>) -> eframe::Result {
     crate::core::crash::install();
     let prefs = Prefs::load();
     let size = prefs.window.unwrap_or([1440.0, 900.0]);
-    let mut options = eframe::NativeOptions {
+    let options = eframe::NativeOptions {
         viewport: egui::ViewportBuilder::default()
             .with_title(crate::core::APP_NAME)
             .with_app_id(data::paths::flatpak_id().unwrap_or_else(|| DIRS.dir_name.to_owned()))
@@ -547,13 +654,8 @@ pub fn run(file: Option<PathBuf>) -> eframe::Result {
             .with_inner_size(size)
             .with_min_inner_size([960.0, 600.0])
             .with_drag_and_drop(true),
-        persist_window: false,
-        ..Default::default()
+        ..options()
     };
-    if let egui_wgpu::WgpuSetup::CreateNew(setup) = &mut options.wgpu_options.wgpu_setup {
-        setup.instance_descriptor.backends = render::headless::backends();
-        setup.device_descriptor = std::sync::Arc::new(render::headless::device_descriptor);
-    }
     let ran = eframe::run_native(
         crate::core::APP_NAME,
         options,

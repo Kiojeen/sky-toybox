@@ -95,6 +95,11 @@ impl Sections {
         }
     }
 
+    /// Whether something runs that a screen going dark would spoil.
+    pub fn need_the_screen(&self) -> bool {
+        self.film.is_playing() || self.film.is_exporting() || self.studio.is_recording()
+    }
+
     pub fn store(&mut self, prefs: &mut Prefs) {
         for s in Section::ALL {
             self.get(s).store(prefs);

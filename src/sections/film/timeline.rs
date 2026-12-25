@@ -334,8 +334,11 @@ impl Film {
         let bar = ui.allocate_exact_size(vec2(ui.available_width(), 34.0), Sense::hover()).0;
         let middle = egui::Layout::left_to_right(egui::Align::Center);
         let mut l = ui.new_child(UiBuilder::new().id_salt("transport").max_rect(bar.shrink2(vec2(space::S, 0.0))).layout(middle));
-        let ui = &mut l;
-        ui.spacing_mut().item_spacing.x = 2.0;
+        l.spacing_mut().item_spacing.x = 2.0;
+        ui::form::bar(&mut l, "film-bar", |ui| self.transport_row(ui, cx, stage, bar.width()));
+    }
+
+    fn transport_row(&mut self, ui: &mut egui::Ui, cx: &mut Cx, stage: &mut Stage, width: f32) {
         let some = !cx.session.project.film.is_empty();
         ui.add_enabled_ui(some, |ui| {
             if icon_button(ui, Icon::ToStart, "To the start  Home").clicked() {
@@ -380,13 +383,13 @@ impl Film {
             self.add_shot_at(cx, &p);
         }
         // A narrow panel keeps the pictures and drops the words.
-        let short = bar.width() < 660.0;
+        let short = width < 660.0;
         let title = ui.add_enabled_ui(some, |ui| if short { icon_button(ui, Icon::Text, "Title") } else { icon_text_button(ui, Icon::Text, "Title") }).inner;
         if title.on_hover_text("A title or caption at the playhead").on_disabled_hover_text("Add a shot first").clicked() {
             self.add_title(cx);
         }
         self.add_sound_button(ui, cx, short);
-        ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+        ui::form::bar_end(ui, |ui| {
             let area = self.line.area;
             if icon_toggle(ui, self.line.fitted, Icon::Focus, "Show the whole film").clicked() {
                 self.line.fitted = !self.line.fitted;

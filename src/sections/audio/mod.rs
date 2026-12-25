@@ -237,7 +237,7 @@ impl Room {
                     ui.add_space(rect.height() * 0.45);
                     progress_bar(ui, 120.0, None);
                 });
-            } else if empty_state(ui, Icon::Sound, "Nothing is open", "Pick a sound on the left, or drop a WAV, Ogg Vorbis or MP3 file here.", Some("Open a file")) {
+            } else if empty_state(ui, Icon::Sound, "Nothing is open", if phone::HERE { "Pick a sound in the list, or open a WAV, Ogg Vorbis or MP3 file." } else { "Pick a sound in the list, or drop a WAV, Ogg Vorbis or MP3 file here." }, Some("Open a file")) {
                 self.ask_file(cx);
             }
             return;
@@ -360,13 +360,17 @@ impl Room {
             ui.add_space(space::S);
 
             // A fixed width, so that nothing beside it moves while the time runs.
-            let (clock, _) = ui.allocate_exact_size(vec2(124.0, 24.0), Sense::hover());
+            // On a phone the ruler above says how long the sound is.
+            let roomy = rect.width() > 400.0;
+            let (clock, _) = ui.allocate_exact_size(vec2(if roomy { 124.0 } else { 52.0 }, 24.0), Sense::hover());
             let now = ui.painter().text(clock.left_center(), egui::Align2::LEFT_CENTER, time(player.sound.position().clamp(0.0, frames) / rate, 2), Type::Strong.font(), p.text);
-            ui.painter().text(pos2(now.right() + 6.0, clock.center().y), egui::Align2::LEFT_CENTER, format!("of {}", time(frames / rate, 2)), Type::Body.font(), p.text_weak);
+            if roomy {
+                ui.painter().text(pos2(now.right() + 6.0, clock.center().y), egui::Align2::LEFT_CENTER, format!("of {}", time(frames / rate, 2)), Type::Body.font(), p.text_weak);
+            }
 
             ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
                 let v = &mut cx.prefs.volume;
-                ui.spacing_mut().slider_width = 96.0;
+                ui.spacing_mut().slider_width = if roomy { 96.0 } else { 56.0 };
                 ui.add(egui::Slider::new(v, 0.0..=1.0).show_value(false)).on_hover_text(format!("Volume {:.0}%", *v * 100.0));
                 let muted = *v <= 0.0;
                 if icon_button(ui, if muted { Icon::Mute } else { Icon::Speaker }, if muted { "Sound on" } else { "Silence" }).clicked() {

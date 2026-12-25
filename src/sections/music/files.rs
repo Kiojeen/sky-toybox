@@ -7,7 +7,7 @@ use crate::core::pick::{self, Filter, Pick};
 use crate::core::{Action, Cx, DIRS, SoundPick};
 use audio::bank::wav::{self, WavFormat};
 use data::paths::safe_file_name;
-use egui::{Modal, vec2};
+use egui::vec2;
 use film::SoundSource;
 use music::formats::smf::{Fit, Outside, Report, Song};
 use music::formats::{self, Found, Opened, composer, letters, smf, studio};
@@ -18,7 +18,7 @@ use std::sync::Arc;
 use ui::icon::{Icon, icon_text_button, primary_button};
 use ui::palette;
 use ui::theme::{Type, space};
-use ui::widgets::{StatusKind, dialog_frame, hint, property_with, scroll_body, section_label, segmented, status_box, text_row};
+use ui::widgets::{StatusKind, hint, property_with, scroll_body, section_label, segmented, status_box, text_row};
 
 /// Files that may be sheets.
 pub const EXTENSIONS: [&str; 7] = ["txt", "json", "skysheet", "mid", "midi", "rmi", "kar"];
@@ -269,9 +269,8 @@ impl Room {
         }
         let all = self.stand.all.clone();
         let title = |id: &str| all.as_ref().and_then(|a| a.get(id)).map_or_else(|| id.to_owned(), |i| i.title.clone());
-        let m = Modal::new(egui::Id::unique("fit-midi")).frame(dialog_frame()).show(cx.ctx, |ui| {
+        let m = ui::form::dialog(cx.ctx, "fit-midi", 600.0, |ui| {
             let p = palette();
-            ui.set_width(600.0);
             ui.label(Type::Title.text(format!("Put \u{201c}{}\u{201d} on the pad", f.song.name)));
             ui.label(Type::Body.weak("The pad has fifteen notes of one musical key. Choose what to keep and who plays it."));
             ui.add_space(space::S);
@@ -287,7 +286,7 @@ impl Room {
                     ui.horizontal(|ui| {
                         ui.set_height(24.0);
                         let name = if t.name.trim().is_empty() { format!("Track {}", n + 1) } else { t.name.clone() };
-                        let (cell, _) = ui.allocate_exact_size(vec2(250.0, 24.0), egui::Sense::hover());
+                        let (cell, _) = ui.allocate_exact_size(vec2((ui.available_width() * 0.4).min(250.0), 24.0), egui::Sense::hover());
                         let mut c = ui.new_child(egui::UiBuilder::new().id_salt(("name", n)).max_rect(cell).layout(egui::Layout::left_to_right(egui::Align::Center)));
                         c.set_clip_rect(cell);
                         if c.checkbox(&mut on, &name).on_hover_text(&name).changed() {
@@ -314,7 +313,7 @@ impl Room {
             property_with(ui, "Musical key", |ui| {
                 let best = format!("The one that fits best ({})", TONICS[usize::from(report.tonic) % 12]);
                 let text = f.fit.tonic.map_or_else(|| best.clone(), |t| TONICS[usize::from(t)].to_owned());
-                egui::ComboBox::from_id_salt("fit-key").selected_text(text).width(220.0).show_ui(ui, |ui| {
+                egui::ComboBox::from_id_salt("fit-key").selected_text(text).width(ui.available_width().min(220.0)).truncate().show_ui(ui, |ui| {
                     ui.selectable_value(&mut f.fit.tonic, None, best);
                     for (t, name) in TONICS.iter().enumerate() {
                         ui.selectable_value(&mut f.fit.tonic, Some(t as u8), *name);

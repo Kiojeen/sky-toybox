@@ -163,20 +163,9 @@ impl Home {
             ui.add_space(space::XS);
             ui.horizontal(|ui| {
                 if ui.button("Restore").clicked() {
-                    let mut back = None;
-                    if let Ok(text) = std::fs::read_to_string(&path)
-                        && let Ok(mut p) = serde_json::from_str::<crate::core::Project>(&text)
-                    {
-                        p.repair();
-                        back = Some(p);
-                    }
-                    match back {
-                        Some(p) => {
-                            cx.session.restore_lost(p);
-                            let _ = std::fs::remove_file(&path);
-                            cx.go(Section::Avatar);
-                        }
-                        None => cx.notes.error("The recovery copy is damaged"),
+                    match cx.session.restore_lost(&path) {
+                        Ok(()) => cx.go(Section::Avatar),
+                        Err(_) => cx.notes.error("The recovery copy is damaged"),
                     }
                     lost.remove(0);
                 }
@@ -195,7 +184,7 @@ impl Home {
         egui::Frame::new().stroke(Stroke::new(1.0, palette().hairline)).corner_radius(4.0).inner_margin(space::M).show(ui, |ui| {
             ui.set_width(ui.available_width());
             ui.label(Type::Strong.text("The app stopped on an error"));
-            ui.label(Type::Body.weak("What went wrong was written down on this computer. Copy it to report the problem."));
+            ui.label(Type::Body.weak("What went wrong was written down, and stays with you. Copy it to report the problem."));
             ui.add_space(space::XS);
             ui.horizontal(|ui| {
                 if ui.button("Copy the report").clicked() {
@@ -294,9 +283,10 @@ fn welcome(ui: &mut egui::Ui, cx: &mut Cx) {
 /// Reading, missing or damaged: what stands between the user and the rest of the app.
 fn game_state(ui: &mut egui::Ui, cx: &mut Cx) {
     if cx.lib.root.is_none() {
-        status_box(ui, StatusKind::Warning, "Sky was not found in your Steam libraries. Everything here is read from your own copy of the game.");
+        let missing = if phone::HERE { "The game's files are not on this device yet." } else { "Sky was not found in your Steam libraries." };
+        status_box(ui, StatusKind::Warning, &format!("{missing} Everything here is read from your own copy of the game."));
         ui.add_space(space::XS);
-        if ui.button("Choose the Sky folder\u{2026}").clicked() {
+        if ui.button(format!("{}\u{2026}", crate::shell::FIND_GAME)).clicked() {
             cx.act(Action::ChooseGameFolder);
         }
         ui.add_space(space::M);
@@ -312,7 +302,7 @@ fn game_state(ui: &mut egui::Ui, cx: &mut Cx) {
 fn sections(ui: &mut egui::Ui, cx: &mut Cx, pairs: bool) {
     ui.spacing_mut().item_spacing = vec2(space::XL, 0.0);
     let mut go: Option<(Section, Vec<Action>)> = None;
-    let all: Vec<Section> = Section::ALL.into_iter().filter(|s| *s != Section::Home).collect();
+    let all: Vec<Section> = Section::ALL.into_iter().filter(|s| *s != Section::Home && s.is_here()).collect();
     let across = if pairs { 2 } else { 1 };
     let w = (ui.available_width() - space::XL * (across as f32 - 1.0)) / across as f32;
     for (i, row) in all.chunks(across).enumerate() {
@@ -342,8 +332,10 @@ fn section(ui: &mut egui::Ui, s: Section, w: f32, starts: Vec<(&'static str, Vec
     if resp.hovered() || resp.has_focus() {
         ui.painter().rect_filled(inner, theme::RADIUS, p.widget_hover.gamma_multiply(0.6));
     }
-    paint_icon(ui.painter(), Rect::from_center_size(pos2(r.left() + 30.0, r.center().y), vec2(26.0, 26.0)), s.icon(), p.accent);
-    let x = r.left() + 64.0;
+    // On a phone's width the words need the room more than the icon does.
+    let side = if w < 420.0 { 46.0 } else { 64.0 };
+    paint_icon(ui.painter(), Rect::from_center_size(pos2(r.left() + side * 0.47, r.center().y), vec2(26.0, 26.0)), s.icon(), p.accent);
+    let x = r.left() + side;
     let room = r.right() - x - space::M;
     ui.painter().text(pos2(x, r.top() + 20.0), Align2::LEFT_CENTER, s.title(), Type::Title.font(), p.text);
     paint_text(ui.painter(), pos2(x, r.top() + 41.0), s.purpose(), Type::Body.font(), p.text_weak, room);
@@ -353,6 +345,10 @@ fn section(ui: &mut egui::Ui, s: Section, w: f32, starts: Vec<(&'static str, Vec
     c.spacing_mut().item_spacing.x = space::L;
     c.spacing_mut().button_padding.x = 0.0;
     for (text, acts) in starts {
+        let wide = ui.painter().layout_no_wrap(text.into(), egui::TextStyle::Button.resolve(ui.style()), p.accent).size().x;
+        if wide > c.available_width() {
+            break;
+        }
         let b = egui::Button::new(egui::RichText::new(text).color(p.accent)).fill(Color32::TRANSPARENT).stroke(Stroke::NONE);
         let b = c.add(b).on_hover_cursor(egui::CursorIcon::PointingHand);
         if b.hovered() {

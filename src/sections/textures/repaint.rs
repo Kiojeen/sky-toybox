@@ -252,7 +252,9 @@ fn open_outside(path: &Path) -> Result<()> {
     std::process::Command::new("explorer").arg(path).spawn()?;
     #[cfg(target_os = "macos")]
     std::process::Command::new("open").arg(path).spawn()?;
-    #[cfg(all(unix, not(target_os = "macos")))]
+    #[cfg(target_os = "android")]
+    phone::share(path);
+    #[cfg(all(unix, not(any(target_os = "macos", target_os = "android"))))]
     std::process::Command::new("xdg-open").arg(path).spawn()?;
     Ok(())
 }

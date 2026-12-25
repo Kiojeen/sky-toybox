@@ -69,7 +69,7 @@ impl Codec {
         matches!(self, Codec::Bc4 | Codec::Bc4Snorm | Codec::R8)
     }
 
-    fn block_bytes(self) -> Option<u64> {
+    pub fn block_bytes(self) -> Option<u64> {
         match self {
             Codec::Bc1 { .. } | Codec::Bc4 | Codec::Bc4Snorm => Some(8),
             Codec::Rgba8 | Codec::R8 => None,

@@ -9,7 +9,7 @@ use egui::{Align, Button, Key, Layout, Modal, vec2};
 use ui::icon::{Icon, icon_button};
 use ui::theme::{Group, Type, UiThemeId, RADIUS, height, space};
 use ui::widgets::{ValueFormat, dialog_frame, hint, key_hint, property_with, section_label, segmented, slider_row, tab_strip, toggle_row};
-use ui::{apply_scaled, palette};
+use ui::{Form, apply_scaled, palette};
 
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 enum Tab {
@@ -42,9 +42,10 @@ pub fn show(app: &mut App, ctx: &egui::Context) {
         Window::Shortcuts => ("Shortcuts", vec2(620.0, 480.0)),
         Window::Tutorials => ("Tutorials", vec2(560.0, 620.0)),
         Window::About => ("About", vec2(460.0, 420.0)),
+        Window::Fetch => ("Bring Sky here", vec2(460.0, 620.0)),
     };
     let screen = ctx.content_rect().size();
-    let size = size.min(screen - vec2(80.0, 80.0));
+    let size = size.min(screen - if Form::now(ctx).is_small() { vec2(40.0, 40.0) } else { vec2(80.0, 80.0) });
     let mut close = false;
     let m = Modal::new(egui::Id::unique(title)).frame(dialog_frame()).show(ctx, |ui| {
         ui.set_min_size(size);
@@ -58,7 +59,10 @@ pub fn show(app: &mut App, ctx: &egui::Context) {
             Window::Preferences => preferences(app, ui),
             Window::Shortcuts => shortcuts(app, ui),
             Window::Tutorials => tutorials(app, ui),
-            Window::About => about(ui),
+            Window::About => {
+                egui::ScrollArea::vertical().id_salt("about").show(ui, about);
+            }
+            Window::Fetch => super::fetch::show(app, ui),
         }
     });
     if close || (m.should_close() && app.shell.prefs_ui.asking.is_none()) {
@@ -70,8 +74,7 @@ pub fn show(app: &mut App, ctx: &egui::Context) {
 
 fn unsaved(app: &mut App, ctx: &egui::Context) {
     let (mut save, mut drop, mut stay) = (false, false, false);
-    let m = Modal::new(egui::Id::unique("unsaved")).frame(dialog_frame()).show(ctx, |ui| {
-        ui.set_width(380.0);
+    let m = ui::form::dialog(ctx, "unsaved", 380.0, |ui| {
         ui.label(Type::Title.text(format!("Save \u{201c}{}\u{201d}?", app.session.title())));
         ui.add_space(space::XS);
         ui.label("It has changes that are not saved. They are lost if you do not save them.");
@@ -109,7 +112,7 @@ fn level_music(app: &mut App, ui: &mut egui::Ui) {
 
 fn preferences(app: &mut App, ui: &mut egui::Ui) {
     let s = &mut app.shell.prefs_ui;
-    let tab = tab_strip(ui, s.tab, &[(Tab::General, "General"), (Tab::Look, "Look"), (Tab::Keys, "Keys"), (Tab::Agents, "Agents")]);
+    let tab = tab_strip(ui, s.tab, &[(Tab::General, "General"), (Tab::Look, "Look"), (Tab::Keys, "Keys"), (Tab::Agents, "Agents")][..if phone::HERE { 3 } else { 4 }]);
     if tab != s.tab {
         (s.tab, s.asking, s.refused) = (tab, None, None);
     }
@@ -123,7 +126,7 @@ fn preferences(app: &mut App, ui: &mut egui::Ui) {
                 if ui.button("Choose\u{2026}").clicked() {
                     app.actions.push(Action::ChooseGameFolder);
                 }
-                if app.prefs.game_path.is_some() && ui.button("Find it again").on_hover_text("Forget this folder and look in Steam's libraries").clicked() {
+                if !phone::HERE && app.prefs.game_path.is_some() && ui.button("Find it again").on_hover_text("Forget this folder and look in Steam's libraries").clicked() {
                     app.prefs.game_path = None;
                     match data::game::install::find_install(None) {
                         Some(root) => {
@@ -138,14 +141,15 @@ fn preferences(app: &mut App, ui: &mut egui::Ui) {
             section_label(ui, "Exports");
             let to = app.prefs.exports().display().to_string();
             property_with(ui, "Folder", |ui| ui.add(egui::Label::new(&to).truncate()).on_hover_text(&to));
-            ui.horizontal(|ui| {
+            // A phone's shared folders each take one kind of file, so there is no choosing.
+            ui.add_enabled_ui(!phone::HERE, |ui| ui.horizontal(|ui| {
                 if ui.button("Choose\u{2026}").clicked() {
                     app.shell.prefs_ui.folder = Some(Pick::folder(ui.ctx(), &app.prefs.exports(), "Choose where exports go"));
                 }
                 if app.prefs.export_dir.is_some() && ui.button("Use the Pictures folder").clicked() {
                     app.prefs.export_dir = None;
                 }
-            });
+            }));
             if let Some(p) = pick::chosen(&mut app.shell.prefs_ui.folder) {
                 app.prefs.export_dir = Some(p);
             }
@@ -181,7 +185,8 @@ fn preferences(app: &mut App, ui: &mut egui::Ui) {
             section_label(ui, "Size");
             slider_row(ui, "Text", &mut app.prefs.font_size, 11.0..=18.0, 13.0, ValueFormat::unit(0, " pt"));
             property_with(ui, "Everything", |ui| {
-                let options = [0.8, 0.9, 1.0, 1.1, 1.25, 1.5, 2.0].map(|k| (k, format!("{:.0}%", k * 100.0)));
+                let options = if phone::HERE { [0.9, 1.0, 1.1, 1.2, 1.35, 1.5] } else { [0.8, 0.9, 1.0, 1.25, 1.5, 2.0] };
+                let options = options.map(|k| (k, format!("{:.0}%", k * 100.0)));
                 segmented(ui, &mut app.prefs.ui_scale, &options.each_ref().map(|(k, t)| (*k, t.as_str())));
             });
             section_label(ui, "3D picture");
@@ -343,7 +348,8 @@ fn keys(s: &mut PrefsUi, keys: &mut Keys, ui: &mut egui::Ui) {
     }
 }
 
-/// The app's keys on the left, those of one section on the right.
+/// The app's keys on the left, those of one section on the right; one below the other where it is
+/// narrow.
 fn shortcuts(app: &mut App, ui: &mut egui::Ui) {
     let everywhere = [
         ("Ctrl+K", "Search everything"),
@@ -377,13 +383,14 @@ fn shortcuts(app: &mut App, ui: &mut egui::Ui) {
     let mut shown = app.shell.prefs_ui.keys_of.unwrap_or(now);
     egui::ScrollArea::vertical().id_salt("keys").auto_shrink(false).show(ui, |ui| {
         ui.spacing_mut().item_spacing.x = space::XL;
-        ui.columns(2, |c| {
+        ui.columns(if ui.available_width() < 480.0 { 1 } else { 2 }, |c| {
             section_label(&mut c[0], "Everywhere");
             for (keys, what) in everywhere {
                 line(&mut c[0], keys, what);
             }
             line(&mut c[0], &app.prefs.keys.hide_ui, "Hide the interface");
-            let ui = &mut c[1];
+            let last = c.len() - 1;
+            let ui = &mut c[last];
             ui.add_space(space::S);
             ui.spacing_mut().item_spacing.x = space::S;
             egui::ComboBox::from_id_salt("keys-of").width(ui.available_width()).selected_text(named(shown)).show_ui(ui, |ui| {
@@ -412,7 +419,9 @@ fn tutorials(app: &mut App, ui: &mut egui::Ui) {
     ui.add_space(space::M);
     ui.horizontal(|ui| {
         crate::sections::film::example::menu(ui, &mut |a| app.actions.push(a));
-        ui.with_layout(Layout::right_to_left(Align::Center), |ui| ui.label(Type::Caption.weak("The ? at the top explains the open section")));
+        if !Form::now(ui.ctx()).is_small() {
+            ui.with_layout(Layout::right_to_left(Align::Center), |ui| ui.label(Type::Caption.weak("The ? at the top explains the open section")));
+        }
     });
 }
 

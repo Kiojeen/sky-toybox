@@ -39,12 +39,15 @@ controls.
 
 ## Running it
 
-Downloads for Windows, macOS and Linux are under [Releases](https://github.com/Kiojeen/sky-toybox/releases),
+Downloads for Windows, macOS, Linux and Android are under [Releases](https://github.com/Kiojeen/sky-toybox/releases),
 each with a line on how to start it. [docs/releases.md](docs/releases.md) says how they are made.
 
 You need the game installed (the Steam version is found by itself; for another place, choose the
 folder in the preferences or set `SKY_PATH`) and a graphics card with Vulkan, Metal or DirectX 12.
 The game's folder is only read, never written to.
+
+On phones and tablets with Android 11 or later the app reads a copy of the PC game's files that you
+bring over once; it says how on the first start. [docs/phones.md](docs/phones.md) has the details.
 
 On Windows the app draws with DirectX 12, or with Vulkan or OpenGL where no card does DirectX 12.
 Set `WGPU_BACKEND` to `dx12`, `vulkan` or `gl` to choose. If it stops on an error, what happened is

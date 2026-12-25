@@ -15,7 +15,6 @@ use data::game::texture::save::{self, ChannelChoice, MipChoice, NameParts, Optio
 use ui::icon::{Icon, icon_button, icon_text_button, primary_button};
 use ui::theme::{Type, height, space};
 use ui::widgets::{StatusKind, empty_state, hint, property_row, property_with, section_label, segmented, status_box, toggle_row};
-use ui::palette;
 use std::path::{Path, PathBuf};
 
 /// Sprites on a sheet are at most this large, in pixels, with a gap between them.
@@ -45,8 +44,8 @@ pub struct Output {
     pub(super) job: Option<Job<Written>>,
     folder: Option<Pick>,
     save_as: Option<Pick>,
-    copying: Option<Job<(Option<arboard::Clipboard>, (u32, u32))>>,
-    clipboard: Option<arboard::Clipboard>,
+    copying: Option<Job<(Option<crate::core::pixels::Clip>, (u32, u32))>>,
+    clipboard: Option<crate::core::pixels::Clip>,
 }
 
 impl Default for Output {
@@ -335,10 +334,7 @@ impl Textures {
         let ctx = cx.ctx.clone();
         let mut close = false;
         let mut go = false;
-        let p = palette();
-        let frame = egui::Frame::new().fill(p.region).stroke(egui::Stroke::new(1.0, p.outline)).corner_radius(6.0).inner_margin(space::L);
-        let m = egui::Modal::new(egui::Id::unique("texture-batch")).frame(frame).show(&ctx, |ui| {
-            ui.set_width(440.0);
+        let m = ui::form::dialog(&ctx, "texture-batch", 440.0, |ui| {
             ui.horizontal(|ui| {
                 ui.label(Type::Title.text("Export several"));
                 ui.with_layout(Layout::right_to_left(Align::Center), |ui| close = icon_button(ui, Icon::Close, "Close  Esc").clicked());
@@ -380,7 +376,7 @@ impl Textures {
                 status_box(ui, StatusKind::Info, &format!("{free} files can take a while and several gigabytes. You can stop it in the status bar."));
             }
             ui.add_space(space::L);
-            ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+            ui::form::buttons(ui, |ui| {
                 ui.add_enabled_ui(free > 0 && self.out.job.is_none(), |ui| {
                     go = primary_button(ui, Icon::Export, &format!("Export {free}")).clicked();
                 });
@@ -413,7 +409,6 @@ impl Textures {
     }
 }
 
-/// Says what was written and offers to show it.
 /// The export folder, with a way to it. Returns true to choose another one.
 pub(super) fn folder_row(ui: &mut egui::Ui, cx: &mut Cx) -> bool {
     let dir = cx.prefs.exports();
@@ -421,13 +416,14 @@ pub(super) fn folder_row(ui: &mut egui::Ui, cx: &mut Cx) -> bool {
     property_with(ui, "Folder", |ui| {
         ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
             ui.spacing_mut().item_spacing.x = 2.0;
-            if icon_button(ui, Icon::Open, "Open this folder").clicked() {
+            // A phone's apps write to one place, and its files app shows it.
+            if !phone::HERE && icon_button(ui, Icon::Open, "Open this folder").clicked() {
                 match std::fs::create_dir_all(&dir) {
                     Ok(()) => cx.act(Action::Reveal(dir.clone())),
                     Err(e) => cx.notes.error(format!("{} could not be made: {e}", dir.display())),
                 }
             }
-            change = icon_button(ui, Icon::Pencil, "Choose another folder for everything the app exports").clicked();
+            change = !phone::HERE && icon_button(ui, Icon::Pencil, "Choose another folder for everything the app exports").clicked();
             ui.with_layout(Layout::left_to_right(Align::Center), |ui| {
                 let short = dir.file_name().map_or_else(|| dir.display().to_string(), |n| n.to_string_lossy().into_owned());
                 ui.add(egui::Label::new(Type::Body.text(short)).truncate()).on_hover_text(dir.display().to_string());
@@ -437,6 +433,7 @@ pub(super) fn folder_row(ui: &mut egui::Ui, cx: &mut Cx) -> bool {
     change
 }
 
+/// Says what was written and offers to show it.
 pub(super) fn report(cx: &mut Cx, files: &[PathBuf], errors: &[String]) {
     let name = |p: &PathBuf| p.file_name().unwrap_or_default().to_string_lossy().into_owned();
     match (files, errors) {

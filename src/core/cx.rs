@@ -29,6 +29,12 @@ impl Section {
     pub const ALL: [Section; 11] =
         [Self::Home, Self::Avatar, Self::World, Self::Spaces, Self::Live, Self::Animate, Self::Film, Self::Textures, Self::Audio, Self::Music, Self::Print];
 
+    /// Live follows a game that runs beside the app, through a layer for the PC version. A phone
+    /// has neither.
+    pub fn is_here(self) -> bool {
+        !phone::HERE || self != Self::Live
+    }
+
     pub fn title(self) -> &'static str {
         match self {
             Self::Home => "Home",

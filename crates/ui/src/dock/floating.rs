@@ -4,6 +4,10 @@ use super::*;
 impl<T: Panel> Dock<T> {
     /// Floating panels and the panel being dragged. Call after the centre view, so they lie on top.
     pub fn show_floats(&mut self, ui: &mut egui::Ui, area: Rect, body: &mut dyn FnMut(&mut egui::Ui, T)) {
+        // On a phone they are among the names in the strip.
+        if self.small.active {
+            return;
+        }
         let p = palette();
         let ctx = ui.ctx().clone();
         let top = self.float_top.take();
