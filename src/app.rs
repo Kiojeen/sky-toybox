@@ -599,6 +599,9 @@ impl eframe::App for App {
             // The key comes to the window itself, or through the field that the keyboard types into.
             let back = back.then_some(phone::Typed::Back);
             let typed = phone::typed().into_iter().chain(back).filter(|t| *t != phone::Typed::Back || self.back(ctx)).collect();
+            if !ctx.input(|i| i.has_touch_screen()) {
+                raw.events.insert(0, crate::core::device::touch_screen());
+            }
             crate::core::device::input(raw, ctx.pixels_per_point(), phone::edges(), typed);
         }
     }

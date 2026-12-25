@@ -24,6 +24,12 @@ pub fn input(raw: &mut RawInput, ppp: f32, edges: Edges, typed: Vec<Typed>) {
     }
 }
 
+/// Tells egui that there is a touch screen. It would believe so only from the first touch on, and
+/// then a list does not follow the first swipe. The end of a touch that never was does nothing else.
+pub fn touch_screen() -> Event {
+    Event::Touch { device_id: egui::TouchDeviceId(0), id: egui::TouchId(u64::MAX), phase: egui::TouchPhase::Cancel, pos: egui::Pos2::ZERO, force: None }
+}
+
 fn press(raw: &mut RawInput, key: Key) {
     for pressed in [true, false] {
         raw.events.push(Event::Key { key, physical_key: None, pressed, repeat: false, modifiers: Modifiers::NONE });

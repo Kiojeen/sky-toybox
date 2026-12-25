@@ -9,10 +9,7 @@ pub const SIZES: [(&str, [f32; 2]); 4] = [("tall", [320.0, 660.0]), ("low", [660
 
 /// Has the window know that fingers are used.
 fn touch(w: &mut Window) {
-    for phase in [egui::TouchPhase::Start, egui::TouchPhase::End] {
-        w.event(egui::Event::Touch { device_id: egui::TouchDeviceId(1), id: egui::TouchId(1), phase, pos: egui::pos2(1.0, 1.0), force: None });
-        w.frame();
-    }
+    w.event(crate::core::device::touch_screen());
 }
 
 /// One finger down at `from`, over to `to` and up, as Android and the window library tell it.

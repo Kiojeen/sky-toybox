@@ -366,7 +366,11 @@ impl Room {
         } else if self.stand.practice != Practice::Listen {
             format!("{} begins. You play {}, the others play along", if thumbs { "Play" } else { "Space" }, self.layer_name(self.desk.layer))
         } else if let Some(d) = cx.audio.player.delay().filter(|d| *d > LATE && self.pad.last.is_some()) {
-            format!("Keys are heard {d:.1} s late on this output, as on most Bluetooth headphones. A cable is quicker")
+            if thumbs {
+                format!("Keys are heard {d:.1} s late, as over Bluetooth")
+            } else {
+                format!("Keys are heard {d:.1} s late on this output, as on most Bluetooth headphones. A cable is quicker")
+            }
         } else {
             // The clock has no room beside the buttons there.
             let sheet = self.desk.sheet();

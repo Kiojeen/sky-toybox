@@ -200,10 +200,10 @@ fn short_menu(ui: &mut egui::Ui, app: &mut App, ctx: &egui::Context) {
     ui.style_mut().visuals.widgets.inactive.bg_stroke = Stroke::NONE;
     ui.style_mut().visuals.widgets.inactive.weak_bg_fill = egui::Color32::TRANSPARENT;
     ui.set_max_width(250.0);
-    name(ui, app);
+    ui.horizontal(|ui| name(ui, app));
     ui.add_space(space::XS);
     let mut act = |ui: &mut egui::Ui, icon: Icon, text: &str, a: Action| {
-        let b = Button::new(format!("       {text}")).min_size(vec2(230.0, 36.0));
+        let b = Button::new(format!("          {text}")).min_size(vec2(230.0, 36.0));
         let r = ui.add(b);
         paint_icon(ui.painter(), Rect::from_center_size(pos2(r.rect.left() + 18.0, r.rect.center().y), vec2(16.0, 16.0)), icon, palette().text_weak);
         if r.clicked() {
