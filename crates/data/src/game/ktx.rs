@@ -1,8 +1,9 @@
-//! KTX 1.1 textures as shipped by Sky (BC1/2/3/4/5/7, RGBA8, R8), with their mip chains.
+//! KTX 1.1 textures as shipped by Sky (BC1/2/3/4/5/7, RGBA8, R8; ETC2 and EAC in its
+//! Android version), with their mip chains.
 //!
 //! Two ways in, one parser underneath ([`parse`] -> [`KtxImage`]):
 //! * GPU upload (Sky Map Loader): [`prepare_upload`] picks the best
-//!   representation: the compressed mip chain when the device supports BC and
+//!   representation: the compressed mip chain when the device takes it ([`Packed`]) and
 //!   the file carries full mips, otherwise a CPU-decoded RGBA8 image with a
 //!   generated, gamma-correct mip chain. Missing mips were the main cause of
 //!   shimmering, noisy textures at distance.
@@ -15,6 +16,7 @@
 //! allocated; corrupt files give an error, never a panic.
 
 use anyhow::{Context, Result, bail};
+use super::etc::Etc;
 use bcn_decode::Format;
 use crate::bytes::u32_at;
 use crate::srgb::{linear_to_srgb, srgb_to_linear};
@@ -34,6 +36,7 @@ pub enum Codec {
     Bc5,
     Bc5Snorm,
     Bc7,
+    Etc(Etc),
     Rgba8,
     /// Uncompressed single channel (`GL_R8`).
     R8,
@@ -60,18 +63,19 @@ impl Codec {
             0x8058 => (Codec::Rgba8, false),
             0x8C43 => (Codec::Rgba8, true),
             0x8229 => (Codec::R8, false),
-            _ => return None,
+            _ => return Etc::from_gl(gl_format).map(|(e, srgb)| (Codec::Etc(e), srgb)),
         })
     }
 
-    /// One-channel data (masks, sheens): BC4 and R8.
+    /// One-channel data (masks, sheens): BC4, EAC and R8.
     pub fn is_single_channel(self) -> bool {
-        matches!(self, Codec::Bc4 | Codec::Bc4Snorm | Codec::R8)
+        matches!(self, Codec::Bc4 | Codec::Bc4Snorm | Codec::Etc(Etc::R) | Codec::R8)
     }
 
     pub fn block_bytes(self) -> Option<u64> {
         match self {
             Codec::Bc1 { .. } | Codec::Bc4 | Codec::Bc4Snorm => Some(8),
+            Codec::Etc(e) => Some(e.block_bytes() as u64),
             Codec::Rgba8 | Codec::R8 => None,
             _ => Some(16),
         }
@@ -88,8 +92,47 @@ impl Codec {
             Codec::Bc5 => Format::Bc5,
             Codec::Bc5Snorm => Format::Bc5Snorm,
             Codec::Bc7 => Format::Bc7,
-            Codec::Rgba8 | Codec::R8 => return None,
+            Codec::Etc(_) | Codec::Rgba8 | Codec::R8 => return None,
         })
+    }
+
+    /// Decodes a surface of whole or cut-off blocks. False for formats that have none.
+    fn decode_blocks(self, src: &[u8], w: usize, h: usize, out: &mut [u8]) -> Result<bool> {
+        if let Codec::Etc(e) = self {
+            e.decode_rgba8(src, w, h, out)?;
+        } else if let Some(fmt) = self.bcn() {
+            bcn_decode::decode_rgba8(fmt, src, w, h, out).map_err(|e| anyhow::anyhow!("BC decode failed: {e:?}"))?;
+        } else {
+            return Ok(false);
+        }
+        Ok(true)
+    }
+}
+
+/// The packed textures a device takes as they are in the files. The PC game has BC, which few
+/// phones read; its Android version has ETC2, which few computers do.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct Packed {
+    pub bc: bool,
+    pub etc2: bool,
+}
+
+impl Packed {
+    pub const ALL: Packed = Packed { bc: true, etc2: true };
+
+    pub fn of(features: wgpu::Features) -> Self {
+        Packed {
+            bc: features.contains(wgpu::Features::TEXTURE_COMPRESSION_BC),
+            etc2: features.contains(wgpu::Features::TEXTURE_COMPRESSION_ETC2),
+        }
+    }
+
+    pub fn takes(self, codec: Codec) -> bool {
+        match codec {
+            Codec::Etc(_) => self.etc2,
+            Codec::Rgba8 | Codec::R8 => true,
+            _ => self.bc,
+        }
     }
 }
 
@@ -197,8 +240,9 @@ fn wgpu_format(codec: Codec, srgb: bool) -> Option<wgpu::TextureFormat> {
         (Codec::Bc7, true) => F::Bc7RgbaUnormSrgb,
         (Codec::Bc5, _) => F::Bc5RgUnorm,
         (Codec::Bc5Snorm, _) => F::Bc5RgSnorm,
+        (Codec::Etc(e), _) if e != Etc::R => e.wgpu(srgb),
         // Single-channel data is expanded to grey RGBA so every shader can sample `.rgb`/`.a` alike.
-        (Codec::Bc4 | Codec::Bc4Snorm | Codec::R8 | Codec::Rgba8, _) => return None,
+        _ => return None,
     })
 }
 
@@ -206,13 +250,13 @@ fn full_mip_count(w: u32, h: u32) -> usize {
     32 - w.max(h).leading_zeros() as usize
 }
 
-/// The texture to upload for `img`: its own BC mip chain when `bc_supported` and
+/// The texture to upload for `img`: its own packed mip chain when the device takes it and
 /// the chain is complete and block aligned, otherwise RGBA8 with generated mips.
-pub fn prepare_upload(img: &KtxImage, bc_supported: bool) -> Result<Upload> {
+pub fn prepare_upload(img: &KtxImage, packed: Packed) -> Result<Upload> {
     let full_chain = img.levels.len() >= full_mip_count(img.width, img.height);
     let block_aligned = img.width.is_multiple_of(4) && img.height.is_multiple_of(4);
     if let Some(format) = wgpu_format(img.codec, img.srgb)
-        && bc_supported
+        && packed.takes(img.codec)
         && full_chain
         && block_aligned
     {
@@ -233,19 +277,16 @@ pub fn decode_rgba_raw(img: &KtxImage) -> Result<Vec<u8>> {
         bail!("KTX mip 0 data too short");
     }
     let mut out = vec![0u8; w * h * 4];
-    match img.codec.bcn() {
-        Some(fmt) => {
-            bcn_decode::decode_rgba8(fmt, src, w, h, &mut out).map_err(|e| anyhow::anyhow!("BC decode failed: {e:?}"))?
+    if img.codec.decode_blocks(src, w, h, &mut out)? {
+        return Ok(out);
+    }
+    if img.codec == Codec::R8 {
+        for (px, &r) in out.as_chunks_mut::<4>().0.iter_mut().zip(src) {
+            *px = [r, 0, 0, 255];
         }
-        None if img.codec == Codec::R8 => {
-            for (px, &r) in out.as_chunks_mut::<4>().0.iter_mut().zip(src) {
-                *px = [r, 0, 0, 255];
-            }
-        }
-        None => {
-            let n = out.len();
-            out.copy_from_slice(&src[..n]);
-        }
+    } else {
+        let n = out.len();
+        out.copy_from_slice(&src[..n]);
     }
     Ok(out)
 }
@@ -259,7 +300,7 @@ pub fn decode_region(img: &KtxImage, x: u32, y: u32, w: u32, h: u32) -> Result<V
     }
     let (x, y) = (x.min(img.width - w), y.min(img.height - h));
     let mut out = vec![0u8; w as usize * h as usize * 4];
-    let Some((block, fmt)) = img.codec.block_bytes().zip(img.codec.bcn()) else {
+    let Some(block) = img.codec.block_bytes() else {
         let step = if img.codec == Codec::R8 { 1 } else { 4 };
         for row in 0..h {
             for col in 0..w {
@@ -284,7 +325,7 @@ pub fn decode_region(img: &KtxImage, x: u32, y: u32, w: u32, h: u32) -> Result<V
         blocks.extend_from_slice(src.get(s..s + bw * block as usize).context("KTX mip 0 data too short")?);
     }
     let mut px = vec![0u8; bw * bh * 64];
-    bcn_decode::decode_rgba8(fmt, &blocks, bw * 4, bh * 4, &mut px).map_err(|e| anyhow::anyhow!("BC decode failed: {e:?}"))?;
+    img.codec.decode_blocks(&blocks, bw * 4, bh * 4, &mut px)?;
     for row in 0..h as usize {
         let s = ((row + (y - by0 * 4) as usize) * bw * 4 + (x - bx0 * 4) as usize) * 4;
         let o = row * w as usize * 4;
@@ -297,7 +338,7 @@ pub fn decode_region(img: &KtxImage, x: u32, y: u32, w: u32, h: u32) -> Result<V
 /// with matching alpha, everything else as [`decode_rgba_raw`].
 pub fn decode_rgba(img: &KtxImage) -> Result<Vec<u8>> {
     let mut out = decode_rgba_raw(img)?;
-    if matches!(img.codec, Codec::Bc4 | Codec::R8) {
+    if matches!(img.codec, Codec::Bc4 | Codec::Etc(Etc::R) | Codec::R8) {
         for px in out.as_chunks_mut::<4>().0 {
             *px = [px[0]; 4];
         }
@@ -456,6 +497,8 @@ impl DecodedImage {
 mod tests {
     use super::*;
 
+    const BC: Packed = Packed { bc: true, etc2: false };
+
     fn ktx(gl: u32, w: u32, h: u32, mips: &[Vec<u8>]) -> Vec<u8> {
         let mut b = vec![0u8; 64];
         b[..12].copy_from_slice(&MAGIC);
@@ -537,7 +580,7 @@ mod tests {
         let img = parse(&bytes).expect("parse");
         assert_eq!(img.levels.len(), 2);
         assert!(img.srgb);
-        let up = prepare_upload(&img, true).expect("upload");
+        let up = prepare_upload(&img, BC).expect("upload");
         assert_eq!(up.format, wgpu::TextureFormat::Rgba8UnormSrgb);
         assert_eq!(up.levels.len(), 3);
     }
@@ -559,10 +602,10 @@ mod tests {
         // 4x4 BC1: 8 bytes for mip 0; 1x1 mips each still take one block.
         let mips = vec![vec![0u8; 8], vec![0u8; 8], vec![0u8; 8]];
         let img = parse(&ktx(0x83F0, 4, 4, &mips)).unwrap();
-        assert_eq!(prepare_upload(&img, true).unwrap().format, wgpu::TextureFormat::Bc1RgbaUnorm);
-        assert_eq!(prepare_upload(&img, false).unwrap().format, wgpu::TextureFormat::Rgba8Unorm);
+        assert_eq!(prepare_upload(&img, BC).unwrap().format, wgpu::TextureFormat::Bc1RgbaUnorm);
+        assert_eq!(prepare_upload(&img, Packed::default()).unwrap().format, wgpu::TextureFormat::Rgba8Unorm);
         let one = parse(&ktx(0x83F0, 4, 4, &mips[..1])).unwrap();
-        assert_eq!(prepare_upload(&one, true).unwrap().format, wgpu::TextureFormat::Rgba8Unorm);
+        assert_eq!(prepare_upload(&one, BC).unwrap().format, wgpu::TextureFormat::Rgba8Unorm);
     }
 
     #[test]
@@ -570,7 +613,7 @@ mod tests {
         let full = ktx(0x8E8C, 8, 8, &[vec![7u8; 64], vec![7u8; 16], vec![7u8; 16], vec![7u8; 16]]);
         for len in 0..full.len() {
             if let Ok(img) = parse(&full[..len]) {
-                let _ = prepare_upload(&img, true);
+                let _ = prepare_upload(&img, BC);
                 let _ = decode_rgba_raw(&img);
             }
         }
@@ -578,7 +621,7 @@ mod tests {
             let mut bad = full.clone();
             bad[i] ^= 0xff;
             if let Ok(img) = parse(&bad) {
-                let _ = prepare_upload(&img, false);
+                let _ = prepare_upload(&img, Packed::default());
             }
         }
     }

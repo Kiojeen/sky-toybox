@@ -1,6 +1,6 @@
 //! Systems with windows and files of their own: nothing to do.
 
-use super::From;
+use super::{From, Installed};
 use std::path::{Path, PathBuf};
 
 pub fn keyboard(_show: bool) {}
@@ -13,6 +13,14 @@ pub fn pick_files(_many: bool) -> Vec<PathBuf> {
 
 pub fn fetch_folder(_from: From, _to: &Path, _step: &mut dyn FnMut(u64, u64) -> bool) -> Result<bool, String> {
     Ok(false)
+}
+
+pub fn installed_sky() -> Option<Installed> {
+    None
+}
+
+pub fn room(_folder: &Path) -> Option<u64> {
+    None
 }
 
 pub fn own_folder() -> Option<PathBuf> {

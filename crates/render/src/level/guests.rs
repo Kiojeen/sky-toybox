@@ -287,7 +287,7 @@ mod tests {
                 Guest { shader: &p.shader, family: p.family, params: &p.params, mesh, light: &o.light, textures: std::array::from_fn(|k| name(o.textures[k])) }
             })
             .collect();
-        let texture = |name: &str| super::super::scene::load_texture(rig.install.image_path(name)?, rig.bc).ok();
+        let texture = |name: &str| super::super::scene::load_texture(rig.install.image_path(name)?, rig.packed).ok();
         let (device, queue) = (&rig.gpu.device, &rig.gpu.queue);
         r.set_guests(device, queue, Some(&gather(&guests, &level.light, texture))).unwrap();
         let back = shot(&mut r, &hidden);

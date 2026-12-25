@@ -7,7 +7,8 @@
 //!   depth slice, the key/value metadata (Kram's channel and address notes) and
 //!   the GL header. [`Header`] is the same without the pixel data, for indexing
 //!   hundreds of files quickly.
-//! * [`Format`]: every format Sky ships (BC1-5, BC7, RGBA8, R8) plus the rest of
+//! * [`Format`]: every format Sky ships (BC1-5, BC7, RGBA8, R8, and ETC2 and EAC on
+//!   Android) plus the rest of
 //!   the common GL set (BC6H, RG8, RGB8, 16/32-bit float), with GL names, block
 //!   sizes and channel counts.
 //! * [`Image`]: one decoded surface, 8-bit or float.
@@ -37,6 +38,7 @@ pub mod save;
 pub mod uses;
 
 use anyhow::{Context, Result, bail};
+use super::etc::Etc;
 use crate::bytes::u32_at;
 use std::ops::Range;
 use std::path::Path;
@@ -63,6 +65,7 @@ pub enum Format {
     Bc6hUfloat,
     Bc6hSfloat,
     Bc7,
+    Etc(Etc),
     Rgba8,
     Rgb8,
     Rg8,
@@ -95,7 +98,7 @@ pub struct FormatInfo {
 }
 
 impl Format {
-    pub const ALL: [Format; 23] = [
+    pub const ALL: [Format; 28] = [
         Format::Bc1,
         Format::Bc1a,
         Format::Bc2,
@@ -107,6 +110,11 @@ impl Format {
         Format::Bc6hUfloat,
         Format::Bc6hSfloat,
         Format::Bc7,
+        Format::Etc(Etc::Rgb),
+        Format::Etc(Etc::Rgba1),
+        Format::Etc(Etc::Rgba),
+        Format::Etc(Etc::R),
+        Format::Etc(Etc::Rg),
         Format::Rgba8,
         Format::Rgb8,
         Format::Rg8,
@@ -155,11 +163,12 @@ impl Format {
             0x8230 => (Rg32f, false),
             0x8815 => (Rgb32f, false),
             0x8814 => (Rgba32f, false),
-            _ => return None,
+            _ => return super::etc::Etc::from_gl(internal).map(|(e, srgb)| (Etc(e), srgb)),
         })
     }
 
     pub fn info(self) -> FormatInfo {
+        use super::etc::Etc as E;
         use Format::*;
         let (label, long, block, pixel, channels, float, snorm) = match self {
             Bc1 => ("BC1", "BC1 (DXT1)", Some(8), None, 3, false, false),
@@ -173,6 +182,11 @@ impl Format {
             Bc6hUfloat => ("BC6H", "BC6H unsigned float (BPTC)", Some(16), None, 3, true, false),
             Bc6hSfloat => ("BC6Hs", "BC6H signed float (BPTC)", Some(16), None, 3, true, false),
             Bc7 => ("BC7", "BC7 (BPTC)", Some(16), None, 4, false, false),
+            Etc(E::Rgb) => ("ETC2", "ETC2 (RGB)", Some(8), None, 3, false, false),
+            Etc(E::Rgba1) => ("ETC2 A1", "ETC2 with 1-bit alpha", Some(8), None, 4, false, false),
+            Etc(E::Rgba) => ("ETC2 A8", "ETC2 with EAC alpha", Some(16), None, 4, false, false),
+            Etc(E::R) => ("EAC R", "EAC (one channel)", Some(8), None, 1, false, false),
+            Etc(E::Rg) => ("EAC RG", "EAC (two channels)", Some(16), None, 2, false, false),
             Rgba8 => ("RGBA8", "RGBA 8-bit", None, Some(4), 4, false, false),
             Rgb8 => ("RGB8", "RGB 8-bit", None, Some(3), 3, false, false),
             Rg8 => ("RG8", "RG 8-bit", None, Some(2), 2, false, false),
@@ -221,6 +235,7 @@ impl Format {
 
     /// The GL constant name for this format.
     pub fn gl_name(self, srgb: bool) -> &'static str {
+        use super::etc::Etc as E;
         use Format::*;
         match (self, srgb) {
             (Bc1, false) => "GL_COMPRESSED_RGB_S3TC_DXT1_EXT",
@@ -239,6 +254,14 @@ impl Format {
             (Bc6hSfloat, _) => "GL_COMPRESSED_RGB_BPTC_SIGNED_FLOAT",
             (Bc7, false) => "GL_COMPRESSED_RGBA_BPTC_UNORM",
             (Bc7, true) => "GL_COMPRESSED_SRGB_ALPHA_BPTC_UNORM",
+            (Etc(E::Rgb), false) => "GL_COMPRESSED_RGB8_ETC2",
+            (Etc(E::Rgb), true) => "GL_COMPRESSED_SRGB8_ETC2",
+            (Etc(E::Rgba1), false) => "GL_COMPRESSED_RGB8_PUNCHTHROUGH_ALPHA1_ETC2",
+            (Etc(E::Rgba1), true) => "GL_COMPRESSED_SRGB8_PUNCHTHROUGH_ALPHA1_ETC2",
+            (Etc(E::Rgba), false) => "GL_COMPRESSED_RGBA8_ETC2_EAC",
+            (Etc(E::Rgba), true) => "GL_COMPRESSED_SRGB8_ALPHA8_ETC2_EAC",
+            (Etc(E::R), _) => "GL_COMPRESSED_R11_EAC",
+            (Etc(E::Rg), _) => "GL_COMPRESSED_RG11_EAC",
             (Rgba8, false) => "GL_RGBA8",
             (Rgba8, true) => "GL_SRGB8_ALPHA8",
             (Rgb8, false) => "GL_RGB8",
@@ -668,6 +691,7 @@ pub fn decode_surface(format: Format, w: u32, h: u32, src: &[u8]) -> Result<Imag
             None => {
                 let o = out.as_chunks_mut::<4>().0;
                 match format {
+                    Format::Etc(e) => e.decode_rgba8(src, wu, hu, &mut out)?,
                     Format::Rgba8 => out.copy_from_slice(&src[..n * 4]),
                     Format::Rgb8 => {
                         for (p, s) in o.iter_mut().zip(src.as_chunks::<3>().0) {

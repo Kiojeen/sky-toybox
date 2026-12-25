@@ -1,6 +1,7 @@
 //! Which of the install's textures a captured one is, and captured ones as they are.
 
 use capture::{ImageInfo, probe};
+use data::game::etc::Etc;
 use data::game::install::GameInstall;
 use data::game::ktx::{Codec, KtxImage, level_size};
 use std::collections::HashMap;
@@ -57,6 +58,11 @@ fn format(codec: Codec) -> u32 {
         Codec::Bc4 | Codec::Bc4Snorm => 139,
         Codec::Bc5 | Codec::Bc5Snorm => 141,
         Codec::Bc7 => 145,
+        Codec::Etc(Etc::Rgb) => 147,
+        Codec::Etc(Etc::Rgba1) => 149,
+        Codec::Etc(Etc::Rgba) => 151,
+        Codec::Etc(Etc::R) => 153,
+        Codec::Etc(Etc::Rg) => 155,
         Codec::Rgba8 => 37,
         Codec::R8 => 9,
     }

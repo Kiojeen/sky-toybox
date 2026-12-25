@@ -10,6 +10,7 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 
 use data::game::Progress;
 use data::game::baked::{self, BakedLevel, TerrainVertex};
+use data::game::etc::Etc;
 use data::game::flames;
 use data::game::install::{GameInstall, LevelInfo};
 use data::game::ktx::{self, Upload};
@@ -130,22 +131,30 @@ fn load_baked(install: &GameInstall, info: &LevelInfo, progress: &Progress) -> R
 }
 
 /// Reads a texture as the GPU will hold it.
-pub fn load_texture(path: &Path, bc_supported: bool) -> Result<Upload> {
-    texture_for(ktx::load(path)?, bc_supported).with_context(|| format!("preparing {}", path.display()))
+pub fn load_texture(path: &Path, packed: ktx::Packed) -> Result<Upload> {
+    texture_for(ktx::load(path)?, packed).with_context(|| format!("preparing {}", path.display()))
 }
 
 /// A texture as the GPU will hold it. Compressed ones with a full mip chain go up as they are,
 /// single-channel ones included (the shaders spread those, see `Textures::masks`).
-pub fn texture_for(img: ktx::KtxImage, bc_supported: bool) -> Result<Upload> {
+pub fn texture_for(img: ktx::KtxImage, packed: ktx::Packed) -> Result<Upload> {
     let full_chain = img.levels.len() > img.width.max(img.height).max(1).ilog2() as usize;
     let aligned = img.width.is_multiple_of(4) && img.height.is_multiple_of(4);
-    if bc_supported && img.codec == ktx::Codec::Bc4 && full_chain && aligned {
-        return Ok(Upload { width: img.width, height: img.height, format: wgpu::TextureFormat::Bc4RUnorm, levels: img.levels });
+    let single = match img.codec {
+        ktx::Codec::Bc4 => Some(wgpu::TextureFormat::Bc4RUnorm),
+        ktx::Codec::Etc(Etc::R) => Some(wgpu::TextureFormat::EacR11Unorm),
+        _ => None,
+    };
+    if !packed.takes(img.codec) {
+        return ktx::prepare_upload(&smaller(img), packed);
     }
-    if !bc_supported {
-        return ktx::prepare_upload(&smaller(img), false);
+    if let Some(format) = single
+        && full_chain
+        && aligned
+    {
+        return Ok(Upload { width: img.width, height: img.height, format, levels: img.levels });
     }
-    ktx::prepare_upload(&img, bc_supported)
+    ktx::prepare_upload(&img, packed)
 }
 
 /// Unpacked, a texture takes four times the memory. A large one starts from its next smaller
@@ -183,36 +192,36 @@ impl Job<'_> {
 }
 
 /// Does the jobs on all cores; the results come in the jobs' order.
-fn run_jobs(jobs: &[Job], bc_supported: bool, progress: &Progress, step: &(dyn Fn() + Sync)) -> Result<Vec<Loaded>> {
+fn run_jobs(jobs: &[Job], packed: ktx::Packed, progress: &Progress, step: &(dyn Fn() + Sync)) -> Result<Vec<Loaded>> {
     // Big files first, so that no long one is left for the end.
     let mut order: Vec<(u64, usize)> =
         jobs.iter().enumerate().map(|(i, j)| (std::fs::metadata(j.path()).map_or(0, |m| m.len()), i)).collect();
     order.sort_unstable_by(|a, b| b.cmp(a));
-    let mut done = par::map(jobs.len(), progress, step, |n| (order[n].1, run_job(&jobs[order[n].1], bc_supported)))?;
+    let mut done = par::map(jobs.len(), progress, step, |n| (order[n].1, run_job(&jobs[order[n].1], packed)))?;
     done.sort_unstable_by_key(|(i, _)| *i);
     Ok(done.into_iter().map(|(_, l)| l).collect())
 }
 
-fn run_job(job: &Job, bc_supported: bool) -> Loaded {
+fn run_job(job: &Job, packed: ktx::Packed) -> Loaded {
     match job {
         Job::Mesh(name, path) => Loaded::Mesh(mesh::load(path).map(|m| convert_mesh(name, m))),
-        Job::Texture(id, path) => Loaded::Texture(*id, load_texture(path, bc_supported)),
+        Job::Texture(id, path) => Loaded::Texture(*id, load_texture(path, packed)),
     }
 }
 
 /// Loads a level with everything the renderer needs.
 ///
-/// `bc_supported`: the device takes BC textures as they are in the files; otherwise they are
+/// `packed`: the textures the device takes as they are in the files; the others are
 /// decoded here. `progress` runs from empty to full once, and cancelling it ends the load with
 /// an error after the files being read at that moment.
-pub fn load(install: &GameInstall, info: &LevelInfo, bc_supported: bool, progress: &Progress) -> Result<SceneData> {
+pub fn load(install: &GameInstall, info: &LevelInfo, packed: ktx::Packed, progress: &Progress) -> Result<SceneData> {
     progress.set_stage("Reading level", TOTAL);
     std::thread::scope(|s| {
         let baked = s.spawn(|| load_baked(install, info, progress));
-        let placed = load_placed(install, info, bc_supported, progress);
+        let placed = load_placed(install, info, packed, progress);
         say(progress, "Building terrain and clouds");
         let baked = baked.join().unwrap_or_else(|p| std::panic::resume_unwind(p));
-        assemble(placed?, baked?, bc_supported, progress)
+        assemble(placed?, baked?, packed, progress)
     })
 }
 
@@ -271,7 +280,7 @@ struct Placed<'a> {
     missing_meshes: usize,
 }
 
-fn load_placed<'a>(install: &'a GameInstall, info: &LevelInfo, bc_supported: bool, progress: &Progress) -> Result<Placed<'a>> {
+fn load_placed<'a>(install: &'a GameInstall, info: &LevelInfo, packed: ktx::Packed, progress: &Progress) -> Result<Placed<'a>> {
     let mut level = Level::load(info)?;
     level.apply_shaders(&install.shaders);
     Part::new(progress, LEVEL, 1).step();
@@ -323,7 +332,7 @@ fn load_placed<'a>(install: &'a GameInstall, info: &LevelInfo, bc_supported: boo
         .collect();
     jobs.extend(texture_jobs(&textures, 0));
     let part = Part::new(progress, FILES, jobs.len());
-    let loaded = run_jobs(&jobs, bc_supported, progress, &|| part.step())?;
+    let loaded = run_jobs(&jobs, packed, progress, &|| part.step())?;
 
     let mut meshes = Vec::new();
     let mut uploads = Vec::new();
@@ -419,7 +428,7 @@ fn make_layer(level: &Level, textures: &mut TextureTable, material: u8, indices:
 fn assemble(
     placed: Placed,
     (mut baked, clouds): (Option<BakedLevel>, Option<CloudVolume>),
-    bc_supported: bool,
+    packed: ktx::Packed,
     progress: &Progress,
 ) -> Result<SceneData> {
     let Placed { level, mut textures, mut uploads, meshes, objects: refs, ocean_normal, missing_meshes } = placed;
@@ -479,7 +488,7 @@ fn assemble(
 
     // The terrain's own textures, known only now.
     let jobs: Vec<Job> = texture_jobs(&textures, first_new).collect();
-    for l in run_jobs(&jobs, bc_supported, progress, &|| {})? {
+    for l in run_jobs(&jobs, packed, progress, &|| {})? {
         if let Loaded::Texture(id, upload) = l {
             uploads.push((id, upload));
         }
@@ -540,13 +549,14 @@ mod tests {
 
     #[test]
     fn large_textures_shrink_only_where_they_must_be_unpacked() {
+        let (pc, none) = (ktx::Packed { bc: true, etc2: false }, ktx::Packed::default());
         let of = |size: u32| {
             let levels = (0..=size.ilog2()).map(|l| vec![0; ktx::level_size(ktx::Codec::Bc7, size >> l, size >> l) as usize]).collect();
             ktx::KtxImage { width: size, height: size, codec: ktx::Codec::Bc7, srgb: false, levels }
         };
-        assert_eq!(texture_for(of(1024), true).unwrap().width, 1024);
-        let small = texture_for(of(1024), false).unwrap();
+        assert_eq!(texture_for(of(1024), pc).unwrap().width, 1024);
+        let small = texture_for(of(1024), none).unwrap();
         assert_eq!((small.width, small.levels.len(), small.format), (512, 10, wgpu::TextureFormat::Rgba8Unorm));
-        assert_eq!(texture_for(of(512), false).unwrap().width, 512);
+        assert_eq!(texture_for(of(512), none).unwrap().width, 512);
     }
 }

@@ -1,6 +1,15 @@
 <?xml version="1.0" encoding="utf-8"?>
 <manifest xmlns:android="http://schemas.android.com/apk/res/android" package="io.github.kiojeen.skytoybox">
     <uses-permission android:name="android.permission.INTERNET" />
+    <!-- Android 11 and later hide every other app that is not asked for here. The game goes by
+         different names in different shops, so this asks for what the home screen shows; the app
+         looks only for Sky among them. -->
+    <queries>
+        <intent>
+            <action android:name="android.intent.action.MAIN" />
+            <category android:name="android.intent.category.LAUNCHER" />
+        </intent>
+    </queries>
     <!-- Without Vulkan 1.1 there is nothing to draw with. -->
     <uses-feature android:name="android.hardware.vulkan.version" android:version="0x401000" android:required="true" />
     <uses-feature android:name="android.software.midi" android:required="false" />

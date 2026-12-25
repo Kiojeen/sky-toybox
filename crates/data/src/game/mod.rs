@@ -16,8 +16,10 @@
 //! * [`timeline`]: cut scenes and the other timelines of a level, step by step.
 //! * [`progress`]: progress/cancel shared with a background loader.
 
+pub mod apk;
 pub mod baked;
 pub mod env;
+pub mod etc;
 pub mod events;
 pub mod flames;
 pub mod install;

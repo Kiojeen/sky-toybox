@@ -10,19 +10,41 @@ The layout does not know which system it is on, so it would serve there as well.
 Open the `.apk` on the device and allow the browser or files app to install it. Over a cable,
 `adb install sky-toybox-…-android.apk` does the same.
 
-The app has nothing of the game in it. On the first start, **Bring Sky here** says how to copy the
-Steam version's folder over:
+The app has nothing of the game in it. On the first start it looks for the Sky that is installed on
+the device. **Bring Sky here**, then **Use this Sky**, unpacks that one's files for the app, about
+2.6 GB. After an update of the game the app says so, and the same button takes over the new files.
 
-- Copy the whole folder, or a zip of it, to the device by cable, memory card or any app that sends
-  files. Then choose it in the app, which takes its own copy, about 5 GB, and leaves out programs.
+### How the installed game is read
+
+- Android 11 and later hide other apps from an app that does not ask for them. The manifest asks for
+  the apps the home screen shows, and `ToyActivity.installedSky` looks for the game among them.
+- The game is a package with the program and one for each part of its files, `split_initial.apk`,
+  `split_dawn.apk` and so on. Android lets every app read installed packages. The game's own data,
+  with the account in it, is out of reach, and the app does not try.
+- `data::game::apk` puts the files where the PC version has them, so nothing else has to know. The
+  level, mesh, animation and sound files are the PC's. Three things are not: textures are ETC2 and
+  EAC (`data::game::etc`), the words are in Android's `resources.arsc` (`data::world::arsc`), and the
+  tables for decoding sounds are in `libfmod.so`.
+- What the game downloads after it is installed, such as some extra music, is in its own data and so
+  is missing. The PC version has that.
+
+To try it on a computer, unpack a folder with the game's packages and point the app or any test at it:
+
+```
+SKY_APKS=folder cargo test -p data --lib -- --ignored the_real_game_unpacks
+SKY_PATH=target/tests/android-sky cargo run --release
+```
+
+### The PC version instead
+
+- Copy the whole folder from Steam, or a zip of it, to the device by cable, memory card or any app
+  that sends files. Then choose it in the app, which takes its own copy, about 5 GB, and leaves out
+  programs.
 - Or copy it by cable straight to `Android/data/io.github.kiojeen.skytoybox/files` on the device
   and press **Look again**. This needs the room only once. Not every computer shows that folder.
 
-`fmod.dll`, beside the folder `data`, has to come along: tables needed to decode most sounds are in
-it. It is only read. The copy belongs to the app and goes away when the app is removed.
-
-The game's own Android version is not read. Its files are packed for phones in other formats, and
-Android keeps them from other apps.
+`fmod.dll`, beside the folder `data`, has to come along for the sounds. It is only read. Either copy
+belongs to the app and goes away when the app is removed.
 
 ## The shapes of the window
 
@@ -71,9 +93,11 @@ the app's own folder and copied when they are done. Every note about a finished 
 - Only one of Vulkan and OpenGL may ask Android for the window, so `render::headless::backends`
   chooses before the window is made. The shaders need Vulkan; the OpenGL path only shows why it
   does not go on.
-- Few phones read the PC game's packed textures. They are unpacked, and those of 1024 pixels and
-  more start from the next smaller size, which keeps levels to the memory they take on a computer.
-  `TOYBOX_PLAIN_GPU=1` does the same on a computer, for trying it.
+- Phones read the textures of the game's Android version as they are. Few read the PC version's: those
+  are unpacked, and the ones of 1024 pixels and more start from the next smaller size, which keeps
+  levels to the memory they take on a computer.
+  `TOYBOX_PLAIN_GPU=1` does the same on a computer, for trying it, and so do most computers with the
+  Android version.
 - The picture's detail follows the speed of the device, as on a computer.
 
 ## Building

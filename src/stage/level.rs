@@ -1,5 +1,6 @@
 //! What a scene's set is made of: its props, and the pieces of the Sky level it uses.
 
+use data::game::ktx::Packed;
 use super::exchange::Imports;
 use super::{Selection, Stage};
 use crate::core::project::{LevelRef, PieceMove, Project, Scene};
@@ -313,10 +314,10 @@ fn load(gpu: &RenderState, lib: &Library, want: &LevelRef, ctx: &egui::Context, 
         None => maps::LevelOrigin::Spawn,
     };
     let (device, queue, want) = (gpu.device.clone(), gpu.queue.clone(), want.clone());
-    let bc = device.features().contains(wgpu::Features::TEXTURE_COMPRESSION_BC);
+    let packed = Packed::of(device.features());
     let label = format!("Loading {}", info.title);
     Some(Ok(Job::start(jobs, ctx, label, move |progress| {
-        let loaded = maps::load_sky_level(&install, &info, &catalog, origin, bc, progress)?;
+        let loaded = maps::load_sky_level(&install, &info, &catalog, origin, packed, progress)?;
         anyhow::ensure!(!loaded.placements.is_empty(), "it has no pieces");
         PreparedLevel::new(&device, &queue, &want.id, loaded, |i| want.hidden.contains(&i), progress)
     })))

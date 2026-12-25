@@ -71,8 +71,8 @@ pub fn support(codec: Codec, sound: &Subsound, setups: Option<&VorbisSetups>) ->
             let crc = sound.vorbis_crc.ok_or("Vorbis sound without a setup id")?;
             match setups {
                 Some(s) if s.get(crc).is_some() => Ok(()),
-                Some(s) if s.is_empty() => Err("the Vorbis tables of the game are missing (they are in fmod.dll)".into()),
-                _ => Err(format!("its Vorbis tables ({crc:08x}) cannot be read from the game's fmod.dll")),
+                Some(s) if s.is_empty() => Err("the Vorbis tables of the game are missing (they are in fmod.dll, or libfmod.so on Android)".into()),
+                _ => Err(format!("its Vorbis tables ({crc:08x}) cannot be read from the game's sound library")),
             }
         }
         other => Err(format!("unsupported codec ({})", other.label())),

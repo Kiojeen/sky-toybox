@@ -12,11 +12,16 @@ pub(super) struct Textures {
     single_channel: Vec<bool>,
 }
 
+/// Masks with only a red channel, which the shaders spread.
+fn single(format: wgpu::TextureFormat) -> bool {
+    matches!(format, wgpu::TextureFormat::Bc4RUnorm | wgpu::TextureFormat::EacR11Unorm)
+}
+
 impl Textures {
     pub fn upload(device: &wgpu::Device, queue: &wgpu::Queue, scene: &SceneData) -> Self {
         Self {
             views: scene.textures.iter().map(|t| texture_2d(device, queue, &t.upload, &t.name)).collect(),
-            single_channel: scene.textures.iter().map(|t| t.upload.format == wgpu::TextureFormat::Bc4RUnorm).collect(),
+            single_channel: scene.textures.iter().map(|t| single(t.upload.format)).collect(),
         }
     }
 
@@ -26,7 +31,7 @@ impl Textures {
         let mut now = HashMap::with_capacity(scene.textures.len());
         for t in &scene.textures {
             let old = held.remove(&t.name).filter(|_| t.upload.levels.is_empty());
-            let new = || (texture_2d(device, queue, &t.upload, &t.name), t.upload.format == wgpu::TextureFormat::Bc4RUnorm);
+            let new = || (texture_2d(device, queue, &t.upload, &t.name), single(t.upload.format));
             now.insert(t.name.clone(), old.unwrap_or_else(new));
         }
         *held = now;

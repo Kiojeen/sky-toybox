@@ -7,6 +7,7 @@
 //! Its pieces are also studio placements (`MapMeshPlacement::level_piece`) for the outliner,
 //! floor queries and export; hiding or moving one there hides or moves it here.
 
+use data::game::ktx::Packed;
 use data::level_look::LevelLook;
 use data::look::MapAtmosphere;
 use data::scene::{LEVEL_SCALE, LevelPiece, MapMeshPlacement, level_to_studio};
@@ -66,7 +67,7 @@ pub struct LevelLayer {
     pub film: bool,
     /// The light asked for, and what is shown.
     pub look: LevelLook,
-    bc_supported: bool,
+    packed: Packed,
     renderer: Option<LevelRenderer>,
     level: Option<Loaded>,
 }
@@ -174,15 +175,15 @@ impl LevelLayer {
             meter_captures: false,
             film: false,
             look: LevelLook::default(),
-            bc_supported: device.features().contains(wgpu::Features::TEXTURE_COMPRESSION_BC),
+            packed: Packed::of(device.features()),
             renderer: None,
             level: None,
         }
     }
 
     /// Whether the GPU takes BC textures as they are (pass to `scene::load`).
-    pub fn bc_supported(&self) -> bool {
-        self.bc_supported
+    pub fn packed(&self) -> Packed {
+        self.packed
     }
 
     /// Uploads level `id` (`scene`), whose world point `origin` sits at the studio origin.
@@ -196,8 +197,8 @@ impl LevelLayer {
         origin: [f32; 3],
     ) -> anyhow::Result<()> {
         self.clear();
-        let bc = self.bc_supported;
-        let renderer = self.renderer.get_or_insert_with(|| LevelRenderer::new(device, bc));
+        let packed = self.packed;
+        let renderer = self.renderer.get_or_insert_with(|| LevelRenderer::new(device, packed));
         renderer.upload_scene(device, queue, scene)?;
         let to_studio = level_to_studio(Vec3::from(origin));
         let (cloud_layers, layer_count) = match &scene.terrain {

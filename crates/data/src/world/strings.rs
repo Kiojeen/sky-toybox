@@ -1,4 +1,5 @@
-//! The game's own words, from `data/Strings/<language>.lproj/Localizable.strings`.
+//! The game's own words, from `data/Strings/<language>.lproj/Localizable.strings`. A copy of the
+//! Android version gets the same files from [`super::arsc`].
 //!
 //! The files are Apple string tables: UTF-8, one `"key" = "value";` per entry, `/* */` comments,
 //! backslash escapes. English is the folder `Base.lproj`. Values carry light markup (`<b>`,
@@ -17,6 +18,8 @@ use std::path::{Path, PathBuf};
 
 /// Folder name of the English table.
 pub const ENGLISH: &str = "Base";
+/// What a language's table is called.
+pub(crate) const FILE: &str = "Localizable.strings";
 const SHOP: &str = "commerce_item_name_";
 const CONSUMABLE: &str = "consumable_name_";
 
@@ -40,7 +43,7 @@ pub fn languages(root: &Path) -> Vec<String> {
         .into_iter()
         .flatten()
         .flatten()
-        .filter(|e| e.path().join("Localizable.strings").is_file())
+        .filter(|e| e.path().join(FILE).is_file())
         .filter_map(|e| Some(e.file_name().to_str()?.strip_suffix(".lproj")?.to_string()))
         .collect();
     found.sort_by_key(|l| (l != ENGLISH, l.clone()));
@@ -74,7 +77,7 @@ fn strings_dir(root: &Path) -> PathBuf {
 }
 
 fn read_table(root: &Path, language: &str) -> Result<HashMap<String, String>> {
-    let path = strings_dir(root).join(format!("{language}.lproj")).join("Localizable.strings");
+    let path = strings_dir(root).join(format!("{language}.lproj")).join(FILE);
     let bytes = std::fs::read(&path).with_context(|| format!("no string table for {language}"))?;
     Ok(parse_table(&decode_text(&bytes)))
 }

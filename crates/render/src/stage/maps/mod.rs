@@ -3,6 +3,7 @@
 mod presets;
 mod textures;
 
+use data::game::ktx::Packed;
 use glam::{Mat4, Vec3};
 use data::game::install::{self, GameInstall, LevelInfo};
 use data::game::level::{Level, ShaderFamily};
@@ -127,10 +128,10 @@ pub fn load_sky_level(
     info: &LevelInfo,
     catalog: &AssetCatalog,
     origin: LevelOrigin,
-    bc_supported: bool,
+    packed: Packed,
     progress: &Progress,
 ) -> anyhow::Result<LoadedLevel> {
-    let scene = level_scene::load(install, info, bc_supported, progress)?;
+    let scene = level_scene::load(install, info, packed, progress)?;
     let level = &scene.level;
 
     // Placed objects, the ones the renderer draws, in world space for now.
@@ -325,7 +326,7 @@ mod tests {
         assert!(levels.iter().all(|l| !install::is_internal_level(&l.id)));
         for id in ["Dawn", "Prairie_ButterflyFields", "CandleSpace"] {
             let info = levels.iter().find(|l| l.id == id).expect(id);
-            let lvl = load_sky_level(&install, info, &catalog, LevelOrigin::Spawn, false, &Progress::default()).expect(id);
+            let lvl = load_sky_level(&install, info, &catalog, LevelOrigin::Spawn, Packed::default(), &Progress::default()).expect(id);
             let terrain_parts = lvl.placements.iter().take_while(|p| p.mesh_name.starts_with("terrain:")).count();
             assert!(terrain_parts > 0, "{id} has terrain");
             assert_eq!(lvl.spawn, Some([0.0; 3]), "{id} is centred on its spawn point");
@@ -359,11 +360,11 @@ mod tests {
             assert!(near_ground, "{id}: terrain under the spawn point");
             // A scene saved with this origin loads the level in the same place.
             let again =
-                load_sky_level(&install, info, &catalog, LevelOrigin::At(lvl.origin), false, &Progress::default()).expect(id);
+                load_sky_level(&install, info, &catalog, LevelOrigin::At(lvl.origin), Packed::default(), &Progress::default()).expect(id);
             assert_eq!(again.placements, lvl.placements);
         }
         let home = levels.iter().find(|l| l.id == "CandleSpace").unwrap();
-        let legacy = load_sky_level(&install, home, &catalog, LevelOrigin::LegacyHub, false, &Progress::default()).unwrap();
+        let legacy = load_sky_level(&install, home, &catalog, LevelOrigin::LegacyHub, Packed::default(), &Progress::default()).unwrap();
         assert!(legacy.placements.len() > 120);
     }
 

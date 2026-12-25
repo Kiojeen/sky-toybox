@@ -42,10 +42,11 @@ fn instance(backends: wgpu::Backends) -> wgpu::Instance {
     wgpu::Instance::new(wgpu::InstanceDescriptor { backends, ..wgpu::InstanceDescriptor::new_without_display_handle().with_env() })
 }
 
-/// The optional GPU features the app turns on when the adapter has them. Few phones read the PC
-/// game's packed textures; `TOYBOX_PLAIN_GPU` goes without on a computer too, to try what they do.
+/// The optional GPU features the app turns on when the adapter has them. The PC game's
+/// textures are packed one way and those of its Android version another, and few devices read both;
+/// `TOYBOX_PLAIN_GPU` goes without either, to try what that does.
 pub fn wanted_features() -> wgpu::Features {
-    let packed = if std::env::var_os("TOYBOX_PLAIN_GPU").is_some() { wgpu::Features::empty() } else { wgpu::Features::TEXTURE_COMPRESSION_BC };
+    let packed = if std::env::var_os("TOYBOX_PLAIN_GPU").is_some() { wgpu::Features::empty() } else { wgpu::Features::TEXTURE_COMPRESSION_BC | wgpu::Features::TEXTURE_COMPRESSION_ETC2 };
     // Tests time their passes.
     if cfg!(test) { packed | wgpu::Features::TIMESTAMP_QUERY } else { packed }
 }

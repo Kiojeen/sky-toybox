@@ -36,8 +36,8 @@ fn level_load_timings() {
         let _ = device.poll(wgpu::PollType::wait_indefinitely());
     };
     let t = Instant::now();
-    let mut renderer = LevelRenderer::new(device, rig.bc);
-    eprintln!("adapter {:?}, BC {}, pipelines {:.0} ms", rig.gpu.adapter.get_info().name, rig.bc, t.elapsed().as_secs_f64() * 1e3);
+    let mut renderer = LevelRenderer::new(device, rig.packed);
+    eprintln!("adapter {:?}, {:?}, pipelines {:.0} ms", rig.gpu.adapter.get_info().name, rig.packed, t.elapsed().as_secs_f64() * 1e3);
     eprintln!("{:<26} {:>8} {:>8} {:>8} {:>6} {:>6} {:>8} {:>8}", "level", "load ms", "up ms", "total", "objs", "texs", "tex MB", "peak MB");
     for name in levels() {
         let Some(info) = rig.install.level(&name) else {
@@ -51,7 +51,7 @@ fn level_load_timings() {
             renderer.clear_scene();
             wait();
             let t = Instant::now();
-            let s = scene::load(&rig.install, info, rig.bc, &Progress::default()).expect("level loads");
+            let s = scene::load(&rig.install, info, rig.packed, &Progress::default()).expect("level loads");
             let load = t.elapsed().as_secs_f64() * 1e3;
             let t = Instant::now();
             renderer.upload_scene(device, queue, &s).expect("uploads");
@@ -254,7 +254,7 @@ fn level_load_phases() {
         }
         let clouds_ms = t.elapsed().as_secs_f64() * 1e3;
         let t = Instant::now();
-        let _ = scene::load(&rig.install, info, rig.bc, &Progress::default());
+        let _ = scene::load(&rig.install, info, rig.packed, &Progress::default());
         eprintln!("{:<26} {:>10.0} {:>10.0} {:>10.0}", info.id, baked_ms, clouds_ms, t.elapsed().as_secs_f64() * 1e3);
     }
 }

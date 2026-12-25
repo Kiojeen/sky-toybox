@@ -50,8 +50,8 @@ pub struct LevelSource {
 /// be a 10 km dark sheet) and ground that fades from one material into the next.
 /// Reads the level again: run it on a worker.
 pub fn light_level(out: &mut ExportSceneData, src: &LevelSource, blend: bool, progress: &Progress) -> anyhow::Result<()> {
-    // Textures are decoded below, only the ones needed: `true` leaves them as they are in the files.
-    let data = scene::load(&src.install, &src.info, true, progress)?;
+    // Textures are decoded below, only the ones needed: this leaves them as they are in the files.
+    let data = scene::load(&src.install, &src.info, data::game::ktx::Packed::ALL, progress)?;
     progress.set_stage("Baking the level's light", 0);
     light_from(out, &data, src, blend);
     Ok(())

@@ -10,7 +10,7 @@ use super::prefs::LivePrefs;
 use super::share::Share;
 use crate::core::Cx;
 use crate::core::jobs::Job;
-use data::game::ktx::Upload;
+use data::game::ktx::{Packed, Upload};
 use data::game::flames;
 use data::game::level::{Level, Special};
 use data::game::{GameInstall, LevelInfo};
@@ -174,14 +174,14 @@ impl Shown {
             j.cancel();
         }
         let (device, queue) = (cx.gpu.device.clone(), cx.gpu.queue.clone());
-        let bc = device.features().contains(wgpu::Features::TEXTURE_COMPRESSION_BC);
+        let packed = Packed::of(device.features());
         let held = self.renderer.take();
         let which = info.clone();
         let job = Job::start(cx.jobs, cx.ctx, format!("Loading {}", info.title), move |progress| {
-            let mut renderer = held.unwrap_or_else(|| LevelRenderer::new(&device, bc));
+            let mut renderer = held.unwrap_or_else(|| LevelRenderer::new(&device, packed));
             renderer.clear_scene();
             let _ = renderer.set_guests(&device, &queue, None);
-            let level = scene::load(&install, &which, bc, progress).and_then(|s| {
+            let level = scene::load(&install, &which, packed, progress).and_then(|s| {
                 progress.check_cancelled()?;
                 renderer.upload_scene(&device, &queue, &s)?;
                 Ok(loaded(which, s))
@@ -305,9 +305,9 @@ impl Shown {
         let (tx, rx) = channel();
         let Stands::Ready(level) = &self.stands else { return };
         let light = level.light.clone();
-        let (held, install, bc, ctx) = (self.textures.clone(), install.clone(), renderer.bc_supported, cx.ctx.clone());
+        let (held, install, packed, ctx) = (self.textures.clone(), install.clone(), renderer.packed, cx.ctx.clone());
         let made = std::thread::Builder::new().name("live guests".into()).spawn(move || {
-            let _ = tx.send(scene_of(&moment, &which, &held, &install, &light, bc));
+            let _ = tx.send(scene_of(&moment, &which, &held, &install, &light, packed));
             ctx.request_repaint();
         });
         // A set that could not be started is tried again with the next moment.
@@ -477,7 +477,7 @@ fn loaded(info: LevelInfo, scene: SceneData) -> Loaded {
     Loaded { info, light: scene.light, level: scene.level, objects, index, triangles, start, middle }
 }
 
-fn scene_of(moment: &Moment, which: &[usize], held: &HashSet<String>, install: &GameInstall, light: &LightField, bc: bool) -> (SceneData, Vec<Caster>) {
+fn scene_of(moment: &Moment, which: &[usize], held: &HashSet<String>, install: &GameInstall, light: &LightField, packed: Packed) -> (SceneData, Vec<Caster>) {
     // Pictures of the game's own are named by their number, which no file is.
     let name = |p: &Picture| match p {
         Picture::None => None,
@@ -501,8 +501,8 @@ fn scene_of(moment: &Moment, which: &[usize], held: &HashSet<String>, install: &
             return Some(Upload { width: 1, height: 1, format: wgpu::TextureFormat::Rgba8Unorm, levels: Vec::new() });
         }
         let read = match own.get(n) {
-            Some(k) => scene::texture_for(moment.pictures[k].as_ref().clone(), bc),
-            None => scene::load_texture(install.image_path(n)?, bc),
+            Some(k) => scene::texture_for(moment.pictures[k].as_ref().clone(), packed),
+            None => scene::load_texture(install.image_path(n)?, packed),
         };
         read.map_err(|e| eprintln!("{n} is drawn without its texture: {e:#}")).ok()
     });

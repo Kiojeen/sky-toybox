@@ -110,6 +110,24 @@ pub fn fetch_folder(from: From, to: &Path, step: &mut dyn FnMut(u64, u64) -> boo
     system::fetch_folder(from, to, step)
 }
 
+/// The game as it is installed on this device.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Installed {
+    /// Changes with every update of the game.
+    pub version: String,
+    /// The packages it is made of, which any app may read.
+    pub packages: Vec<PathBuf>,
+}
+
+pub fn installed_sky() -> Option<Installed> {
+    system::installed_sky()
+}
+
+/// Free bytes where this folder is or will be, if the system tells.
+pub fn room(folder: &Path) -> Option<u64> {
+    system::room(folder)
+}
+
 /// The app's own folder on shared storage, which a computer reaches over the cable.
 pub fn own_folder() -> Option<PathBuf> {
     system::own_folder()

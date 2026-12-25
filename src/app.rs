@@ -76,19 +76,26 @@ impl App {
         {
             eprintln!("could not bring back the work: {e:#}");
         }
+        let mut shell = Shell::new();
+        let mut notes = Notes::default();
+        match shell.fetch.waiting(root.as_deref()).filter(|_| phone::HERE) {
+            Some(true) => shell.show = Some(shell::Window::Fetch),
+            Some(false) => notes.info("Sky has been updated. Its new files are under \u{201c}Bring Sky here\u{201d}"),
+            None => {}
+        }
         Self {
             lib: root.map(|r| Library::open(&r, ctx)).unwrap_or_default(),
             stage: Stage::new(ctx, &gpu),
             gpu,
             session,
             sections: Sections::new(&prefs),
-            shell: Shell::new(),
+            shell,
             section: prefs.section,
             saved_prefs: prefs.clone(),
             prefs_checked: now,
             prefs,
             jobs: Jobs::default(),
-            notes: Notes::default(),
+            notes,
             actions: Vec::new(),
             audio: Audio::default(),
             level_music: LevelMusic::default(),

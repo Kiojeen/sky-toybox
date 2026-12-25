@@ -1,5 +1,6 @@
 //! Tests that draw real levels. They pass quietly where there is no install or no GPU.
 
+use data::game::ktx::Packed;
 use super::scene::SceneData;
 use super::*;
 use glam::Vec2;
@@ -11,25 +12,25 @@ use std::path::{Path, PathBuf};
 pub struct Rig {
     pub install: GameInstall,
     pub gpu: egui_wgpu::RenderState,
-    pub bc: bool,
+    pub packed: Packed,
 }
 
 impl Rig {
     pub fn new(test: &str) -> Option<Self> {
         let root = data::testing::game_root(test)?;
         let gpu = crate::headless::gpu()?;
-        let bc = gpu.device.features().contains(wgpu::Features::TEXTURE_COMPRESSION_BC);
-        Some(Self { install: GameInstall::open(&root).expect("install opens"), gpu, bc })
+        let packed = Packed::of(gpu.device.features());
+        Some(Self { install: GameInstall::open(&root).expect("install opens"), gpu, packed })
     }
 
     pub fn load(&self, level: &str) -> SceneData {
         let info = self.install.level(level).unwrap_or_else(|| panic!("no level {level}"));
-        scene::load(&self.install, info, self.bc, &Progress::default()).expect("level loads")
+        scene::load(&self.install, info, self.packed, &Progress::default()).expect("level loads")
     }
 
     pub fn renderer(&self, scene: &SceneData, (w, h): (u32, u32)) -> LevelRenderer {
         let (device, queue) = (&self.gpu.device, &self.gpu.queue);
-        let mut r = LevelRenderer::new(device, self.bc);
+        let mut r = LevelRenderer::new(device, self.packed);
         r.upload_scene(device, queue, scene).expect("uploads");
         r.resize(device, w, h);
         r
@@ -508,7 +509,7 @@ fn loading_reports_progress_and_stops() {
     let progress = Progress::default();
     let (mut seen, mut last) = (0, 0.0);
     std::thread::scope(|s| {
-        let job = s.spawn(|| scene::load(&install, info, true, &progress).map(|_| ()));
+        let job = s.spawn(|| scene::load(&install, info, Packed::ALL, &progress).map(|_| ()));
         while !job.is_finished() {
             let f = progress.fraction();
             assert!(f >= last, "went back from {last} to {f}");
@@ -523,7 +524,7 @@ fn loading_reports_progress_and_stops() {
 
     let progress = Progress::default();
     let error = std::thread::scope(|s| {
-        let job = s.spawn(|| scene::load(&install, info, true, &progress).map(|_| ()));
+        let job = s.spawn(|| scene::load(&install, info, Packed::ALL, &progress).map(|_| ()));
         std::thread::sleep(std::time::Duration::from_millis(5));
         progress.request_cancel();
         job.join().expect("no panic").expect_err("cancelled")
@@ -539,7 +540,7 @@ fn every_level_loads() {
     };
     let mut failures = Vec::new();
     for info in &rig.install.levels {
-        let scene = match scene::load(&rig.install, info, rig.bc, &Progress::default()) {
+        let scene = match scene::load(&rig.install, info, rig.packed, &Progress::default()) {
             Ok(s) => s,
             Err(e) => {
                 failures.push(format!("{}: {e:#}", info.id));

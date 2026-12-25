@@ -11,6 +11,7 @@
 //! * [`vertex_motion`]: how creatures without a skeleton move.
 
 pub mod anim_list;
+pub mod arsc;
 pub mod camera_spots;
 pub mod constellations;
 pub mod creatures;

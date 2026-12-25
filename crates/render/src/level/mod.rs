@@ -50,6 +50,7 @@ mod tests;
 #[cfg(test)]
 mod pictures;
 
+use data::game::ktx::Packed;
 use glam::{Mat4, Vec3};
 
 pub use host::{HostTarget, host_depth, view_distance};
@@ -108,11 +109,11 @@ pub struct LevelRenderer {
     /// Live views trace one pixel of a cloud in four; stills always trace all.
     pub quarter_clouds: bool,
     /// Whether the device takes BC textures as they are (pass it to [`scene::load`]).
-    pub bc_supported: bool,
+    pub packed: Packed,
 }
 
 impl LevelRenderer {
-    pub fn new(device: &wgpu::Device, bc_supported: bool) -> Self {
+    pub fn new(device: &wgpu::Device, packed: Packed) -> Self {
         let layouts = pipelines::Layouts::new(device);
         let buffer = |label: &str, size: u64, usage: wgpu::BufferUsages| {
             device.create_buffer(&wgpu::BufferDescriptor { label: Some(label), size, usage, mapped_at_creation: false })
@@ -171,7 +172,7 @@ impl LevelRenderer {
             composite: host::Composite::new(device),
             quarter_clouds: true,
             layouts,
-            bc_supported,
+            packed,
         }
     }
 

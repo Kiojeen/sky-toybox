@@ -242,6 +242,7 @@ impl Card {
             (Codec::Bc5Snorm, _) => F::BC5_SNORM_BLOCK,
             (Codec::Bc7, false) => F::BC7_UNORM_BLOCK,
             (Codec::Bc7, true) => F::BC7_SRGB_BLOCK,
+            (Codec::Etc(e), _) => unreachable!("{e:?}: the PC game has none"),
             (Codec::Rgba8, false) => F::R8G8B8A8_UNORM,
             (Codec::Rgba8, true) => F::R8G8B8A8_SRGB,
             (Codec::R8, _) => F::R8_UNORM,

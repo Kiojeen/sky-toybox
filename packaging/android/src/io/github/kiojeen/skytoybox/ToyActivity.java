@@ -5,6 +5,10 @@ import android.content.ActivityNotFoundException;
 import android.content.ClipData;
 import android.content.ClipboardManager;
 import android.content.Intent;
+import android.content.pm.ApplicationInfo;
+import android.content.pm.PackageInfo;
+import android.content.pm.PackageManager;
+import android.content.pm.ResolveInfo;
 import android.database.Cursor;
 import android.graphics.Insets;
 import android.media.MediaScannerConnection;
@@ -26,6 +30,7 @@ import android.webkit.MimeTypeMap;
 import java.io.File;
 import java.io.IOException;
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
@@ -239,6 +244,48 @@ public final class ToyActivity extends NativeActivity {
             ? new Intent(Intent.ACTION_OPEN_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE).setType("application/zip")
             : new Intent(Intent.ACTION_OPEN_DOCUMENT_TREE);
         ask(id, q, ask);
+    }
+
+    /**
+     * The installed game, if there is one: its version, then the paths of its packages. Any app may
+     * read those; the game's own data is out of reach and is not asked for.
+     */
+    static String[] installedSky() {
+        ToyActivity a = here;
+        List<String> out = new ArrayList<>();
+        if (a == null) {
+            return new String[0];
+        }
+        PackageManager all = a.getPackageManager();
+        Intent home = new Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER);
+        for (ResolveInfo r : all.queryIntentActivities(home, 0)) {
+            ApplicationInfo app = r.activityInfo.applicationInfo;
+            // From thatgamecompany, and from NetEase in China.
+            if (!app.packageName.startsWith("com.tgc.sky") && !app.packageName.startsWith("com.netease.sky")) {
+                continue;
+            }
+            try {
+                PackageInfo is = all.getPackageInfo(app.packageName, 0);
+                out.add(app.packageName + " " + is.versionName + " " + is.getLongVersionCode());
+            } catch (PackageManager.NameNotFoundException e) {
+                continue;
+            }
+            out.add(app.sourceDir);
+            if (app.splitSourceDirs != null) {
+                out.addAll(Arrays.asList(app.splitSourceDirs));
+            }
+            break;
+        }
+        return out.toArray(new String[0]);
+    }
+
+    /** Free bytes where this folder is or will be. */
+    static long room(String path) {
+        File f = new File(path);
+        while (f != null && !f.exists()) {
+            f = f.getParentFile();
+        }
+        return f == null ? 0 : f.getUsableSpace();
     }
 
     static void stopFetching() {

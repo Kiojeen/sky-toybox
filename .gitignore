@@ -1,4 +1,7 @@
 target/
+# Finished downloads, for trying out.
+/dist/
+*.apk
 *.log
 *.bak
 .DS_Store
