@@ -31,6 +31,10 @@ keeps that small.
 `packaging/licences.py` gathers the licences of all crates and fonts; every download has the
 result in it. `packaging/notes.md` is the text above the list of changes.
 
+The icon is drawn in `assets/icon.svg`; after a change, `packaging/icon.py` makes the files for the
+window, Windows and macOS from it. Android has the same outlines as vector drawables in
+`packaging/android/res/drawable`: background, foreground and one in a single colour for themed icons.
+
 Nothing is signed by an authority. Windows and macOS therefore warn on the first start; avoiding that takes a
 certificate from a recognised authority, or a paid Apple developer account.
 

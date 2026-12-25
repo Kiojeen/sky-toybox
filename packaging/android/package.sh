@@ -53,8 +53,7 @@ for abi in "$@"; do
 done
 
 cp -R packaging/android/res "$work/res"
-mkdir -p "$work/res/drawable-nodpi" "$work/assets" "$work/classes"
-cp assets/icon.png "$work/res/drawable-nodpi/emblem.png"
+mkdir -p "$work/assets" "$work/classes"
 cp LICENSE THIRD-PARTY.md "$licences" "$work/assets"
 # 0.6.1 is 601: every version is higher than the ones before.
 code=$(echo "$version" | awk -F. '{ print $1 * 10000 + $2 * 100 + $3 }')

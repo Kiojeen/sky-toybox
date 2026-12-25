@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- The figure of assets/icon.svg, smaller, so that it is as large as the pictures
+     in other icons and far from any mask. A launcher shows the middle 72 dp of 108: they are the 512 units
+     of that file, which makes the whole 768. -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp" android:height="108dp" android:viewportWidth="768" android:viewportHeight="768">
+    <group android:translateX="128" android:translateY="128" android:pivotX="256" android:pivotY="256" android:scaleX="0.86" android:scaleY="0.86">
+        <path android:fillColor="#ffe94f5e" android:pathData="M263 237.98A101 101 0 0 0 284.34 220.37A7 7 0 0 1 293.1 219.11C302.85 224.97 312.75 232.87 324 243C353.73 269.77 390.51 276.61 430.49 278.01A14 14 0 0 1 443.58 295.39C434.43 332.12 384.76 389.9 326 418.61C323.35 419.9 320.68 421.14 318 422.31Z" />
+        <path android:fillColor="#fffa7a62" android:pathData="M219 252.6A101 101 0 0 0 271 232.5C289.7 288.33 326 347.89 326 418.61C304.05 429.33 280.84 436 258 436H250Z" />
+        <path android:fillColor="#ffffb074" android:pathData="M162.82 241.3A101 101 0 0 0 227 251.56C238 306.89 258 365.91 258 436H152A32 32 0 0 1 120.59 397.89L144 274C145.94 264.01 149.05 253.91 153.15 244.66A7 7 0 0 1 162.82 241.3Z" />
+        <path android:fillColor="#fffff5e3" android:pathData="M122 152a88 88 0 1 0 176 0a88 88 0 1 0 -176 0Z" />
+    </group>
+</vector>
