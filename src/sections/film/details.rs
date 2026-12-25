@@ -587,7 +587,7 @@ impl Film {
                         if icon_toggle(ui, false, if t.mute { Icon::Mute } else { Icon::Speaker }, if t.mute { "Let it be heard" } else { "Silence this track" }).clicked() {
                             t.mute = !t.mute;
                         }
-                        let w = ui.available_width() - 30.0;
+                        let w = ui.available_width() - ui::icon::icon_side(ui.ctx()) - space::XS;
                         ui.add(egui::TextEdit::singleline(&mut t.name).desired_width(w));
                         if icon_button(ui, Icon::Trash, "Delete the track and its sounds").clicked() {
                             gone = Some(n);

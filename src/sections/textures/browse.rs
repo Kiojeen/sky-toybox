@@ -285,7 +285,7 @@ impl Textures {
             if !cx.prefs.textures.list && ui.available_width() > 110.0 {
                 ui.add_space(space::XS);
                 ui.spacing_mut().slider_width = 96.0;
-                ui.add(egui::Slider::new(&mut cx.prefs.textures.tile, TILE).show_value(false)).on_hover_text("Tile size");
+                ui::widgets::slider(ui, &mut cx.prefs.textures.tile, TILE, false).on_hover_text("Tile size");
             }
         });
     }

@@ -23,7 +23,7 @@ use raw::apply_placeable_meshes;
 pub fn default_game_path() -> Option<PathBuf> {
     crate::game::install::default_install_candidates()
         .into_iter()
-        .find(|p| p.join("data").join("assets").is_dir())
+        .find(|p| crate::files::is_dir(p.join("data").join("assets")))
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord, Serialize, Deserialize)]
@@ -182,15 +182,15 @@ impl AssetCatalog {
         let assets = &crate::game::install::assets_dir(game_root);
         let res_dir = assets.join("initial/Data/Resources");
         let outfits_path = res_dir.join("OutfitDefs.json");
-        let outfits_json = std::fs::read_to_string(&outfits_path)
+        let outfits_json = crate::files::read_to_string(&outfits_path)
             .with_context(|| format!("failed to read {}", outfits_path.display()))?;
         let mut raw_outfits: Vec<RawOutfitDef> = serde_json::from_str(&outfits_json)
             .with_context(|| format!("failed to parse {}", outfits_path.display()))?;
         apply_placeable_meshes(&mut raw_outfits, &res_dir.join("PlaceableDefs.json"));
 
         let dye_path = res_dir.join("DyeColorDefs.json");
-        let dye_colors: Vec<DyeColorDef> = if dye_path.exists() {
-            let s = std::fs::read_to_string(&dye_path)?;
+        let dye_colors: Vec<DyeColorDef> = if crate::files::is_file(&dye_path) {
+            let s = crate::files::read_to_string(&dye_path)?;
             serde_json::from_str(&s).unwrap_or_default()
         } else {
             Vec::new()
@@ -369,12 +369,12 @@ fn index_asset_files(
 ) {
     let mut stack = vec![assets_root.to_path_buf()];
     while let Some(dir) = stack.pop() {
-        let Ok(entries) = std::fs::read_dir(&dir) else {
+        let Ok(entries) = crate::files::read_dir(&dir) else {
             continue;
 };
         for entry in entries.flatten() {
             let path = entry.path();
-            if path.is_dir() {
+            if crate::files::is_dir(&path) {
                 stack.push(path);
                 continue;
             }
@@ -414,7 +414,7 @@ fn index_asset_files(
 
 fn parse_lua_resource_sources(path: &Path, kind: &str) -> HashMap<String, String> {
     let mut map = HashMap::new();
-    let Ok(text) = std::fs::read_to_string(path) else {
+    let Ok(text) = crate::files::read_to_string(path) else {
         return map;
 };
     let needle = format!("\"{kind}\"");
@@ -435,7 +435,7 @@ fn parse_lua_resource_sources(path: &Path, kind: &str) -> HashMap<String, String
 
 fn parse_ui_packed_atlas(path: &Path) -> HashMap<String, IconRegion> {
     let mut map = HashMap::new();
-    let Ok(text) = std::fs::read_to_string(path) else {
+    let Ok(text) = crate::files::read_to_string(path) else {
         return map;
 };
     for line in text.lines() {

@@ -29,10 +29,13 @@ impl Section {
     pub const ALL: [Section; 10] =
         [Self::Home, Self::Avatar, Self::World, Self::Live, Self::Animate, Self::Film, Self::Textures, Self::Audio, Self::Music, Self::Print];
 
+    /// What the app begins with. A phone has no room to spend on a page of ways in.
+    pub const FIRST: Section = if phone::HERE { Self::Avatar } else { Self::Home };
+
     /// Live follows a game that runs beside the app, through a layer for the PC version. A phone
     /// has neither.
     pub fn is_here(self) -> bool {
-        !phone::HERE || self != Self::Live
+        !phone::HERE || !matches!(self, Self::Live | Self::Home)
     }
 
     pub fn title(self) -> &'static str {
@@ -241,12 +244,14 @@ impl Notes {
     }
 
     pub fn saved(&mut self, text: impl Into<String>, file: PathBuf) {
+        phone::feel(phone::Touch::Done);
         (self.message, self.file) = (Some(StatusMessage::success(text)), Some(file));
     }
 
     pub fn error(&mut self, text: impl Into<String>) {
         let text = text.into();
         eprintln!("{text}");
+        phone::feel(phone::Touch::Failed);
         (self.message, self.file) = (Some(StatusMessage::error(text)), None);
     }
 }

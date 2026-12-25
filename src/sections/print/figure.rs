@@ -160,7 +160,7 @@ fn cuts(ui: &mut egui::Ui, s: &mut PrintSettings, top: f32) {
         for (i, c) in split.cuts.iter_mut().enumerate() {
             ui.push_id(i, |ui| {
                 ui.horizontal(|ui| {
-                    let row = ui.available_width() - 28.0;
+                    let row = ui.available_width() - ui::icon::icon_side(ui.ctx()) - 4.0;
                     ui.allocate_ui(vec2(row, 24.0), |ui| match c {
                         CutAt::Height(z) => {
                             slider_row(ui, "At height", z, 2.0..=top.max(10.0), top * 0.5, MM);

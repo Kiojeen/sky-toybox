@@ -131,14 +131,14 @@ pub struct BakedLevel {
 }
 
 pub fn load(path: &Path) -> Result<BakedLevel> {
-    let data = std::fs::read(path).with_context(|| format!("reading {}", path.display()))?;
+    let data = crate::files::read(path).with_context(|| format!("reading {}", path.display()))?;
     parse(&data).with_context(|| format!("parsing {}", path.display()))
 }
 
 /// The level's `BstBaked.meshes`, or `Ok(None)` when the level has none.
 pub fn load_level(info: &super::install::LevelInfo) -> Result<Option<BakedLevel>> {
     let path = info.baked_path();
-    if !path.is_file() {
+    if !crate::files::is_file(&path) {
         return Ok(None);
     }
     load(&path).map(Some)

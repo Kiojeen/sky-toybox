@@ -78,7 +78,7 @@ pub fn parse_animation_list(
     path: &Path,
     pack_paths: &HashMap<String, PathBuf>,
 ) -> Result<Vec<AnimEntryMeta>> {
-    let bytes = std::fs::read(path)
+    let bytes = crate::files::read(path)
         .with_context(|| format!("failed to read {}", path.display()))?;
     let mut out = Vec::new();
     walk_animation_list(&bytes, |line| {
@@ -139,7 +139,7 @@ impl PropClipTable {
 
 /// The marks of every prop pack in `AnimationList.dat`, by pack (= mesh) name and by take-out clip.
 pub fn parse_prop_clip_marks(path: &Path) -> Result<PropClipTable> {
-    let bytes = std::fs::read(path)
+    let bytes = crate::files::read(path)
         .with_context(|| format!("failed to read {}", path.display()))?;
     let mut table = PropClipTable::default();
     // Per pack, the lower-case name of its take-out clip, to key the marks by once they are whole.

@@ -223,7 +223,7 @@ impl TextureCatalog {
     /// Indexes the install at `root` (install folder, `data` or `data/assets`).
     pub fn open(root: &Path) -> Result<Self> {
         let assets = install::assets_dir(root);
-        if !assets.is_dir() {
+        if !crate::files::is_dir(&assets) {
             bail!("{} has no data/assets folder", root.display());
         }
         let resources = assets.join("initial/Data/Resources");
@@ -234,7 +234,7 @@ impl TextureCatalog {
             region_by_name.entry(r.name.clone()).or_insert(i);
         }
         let mut usage = UsageIndex::default();
-        if let Ok(json) = std::fs::read_to_string(resources.join("OutfitDefs.json")) {
+        if let Ok(json) = crate::files::read_to_string(resources.join("OutfitDefs.json")) {
             usage.add_outfits(&json, &defs, &region_by_name, &regions);
         }
 
@@ -253,7 +253,7 @@ impl TextureCatalog {
                 Some(i) => rest[i + 1..].join("/"),
                 None => rest.join("/"),
             };
-            let file_size = std::fs::metadata(&path).map(|m| m.len()).unwrap_or(0);
+            let file_size = crate::files::metadata(&path).map(|m| m.len()).unwrap_or(0);
             let (header, error) = match Header::read(&path) {
                 Ok(h) => (Some(h), None),
                 Err(e) => (None, Some(format!("{e:#}"))),
@@ -351,10 +351,10 @@ impl TextureCatalog {
 fn collect_ktx(root: &Path, out: &mut Vec<PathBuf>) {
     let mut stack = vec![root.to_path_buf()];
     while let Some(dir) = stack.pop() {
-        let Ok(rd) = std::fs::read_dir(&dir) else { continue };
+        let Ok(rd) = crate::files::read_dir(&dir) else { continue };
         for e in rd.flatten() {
             let p = e.path();
-            if p.is_dir() {
+            if crate::files::is_dir(&p) {
                 stack.push(p);
             } else if p.extension().is_some_and(|x| x.eq_ignore_ascii_case("ktx")) {
                 out.push(p);

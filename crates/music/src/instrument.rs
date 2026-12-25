@@ -225,7 +225,7 @@ impl Instruments {
     /// what the files call them.
     pub fn read(root: &Path, index: Arc<AudioIndex>, world: Option<&World>) -> Result<Self> {
         let file = data::game::install::assets_dir(root).join("initial/Data/Resources/OutfitDefs.json");
-        let text = std::fs::read(&file).with_context(|| format!("opening {}", file.display()))?;
+        let text = data::files::read(&file).with_context(|| format!("opening {}", file.display()))?;
         let rows: serde_json::Value = serde_json::from_slice(&text).with_context(|| format!("reading {}", file.display()))?;
         Self::put_together(&rows, index, world)
     }

@@ -79,7 +79,7 @@ pub fn collect(level: &str, data: &[u8]) -> Result<LevelFacts> {
 /// Reads all levels on up to `threads` threads, in the order given. Levels that cannot be read
 /// come back as warnings.
 pub fn collect_all(levels: &[LevelInfo], threads: usize) -> (Vec<LevelFacts>, Vec<String>) {
-    let size = |l: &LevelInfo| std::fs::metadata(l.objects_path()).map_or(0, |m| m.len());
+    let size = |l: &LevelInfo| crate::files::metadata(l.objects_path()).map_or(0, |m| m.len());
     // Longest first, so no thread is left with a big level at the end.
     let mut order: Vec<(u64, usize)> = levels.iter().enumerate().map(|(i, l)| (size(l), i)).collect();
     order.sort_by(|a, b| b.cmp(a));
@@ -115,7 +115,7 @@ fn read_level(level: &LevelInfo, buffer: &mut Vec<u8>) -> Result<LevelFacts> {
     use std::io::Read;
     let read = |buffer: &mut Vec<u8>| -> std::io::Result<usize> {
         buffer.clear();
-        let mut file = std::fs::File::open(level.objects_path())?;
+        let mut file = crate::files::File::open(level.objects_path())?;
         buffer.reserve(file.metadata()?.len() as usize);
         file.read_to_end(buffer)
     };

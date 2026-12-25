@@ -16,7 +16,7 @@ const PLACE: f32 = 62.0;
 /// place, so that the bar says where one is.
 fn split(room: f32, open: Section) -> (Vec<Section>, Vec<Section>) {
     // The ones most people come for first.
-    let order = [Section::Home, Section::Avatar, Section::World, Section::Film, Section::Music, Section::Animate, Section::Textures, Section::Audio, Section::Print, Section::Live];
+    let order = [Section::Home, Section::Avatar, Section::World, Section::Music, Section::Film, Section::Animate, Section::Textures, Section::Audio, Section::Print, Section::Live];
     let all: Vec<_> = order.into_iter().filter(|s| s.is_here()).collect();
     let n = (room / PLACE) as usize;
     if n >= all.len() {
@@ -65,7 +65,7 @@ pub fn bar(app: &mut App, ui: &mut egui::Ui) {
             }
         }
         ui.separator();
-        for (name, a) in [("Preferences", Action::Preferences), ("Tutorials", Action::Tutorials)] {
+        for (name, a) in [(super::FIND_GAME, Action::ChooseGameFolder), ("Preferences", Action::Preferences), ("Tutorials", Action::Tutorials), ("About Sky Toybox", Action::About)] {
             if ui.add(egui::Button::new(name).min_size(vec2(200.0, height::ROW + space::S))).clicked() {
                 app.actions.push(a);
                 ui.close();

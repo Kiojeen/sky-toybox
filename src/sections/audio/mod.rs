@@ -371,7 +371,7 @@ impl Room {
             ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
                 let v = &mut cx.prefs.volume;
                 ui.spacing_mut().slider_width = if roomy { 96.0 } else { 56.0 };
-                ui.add(egui::Slider::new(v, 0.0..=1.0).show_value(false)).on_hover_text(format!("Volume {:.0}%", *v * 100.0));
+                ui::widgets::slider(ui, v, 0.0..=1.0, false).on_hover_text(format!("Volume {:.0}%", *v * 100.0));
                 let muted = *v <= 0.0;
                 if icon_button(ui, if muted { Icon::Mute } else { Icon::Speaker }, if muted { "Sound on" } else { "Silence" }).clicked() {
                     if muted {

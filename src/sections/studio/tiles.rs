@@ -35,6 +35,10 @@ pub struct Tile<'a> {
 /// A scrolling grid of `n` tiles at least `least` wide; only the visible rows are asked for.
 /// `add` draws one tile with [`tile`].
 pub fn grid(ui: &mut egui::Ui, salt: &str, n: usize, least: f32, shape: f32, mut add: impl FnMut(&mut egui::Ui, usize, egui::Vec2)) {
+    if ui::form::flows() {
+        ui.push_id(salt, |ui| flow(ui, n, least, shape, add));
+        return;
+    }
     let avail = (ui.available_width() - ui.spacing().scroll.allocated_width()).max(least);
     let cols = ((avail + GAP) / (least + GAP)).floor().max(1.0);
     let w = ((avail - GAP * (cols - 1.0)) / cols).floor();
@@ -109,7 +113,7 @@ pub fn badge(ui: &egui::Ui, rect: Rect, icon: Icon) {
 
 /// Draws a tile and returns its response; the whole tile can be clicked and dragged.
 pub fn tile(ui: &mut egui::Ui, size: egui::Vec2, t: &Tile) -> Response {
-    let (rect, r) = ui.allocate_exact_size(size, Sense::click_and_drag());
+    let (rect, r) = ui.allocate_exact_size(size, ui::form::row_sense(ui.ctx()));
     r.widget_info(|| egui::WidgetInfo::selected(egui::Role::ListBoxOption, true, t.on, t.name));
     if !ui.is_rect_visible(rect) {
         return r;

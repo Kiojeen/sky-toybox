@@ -2,7 +2,7 @@
 //!
 //! The names of the functions below are how Java finds them: the package, the class, the method.
 
-use super::{EDGES, Edges, From, Installed, LEFT, TYPED, Typed, changed, held};
+use super::{EDGES, Edges, From, LEFT, TYPED, Touch, Typed, changed, held};
 use jni::errors::LogErrorAndDefault;
 use jni::objects::{Global, JClass, JObjectArray, JString, JValue};
 use jni::sys::{jboolean, jint, jlong};
@@ -127,7 +127,7 @@ fn texts(env: &mut Env, list: &JObjectArray<JString>) -> jni::errors::Result<Vec
     (0..list.len(env)?).map(|i| list.get_element(env, i)?.try_to_string(env)).collect()
 }
 
-pub fn installed_sky() -> Option<Installed> {
+pub fn installed_sky() -> Vec<PathBuf> {
     let mut all = Vec::new();
     call(|env, class| {
         let list = env.call_static_method(class, jni_str!("installedSky"), jni_sig!("()[Ljava/lang/String;"), &[])?.l()?;
@@ -135,20 +135,7 @@ pub fn installed_sky() -> Option<Installed> {
         all = texts(env, &list)?;
         Ok(())
     });
-    let mut all = all.into_iter();
-    let version = all.next()?;
-    Some(Installed { version, packages: all.map(PathBuf::from).collect() })
-}
-
-pub fn room(folder: &Path) -> Option<u64> {
-    let mut free = None;
-    call(|env, class| {
-        let path = env.new_string(folder.to_string_lossy())?;
-        let n = env.call_static_method(class, jni_str!("room"), jni_sig!("(Ljava/lang/String;)J"), &[JValue::Object(&path)])?.j()?;
-        free = u64::try_from(n).ok();
-        Ok(())
-    });
-    free
+    all.into_iter().map(PathBuf::from).collect()
 }
 
 pub fn own_folder() -> Option<PathBuf> {
@@ -161,6 +148,13 @@ pub fn share(file: &Path) {
 
 pub fn announce(file: &Path) {
     with_text(jni_str!("announce"), &file.to_string_lossy());
+}
+
+pub fn feel(what: Touch) {
+    call(|env, class| {
+        env.call_static_method(class, jni_str!("feel"), jni_sig!("(I)V"), &[(what as i32).into()])?;
+        Ok(())
+    });
 }
 
 pub fn copy_text(text: &str) {

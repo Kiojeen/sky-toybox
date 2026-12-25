@@ -125,7 +125,7 @@ fn about(ui: &mut egui::Ui, i: &Item) {
     if i.stretches {
         ui.label("A building block: its width, height and depth can be changed.");
     }
-    ui.label(Type::Caption.weak(if i.wall { "Drag it onto a wall, or click to place it" } else { "Click to place it, or drag it into the view" }));
+    ui.label(Type::Caption.weak(if ui::form::touch(ui.ctx()) { "Tap it to place it" } else if i.wall { "Drag it onto a wall, or click to place it" } else { "Click to place it, or drag it into the view" }));
 }
 
 #[derive(Default)]

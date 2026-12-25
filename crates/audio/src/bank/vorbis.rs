@@ -70,7 +70,7 @@ impl VorbisSetups {
                 if out.sources.contains(&path) {
                     continue;
                 }
-                if let Ok(bytes) = std::fs::read(&path) {
+                if let Ok(bytes) = data::files::read(&path) {
                     let before = out.len();
                     out.add_from_library(&bytes);
                     if out.len() > before {

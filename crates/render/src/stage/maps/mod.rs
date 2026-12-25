@@ -49,12 +49,12 @@ fn clean_mesh_stem(stem: &str) -> String {
 }
 
 fn collect_stage_meshes(dir: &Path, out: &mut Vec<StageMeshEntry>) {
-    let Ok(rd) = std::fs::read_dir(dir) else {
+    let Ok(rd) = data::files::read_dir(dir) else {
         return;
 };
     for e in rd.flatten() {
         let p = e.path();
-        if p.is_dir() {
+        if data::files::is_dir(&p) {
             collect_stage_meshes(&p, out);
         } else if p.extension().and_then(|s| s.to_str()) == Some("mesh")
             && let Some(stem) = p.file_stem().and_then(|s| s.to_str()) {
@@ -385,7 +385,7 @@ mod tests {
         // Seats placed at world scale 1 put the kid's seat this far above the ground, and the
         // seat's sit clip puts the kid's lowest point this far (kid units) below the seat.
         let defs: Vec<serde_json::Value> = serde_json::from_str(
-            &std::fs::read_to_string(root.join("data/assets/initial/Data/Resources/PlaceableDefs.json")).unwrap(),
+            &data::files::read_to_string(root.join("data/assets/initial/Data/Resources/PlaceableDefs.json")).unwrap(),
         )
         .unwrap();
         let mut lib = data::kid::anim::AnimLibrary::load(&root.join("data")).expect("animations");

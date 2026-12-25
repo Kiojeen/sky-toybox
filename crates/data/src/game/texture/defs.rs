@@ -79,7 +79,7 @@ pub struct ImageDefs {
 impl ImageDefs {
     /// Reads `ImageDefs.lua`; a missing or unreadable file gives an empty set.
     pub fn load(path: &Path) -> ImageDefs {
-        std::fs::read_to_string(path).map(|t| ImageDefs::parse(&t)).unwrap_or_default()
+        crate::files::read_to_string(path).map(|t| ImageDefs::parse(&t)).unwrap_or_default()
     }
 
     pub fn parse(text: &str) -> ImageDefs {

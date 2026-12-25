@@ -78,7 +78,7 @@ impl World {
             let npcs = s.spawn(|| spirits::load_npcs(res));
             let anims = s.spawn(|| -> Result<_> {
                 let path = assets.join("initial/Data/Meshes/Bin/AnimationList.dat");
-                anim_list::parse(&std::fs::read(path).context("cannot read AnimationList.dat")?)
+                anim_list::parse(&crate::files::read(path).context("cannot read AnimationList.dat")?)
             });
             let listing = s.spawn(|| sound_names::load_listing(game_root));
             let small = s.spawn(|| {

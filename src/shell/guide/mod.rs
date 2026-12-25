@@ -284,7 +284,7 @@ pub fn list(app: &mut App, ui: &mut egui::Ui) {
             if resp.hovered() || resp.has_focus() {
                 ui.painter().rect_filled(r.shrink2(vec2(0.0, 2.0)), ui::theme::RADIUS, p.widget_hover.gamma_multiply(0.6));
             }
-            let icon = if g.id == "around" { Icon::Home } else { g.section.icon() };
+            let icon = if g.id == "around" && !phone::HERE { Icon::Home } else { g.section.icon() };
             paint_icon(ui.painter(), Rect::from_center_size(pos2(r.left() + 22.0, r.center().y), vec2(20.0, 20.0)), icon, p.accent);
             let seen = app.prefs.seen.contains(&seen_as(g));
             let note = if seen { "Done".to_owned() } else { format!("{} steps", g.steps.len()) };

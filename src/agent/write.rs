@@ -126,7 +126,9 @@ impl Director {
     pub(super) fn keep_out(&self, dir: &Path) -> Result<()> {
         if let Some(game) = &self.lib.root {
             let full = |p: &Path| p.ancestors().find_map(|a| a.canonicalize().ok()).unwrap_or_else(|| p.to_path_buf());
-            ensure!(!full(dir).starts_with(full(game)), "the game's folder is never written to");
+            // The game in Android's packages has a path that is not on the disk.
+            let real = game.canonicalize().unwrap_or_else(|_| game.clone());
+            ensure!(!full(dir).starts_with(real) && !dir.starts_with(game), "the game's folder is never written to");
         }
         Ok(())
     }

@@ -156,7 +156,7 @@ pub fn read(index: &AudioIndex, events: &[String]) -> Result<HashMap<String, Pat
         if file.size > MAX_BANK {
             bail!("{} is too large", file.path.display());
         }
-        let bytes = std::fs::read(&file.path).with_context(|| format!("opening {}", file.path.display()))?;
+        let bytes = data::files::read(&file.path).with_context(|| format!("opening {}", file.path.display()))?;
         let bank = Objects::read(&bytes)?;
         for (name, id) in wanted {
             if let Some(p) = bank.patch(id, &index.waveforms)

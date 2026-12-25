@@ -114,7 +114,7 @@ impl LuaFile {
 /// Every `.lua` file of a `Data/Resources` folder that defines regions, in the
 /// order `UIPackedAtlas`, `UIMapAtlas`, `UiColorAtlas`, then the rest by name.
 pub fn load_lua_files(resources: &Path) -> Vec<LuaFile> {
-    let Ok(entries) = std::fs::read_dir(resources) else {
+    let Ok(entries) = crate::files::read_dir(resources) else {
         return Vec::new();
     };
     let mut files: Vec<_> = entries
@@ -131,7 +131,7 @@ pub fn load_lua_files(resources: &Path) -> Vec<LuaFile> {
     files
         .into_iter()
         .filter_map(|path| {
-            let text = std::fs::read_to_string(&path).ok().filter(|t| t.contains("ImageRegion"))?;
+            let text = crate::files::read_to_string(&path).ok().filter(|t| t.contains("ImageRegion"))?;
             Some(LuaFile { atlas: lua::parse_lua(&text), path })
         })
         .filter(|f| !f.atlas.regions.is_empty())
@@ -257,7 +257,7 @@ resource "ImageRegion" "NoImage" { uv = { 0, 0, 1, 1 } }
         let Some(root) = crate::testing::game_root("atlas") else { return };
         let dir = crate::game::install::assets_dir(&root).join("initial/Data/Resources");
         for (file, at_least) in [("UIPackedAtlas", 2000), ("UIMapAtlas", 50), ("UiColorAtlas", 4), ("Persistent", 300)] {
-            let Ok(text) = std::fs::read_to_string(dir.join(format!("{file}.lua"))) else { continue };
+            let Ok(text) = crate::files::read_to_string(dir.join(format!("{file}.lua"))) else { continue };
             let a = lua::parse_lua(&text);
             assert!(a.issues.is_empty(), "{file}: {:?}", a.issues);
             // Nothing that looks like an entry is dropped.

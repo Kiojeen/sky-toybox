@@ -44,7 +44,7 @@ fn audit() {
     let mut ktx_of: HashMap<String, Option<(ktx::Codec, bool)>> = HashMap::new();
     assert!(!install.shaders.is_empty(), "ShaderDefs.lua is read");
     for info in &install.levels {
-        let data = std::fs::read(info.objects_path()).expect("reads");
+        let data = crate::files::read(info.objects_path()).expect("reads");
         let objects = tgcl::parse(&data).expect("parses");
         let mut level = Level::from_objects(info.clone(), &objects);
         level.apply_shaders(&install.shaders);

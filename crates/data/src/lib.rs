@@ -15,6 +15,7 @@
 
 mod bytes;
 pub mod cache;
+pub mod files;
 pub mod game;
 pub mod image;
 pub mod kid;

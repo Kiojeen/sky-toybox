@@ -1,9 +1,10 @@
 //! What a phone's system tells the app and the app tells it, once a frame: the edges of the
 //! screen, the on-screen keyboard, going to the background.
 
-use egui::{Event, ImeEvent, Key, Modifiers, RawInput, SafeAreaInsets};
+use egui::output::OutputEvent;
+use egui::{Event, ImeEvent, Key, Modifiers, RawInput, Role, SafeAreaInsets};
 use egui::epaint::MarginF32;
-use phone::{Edges, Typed};
+use phone::{Edges, Touch, Typed};
 
 /// Puts what came from the system into the frame's input. Back closes things, as Esc does. Pixels become points here.
 pub fn input(raw: &mut RawInput, ppp: f32, edges: Edges, typed: Vec<Typed>) {
@@ -49,6 +50,38 @@ impl Keyboard {
     }
 }
 
+/// Which touches the motor answers.
+#[derive(Default)]
+pub struct Fingers {
+    menu: bool,
+}
+
+impl Fingers {
+    /// After a frame.
+    pub fn answer(&mut self, ctx: &egui::Context) {
+        let clicked = ctx.output(|o| o.events.iter().filter_map(touch_of).next());
+        let menu = ctx.any_popup_open();
+        if let Some(t) = clicked {
+            phone::feel(t);
+        } else if menu && !self.menu {
+            // Opened without a tap: by a finger that rested.
+            phone::feel(Touch::Hold);
+        }
+        self.menu = menu;
+    }
+}
+
+/// What a finger is to feel of what happened to a widget.
+fn touch_of(e: &OutputEvent) -> Option<Touch> {
+    match e {
+        // The keyboard answers its own keys, and a group's parts do for themselves.
+        OutputEvent::Clicked(w) | OutputEvent::ValueChanged(w) if matches!(w.role, Role::TextInput | Role::Group) => None,
+        OutputEvent::Clicked(_) | OutputEvent::DoubleClicked(_) => Some(Touch::Tap),
+        OutputEvent::ValueChanged(_) => Some(Touch::Tick),
+        _ => None,
+    }
+}
+
 /// Text that a widget copied goes to the system's clipboard, which the window library does not do
 /// on a phone; so do addresses that were opened.
 pub fn hand_out(ctx: &egui::Context) {
@@ -81,6 +114,15 @@ mod tests {
         let keys = |k| raw.events.iter().filter(|e| matches!(e, Event::Key { key, pressed: true, .. } if *key == k)).count();
         assert_eq!((keys(Key::Backspace), keys(Key::Enter)), (2, 1));
         assert!(matches!(&raw.events[0], Event::Ime(ImeEvent::Commit(t)) if t == "kid"));
+    }
+
+    #[test]
+    fn taps_and_steps_are_felt() {
+        let info = |r| egui::WidgetInfo::labeled(r, true, "it");
+        assert_eq!(touch_of(&OutputEvent::Clicked(info(Role::Button))), Some(Touch::Tap));
+        assert_eq!(touch_of(&OutputEvent::ValueChanged(info(Role::Slider))), Some(Touch::Tick));
+        assert_eq!(touch_of(&OutputEvent::Clicked(info(Role::Group))), None, "the pad's keys answer one by one");
+        assert_eq!(touch_of(&OutputEvent::ValueChanged(info(Role::TextInput))), None);
     }
 
     #[test]

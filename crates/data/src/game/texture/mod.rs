@@ -380,7 +380,7 @@ impl Header {
     /// Reads just the header of a file on disk.
     pub fn read(path: &Path) -> Result<Self> {
         use std::io::Read;
-        let mut file = std::fs::File::open(path).with_context(|| format!("opening {}", path.display()))?;
+        let mut file = crate::files::File::open(path).with_context(|| format!("opening {}", path.display()))?;
         let mut buf = vec![0u8; 64];
         file.read_exact(&mut buf).with_context(|| format!("reading {}", path.display()))?;
         let kv = u32::from_le_bytes([buf[60], buf[61], buf[62], buf[63]]) as usize;
@@ -529,7 +529,7 @@ pub enum Pixels {
 
 impl Texture {
     pub fn load(path: &Path) -> Result<Self> {
-        let bytes = std::fs::read(path).with_context(|| format!("reading {}", path.display()))?;
+        let bytes = crate::files::read(path).with_context(|| format!("reading {}", path.display()))?;
         Texture::parse(bytes).with_context(|| format!("decoding {}", path.display()))
     }
 

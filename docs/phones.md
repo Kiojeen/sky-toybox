@@ -2,7 +2,7 @@
 
 The app runs on Android 11 and later, on 64-bit ARM and a graphics chip with Vulkan 1.1. It is the
 same program as on a computer, not a smaller one: every section is there except Live, which needs
-the PC game running beside it. There is no build for iPhone and iPad: that takes a Mac with Xcode.
+the PC game running beside it, and Home, whose list of projects is in the menu. It starts in Avatar. There is no build for iPhone and iPad: that takes a Mac with Xcode.
 The layout does not know which system it is on, so it would serve there as well.
 
 ## Installing
@@ -10,9 +10,9 @@ The layout does not know which system it is on, so it would serve there as well.
 Open the `.apk` on the device and allow the browser or files app to install it. Over a cable,
 `adb install sky-toybox-…-android.apk` does the same.
 
-The app has nothing of the game in it. On the first start it looks for the Sky that is installed on
-the device. **Bring Sky here**, then **Use this Sky**, unpacks that one's files for the app, about
-2.6 GB. After an update of the game the app says so, and the same button takes over the new files.
+The app has nothing of the game in it. It finds the Sky that is installed on the device and reads its
+files from there as it needs them. Nothing is copied, and an update of the game is there at the next
+start.
 
 ### How the installed game is read
 
@@ -21,18 +21,23 @@ the device. **Bring Sky here**, then **Use this Sky**, unpacks that one's files 
 - The game is a package with the program and one for each part of its files, `split_initial.apk`,
   `split_dawn.apk` and so on. Android lets every app read installed packages. The game's own data,
   with the account in it, is out of reach, and the app does not try.
-- `data::game::apk` puts the files where the PC version has them, so nothing else has to know. The
-  level, mesh, animation and sound files are the PC's. Three things are not: textures are ETC2 and
+- `data::game::apk` lists what is in the packages, and `data::files` shows that below the path
+  `/Sky on this device` with the folders of the PC version. **Code that reads the game's files uses
+  `data::files` in place of `std::fs`**, or it works only on a computer.
+- The level, mesh, animation and sound files are the PC's. Three things are not: textures are ETC2 and
   EAC (`data::game::etc`), the words are in Android's `resources.arsc` (`data::world::arsc`), and the
   tables for decoding sounds are in `libfmod.so`.
+- Android can be ahead of the PC. Version 0.35.6 brought skeletons and animations of version 13: the
+  bones begin four bytes later, and some clothes only name their bones and leave the places to
+  `CharSkyKid_Skeleton.animpack` (`data::game::mesh`). A reader that misses this shows the kid in its
+  rest pose, arms through the cape.
 - What the game downloads after it is installed, such as some extra music, is in its own data and so
   is missing. The PC version has that.
 
-To try it on a computer, unpack a folder with the game's packages and point the app or any test at it:
+To try it on a computer, point the app or any test at a folder with the game's packages:
 
 ```
-SKY_APKS=folder cargo test -p data --lib -- --ignored the_real_game_unpacks
-SKY_PATH=target/tests/android-sky cargo run --release
+SKY_PATH=folder cargo run --release
 ```
 
 ### The PC version instead
@@ -63,6 +68,11 @@ What to use when adding to a section:
   right where there is room.
 - `ui::form::dialog` for a window over the app: never wider than the screen, and it scrolls.
   `ui::form::buttons` for its last row.
+- `Panel::flows` for a panel with a search field or filters above a list: on a phone all of it
+  scrolls as one, so the list gets the room.
+- `ui::form::row_sense` for anything in a list that can also be dragged. What senses a drag takes the
+  swipe from the list, and the list cannot be scrolled by a finger that lands on it.
+- `ui::form::dialog_with` when a dialog has one button that everything leads to: it stays in sight.
 - `phone::HERE` for what only makes sense with or without a phone's system, such as names of keys.
 - `Section::is_here` and `Panel::is_here` leave out what cannot work on a phone.
 
@@ -70,13 +80,24 @@ What to use when adding to a section:
 
 One finger turns, two pinch and slide, a long press is the right mouse button. Walking and flying
 have a stick under the left thumb and buttons under the right; a finger anywhere else looks around
-(`src/stage/fingers.rs`). Back closes what is open, then stops walking, then goes Home, then leaves.
+(`src/stage/fingers.rs`). Back closes what is open, then stops walking, then goes to Avatar, then leaves.
 The tutorials have words of their own for fingers (`TOUCH` in `src/shell/guide/mod.rs`).
+
+The panel below the view is pulled by its handle or its names: shut, half or nearly all of the
+screen. On the instrument pad every finger is a key of its own (`src/sections/music/pad.rs`).
+
+Taps, steps of a value, keys of the pad, held emotes and finished or failed work are felt.
+`core::device` answers egui's own reports of clicks and changes, so a new button needs nothing;
+`phone::feel` is for the rest. It uses the system's own feedback, which follows the phone's setting,
+and **Preferences** turns it off.
+
+While somebody plays by hand, sound goes out through AAudio's quick way
+(`crates/audio/src/player/quick.rs`). The usual one is late enough to be heard.
 
 ## Coming and going
 
 Android ends apps in the background without a word. On leaving, the app writes down the open
-project, the camera and the section, and the next start goes on there. Only after an error does it
+project and the camera, and the next start goes on with them, in Avatar. Only after an error does it
 ask first. The screen stays on while a film plays or is written and while files are copied.
 
 A film is only written while the app is in front.

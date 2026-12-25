@@ -248,7 +248,7 @@ impl Room {
         }
         self.roll.heads(ui, &view, ruler);
         if sheet.count() == 0 && !self.stand.is_playing() && self.roll.held.is_none() && area.width() > 130.0 {
-            let say = [("Nothing here yet", Type::Strong, p.text), (if area.width() > 300.0 { "Press Record (R) and play on the pad, or take the pencil (B) and put notes into the grid." } else { if phone::HERE { "Record, or draw with the pencil" } else { "Record with R, or draw with B" } }, Type::Body, p.text_weak)];
+            let say = [("Nothing here yet", Type::Strong, p.text), (if area.width() > 300.0 && !ui::form::touch(ui.ctx()) { "Press Record (R) and play on the pad, or take the pencil (B) and put notes into the grid." } else { if ui::form::touch(ui.ctx()) { "Record, or draw with the pencil" } else { "Record with R, or draw with B" } }, Type::Body, p.text_weak)];
             let room = (area.width() - 2.0 * space::L).max(60.0);
             let laid: Vec<_> = say.into_iter().map(|(t, ty, ink)| (ui.painter().layout(t.to_owned(), ty.font(), ink, room), ink)).collect();
             let tall: f32 = laid.iter().map(|g| g.0.size().y + 4.0).sum();

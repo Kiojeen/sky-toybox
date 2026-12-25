@@ -80,6 +80,10 @@ impl Panel for P {
         !phone::HERE || self != P::Game
     }
 
+    fn flows(self) -> bool {
+        matches!(self, P::Instruments | P::Sheets)
+    }
+
     fn purpose(self) -> &'static str {
         match self {
             P::Instruments => "Every instrument of the game, for the selected layer",
@@ -147,6 +151,8 @@ pub struct Room {
     show: Show,
     /// A panel to bring to the front.
     want: Option<P>,
+    /// A sheet was opened: on a phone the list makes room for the pad and its buttons.
+    away: bool,
     wait: Option<Wait>,
     /// What other sections asked for, until the instruments are read.
     asked: Option<Action>,
@@ -180,12 +186,13 @@ impl Music {
             starters: music::tunes::all(),
             show: Show::Pad,
             want: None,
+            away: false,
             wait: None,
             asked: None,
             begun: false,
             loud: 0.8,
         };
-        Self { dock: load_dock(prefs, "music", layout()).keeping(Edge::Left), room }
+        Self { dock: load_dock(prefs, "music", layout()).keeping(Edge::Left).shut_on_phones(), room }
     }
 
     /// The user's sheets, for the search. Empty until the section was open.
@@ -364,6 +371,9 @@ impl Pane for Music {
             self.dock.reveal(p, home(p));
             cx.ctx.request_repaint();
         }
+        if std::mem::take(&mut room.away) {
+            self.dock.shut();
+        }
         // Last, so that what was changed above is heard from this frame on.
         room.shelf.work(cx, &mut room.desk);
         let (click, replace) = (cx.prefs.music.click, cx.prefs.music.replace);
@@ -390,7 +400,7 @@ impl Pane for Music {
     }
 
     fn view_menu(&mut self, ui: &mut egui::Ui, cx: &mut Cx, _stage: &mut Stage) {
-        crate::sections::dock_menu(ui, &mut self.dock, home, || Dock::new(layout()).keeping(Edge::Left));
+        crate::sections::dock_menu(ui, &mut self.dock, home, || Dock::new(layout()).keeping(Edge::Left).shut_on_phones());
         ui.radio_value(&mut self.room.show, Show::Pad, "The pad");
         ui.radio_value(&mut self.room.show, Show::Pages, "The sheet as pages");
         ui.radio_value(&mut self.room.show, Show::Score, "The sheet as music notation");

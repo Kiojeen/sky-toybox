@@ -311,7 +311,7 @@ impl Room {
         }
         ui.add_space(space::S);
         let n = self.pages.list.len();
-        ui.label(Type::Caption.weak(format!("{n} {}. Click a pad to go there", if n == 1 { "page" } else { "pages" })));
+        ui.label(Type::Caption.weak(format!("{n} {}{}", if n == 1 { "page" } else { "pages" }, if ui::form::touch(ui.ctx()) { "" } else { ". Click a pad to go there" })));
     }
 
     pub fn show_pages(&mut self, ui: &mut egui::Ui, cx: &mut Cx, area: Rect) {

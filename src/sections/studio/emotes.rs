@@ -305,7 +305,7 @@ impl Emotes {
             at.into_iter().filter_map(|i| from.get(i)).collect()
         };
         let footer = height::CONTROL;
-        egui::ScrollArea::vertical().id_salt("emote-menu").auto_shrink(false).max_height((ui.available_height() - footer).max(80.0)).show(ui, |ui| {
+        let mut list = |ui: &mut egui::Ui| {
             if searching {
                 let found = of(&look, List::Found);
                 let mine: Vec<&(String, ClipRef)> = mine.iter().filter(|(n, _)| n.to_lowercase().contains(&q)).collect();
@@ -371,7 +371,12 @@ impl Emotes {
                     }
                 }
             }
-        });
+        };
+        if ui::form::flows() {
+            list(ui);
+        } else {
+            egui::ScrollArea::vertical().id_salt("emote-menu").auto_shrink(false).max_height((ui.available_height() - footer).max(80.0)).show(ui, list);
+        }
         ui.label(Type::Caption.weak("Hold a tile for a higher level")).on_hover_text("Click a tile to play it, or hold it to go up a level at a time. Right-click it to keep it as a favourite. Drag it onto the picture, or onto a shot in Film.");
         cx.lib.anims = Some(anims);
         if let Some(p) = &out {
@@ -524,6 +529,15 @@ impl Look<'_> {
             let levels = f.levels();
             let start = self.level.or(first).and_then(|n| levels.iter().position(|l| l.number == n)).unwrap_or(0);
             let reached = |up: usize| (start + up).min(levels.len().saturating_sub(1));
+            // Each level reached is felt, since the finger covers the dots.
+            let felt_id = r.id.with("held-felt");
+            let felt = held.map(reached);
+            if felt != ui.data(|d| d.get_temp::<Option<usize>>(felt_id)).flatten() {
+                if felt.is_some_and(|n| n > start) {
+                    phone::feel(phone::Touch::Hold);
+                }
+                ui.data_mut(|d| d.insert_temp(felt_id, felt));
+            }
             let at = playing.map(|l| l.number).or(self.level).or(first);
             let lit = match held {
                 Some(up) => reached(up) + 1,

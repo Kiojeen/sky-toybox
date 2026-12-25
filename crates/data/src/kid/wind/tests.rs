@@ -354,7 +354,7 @@ fn sky_wind_clips_loop_and_lean_the_cape() {
     assert!(!layers.bones.keys().any(|k| k.ends_with("AUX") || k.contains("arm") || k.contains("knee")));
 
     let bin = data.join("assets/initial/Data/Meshes/Bin");
-    let path = std::fs::read_dir(&bin)
+    let path = crate::files::read_dir(&bin)
         .unwrap()
         .flatten()
         .map(|e| e.path())

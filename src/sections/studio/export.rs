@@ -40,6 +40,11 @@ fn says(f: ExportFormat) -> (&'static str, &'static str) {
     }
 }
 
+/// A `.blend` is written by Blender itself, which no phone has.
+fn is_here(f: ExportFormat) -> bool {
+    !phone::HERE || f != ExportFormat::BlenderBundle
+}
+
 /// What becomes of the scene's render style in this format, and where to find it.
 fn style_says(f: ExportFormat, style: &str, styles: BlendStyles) -> String {
     if f == ExportFormat::BlenderBundle {
@@ -49,13 +54,20 @@ fn style_says(f: ExportFormat, style: &str, styles: BlendStyles) -> String {
         }
     } else {
         format!(
-            "{} files can't hold render styles, so “{style}” stays behind: you get the models with their own colours and textures. Pick Blender to keep the look.",
-            f.extension().to_uppercase()
+            "{} files can't hold render styles, so “{style}” stays behind: you get the models with their own colours and textures.{}",
+            f.extension().to_uppercase(),
+            if is_here(ExportFormat::BlenderBundle) { " Pick Blender to keep the look." } else { "" }
         )
     }
 }
 
 impl Export {
+    /// Asks how to export. From World the level is what is meant, so it is in the file.
+    pub fn ask(&mut self, whole: bool) {
+        self.open = true;
+        self.parts.scenery = whole;
+    }
+
     pub fn show(&mut self, cx: &mut Cx) {
         if let Some(to) = pick::chosen(&mut self.pick) {
             self.target = Some(to);
@@ -76,17 +88,22 @@ impl Export {
         }
         let p = palette();
         let mut go = false;
-        let m = ui::form::dialog(cx.ctx, "export", 440.0, |ui| {
+        let blend = &mut cx.prefs.blend_styles;
+        let style = cx.session.project.scene().style.label();
+        let level = cx.session.project.scene().level.is_some();
+        let busy = self.pick.is_some() || self.job.is_some();
+        let mut open = self.open;
+        let m = ui::form::dialog_with(cx.ctx, "export", 440.0, |ui| {
             ui.horizontal(|ui| {
                 ui.label(Type::Title.text("Export a model"));
                 ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
                     if icon_button(ui, Icon::Close, "Close  Esc").clicked() {
-                        self.open = false;
+                        open = false;
                     }
                 });
             });
             section_label(ui, "Format");
-            for f in ExportFormat::ALL {
+            for f in ExportFormat::ALL.into_iter().filter(|f| is_here(*f)) {
                 let (name, about) = says(f);
                 let (r, resp) = row(ui, self.format == f, 44.0);
                 resp.widget_info(|| egui::WidgetInfo::selected(egui::Role::RadioButton, true, self.format == f, name));
@@ -97,25 +114,29 @@ impl Export {
                 }
             }
             section_label(ui, "Include");
-            toggle_row(ui, "Props, scenery and other kids", &mut self.parts.scenery);
+            toggle_row(ui, if level { "The level, props and other kids" } else { "Props, scenery and other kids" }, &mut self.parts.scenery);
             ui.add_enabled_ui(self.format != ExportFormat::ObjMtl, |ui| toggle_row(ui, "Skeleton, for posing and animating", &mut self.parts.skeleton));
             toggle_row(ui, "Textures", &mut self.parts.textures);
             hint(ui, "The kid is exported in the pose it has now.");
             section_label(ui, "Render style");
             if self.format == ExportFormat::BlenderBundle {
-                segmented(ui, &mut cx.prefs.blend_styles, &[(BlendStyles::All, "All styles"), (BlendStyles::Chosen, "Only the one in use")]);
+                segmented(ui, blend, &[(BlendStyles::All, "All styles"), (BlendStyles::Chosen, "Only the one in use")]);
             }
-            hint(ui, style_says(self.format, cx.session.project.scene().style.label(), cx.prefs.blend_styles));
+            hint(ui, style_says(self.format, style, *blend));
+        }, |ui, ()| {
             ui.add_space(space::M);
-            let busy = self.pick.is_some() || self.job.is_some();
             ui.add_enabled_ui(!busy, |ui| go = primary_button(ui, Icon::Export, "Choose where to save").clicked());
         });
+        self.open = open;
         if m.should_close() {
             self.open = false;
         }
         if go {
             self.open = false;
-            let name = data::paths::safe_file_name(cx.session.project.kid().map_or("Sky scene", |k| k.name.as_str()));
+            let scene = cx.session.project.scene();
+            let level = scene.level.as_ref().filter(|_| self.parts.scenery).map(|l| cx.lib.levels.iter().find(|i| i.id == l.id).map_or(l.id.clone(), |i| i.title.clone()));
+            let name = level.or_else(|| cx.session.project.kid().map(|k| k.name.clone())).unwrap_or_else(|| "Sky scene".into());
+            let name = data::paths::safe_file_name(&name);
             let dir = cx.prefs.exports();
             let _ = std::fs::create_dir_all(&dir);
             let to = dir.join(format!("{name}.{}", self.format.extension()));

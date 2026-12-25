@@ -135,22 +135,22 @@ impl BankGroup {
 /// Every bank under an install's `data/assets` folder, grouped by name, in pack order.
 pub fn discover_banks(assets: &Path) -> Vec<BankGroup> {
     let mut groups: Vec<BankGroup> = Vec::new();
-    let Ok(packs) = std::fs::read_dir(assets) else {
+    let Ok(packs) = data::files::read_dir(assets) else {
         return groups;
     };
-    let mut packs: Vec<PathBuf> = packs.flatten().map(|e| e.path()).filter(|p| p.is_dir()).collect();
+    let mut packs: Vec<PathBuf> = packs.flatten().map(|e| e.path()).filter(|p| data::files::is_dir(&p)).collect();
     packs.sort();
     for pack_dir in packs {
         let pack = pack_dir.file_name().and_then(|s| s.to_str()).unwrap_or_default().to_string();
         let fmod = pack_dir.join("Data/Audio/Fmod");
         let mut dirs = vec![fmod.clone()];
-        if let Ok(rd) = std::fs::read_dir(&fmod) {
-            let mut subs: Vec<PathBuf> = rd.flatten().map(|e| e.path()).filter(|p| p.is_dir()).collect();
+        if let Ok(rd) = data::files::read_dir(&fmod) {
+            let mut subs: Vec<PathBuf> = rd.flatten().map(|e| e.path()).filter(|p| data::files::is_dir(&p)).collect();
             subs.sort();
             dirs.extend(subs);
         }
         for dir in dirs {
-            let Ok(rd) = std::fs::read_dir(&dir) else { continue };
+            let Ok(rd) = data::files::read_dir(&dir) else { continue };
             let mut files: Vec<(String, PathBuf, u64)> = rd
                 .flatten()
                 .filter_map(|e| {
@@ -244,7 +244,7 @@ impl AudioIndex {
             for (fi, file) in group.files.iter().enumerate() {
                 progress.check_cancelled()?;
                 if file.part == BankPart::Strings {
-                    match std::fs::read(&file.path) {
+                    match data::files::read(&file.path) {
                         Ok(b) if !b.starts_with(b"RIFF") => names.extend(strings::parse_listing(&b)),
                         Ok(_) => {}
                         Err(e) => index.warnings.push(format!("{}: {e}", file.path.display())),

@@ -106,6 +106,10 @@ impl Panel for P {
         }
     }
 
+    fn flows(self) -> bool {
+        matches!(self, P::Closet | P::Suggest | P::Looks | P::Emotes | P::Levels | P::Items | P::Props | P::Scene | P::CutScenes)
+    }
+
     fn purpose(self) -> &'static str {
         match self {
             P::Closet => "Every piece of clothing in the game",
@@ -209,6 +213,11 @@ impl Studio {
         &self.panels.cutscenes
     }
 
+    fn ask_export(&mut self, cx: &Cx) {
+        let level = self.now == Section::World && cx.session.project.scene().level.is_some();
+        self.panels.export.ask(level);
+    }
+
     fn dock(&mut self) -> &mut Dock<P> {
         if self.now == Section::World { &mut self.world } else { &mut self.avatar }
     }
@@ -290,6 +299,7 @@ impl Pane for Studio {
         // The user's hand would fight a timeline's camera, which puts it back every frame.
         let steer = !recording && !panels.cutscenes.holds_view();
         let opts = ViewOpts { tools: !recording, pose: pose::posing(&cx.session.project), steer, actor: None, show: frozen };
+        stage.few_tools = self.now == Section::Avatar;
         let picked = stage.selection;
         let out = stage.view(&mut view, cx, opts);
         // A thing or a piece of the level clicked in the picture brings its panel forward, so
@@ -321,7 +331,7 @@ impl Pane for Studio {
             levels::to_studio(cx, stage);
         }
         if icon_text_button(ui, Icon::Export, "Export").on_hover_text("Save the kid or the scene as a 3D model  Ctrl+E").clicked() {
-            self.panels.export.open = true;
+            self.ask_export(cx);
         }
     }
 
@@ -360,8 +370,8 @@ impl Pane for Studio {
         ])
     }
 
-    fn export(&mut self, _cx: &mut Cx) {
-        self.panels.export.open = true;
+    fn export(&mut self, cx: &mut Cx) {
+        self.ask_export(cx);
     }
 
     fn hint(&self, cx: &Cx, stage: &Stage) -> String {

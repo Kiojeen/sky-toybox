@@ -146,7 +146,7 @@ impl CutScenes {
         });
         let mut at = self.player.as_ref().map_or(0.0, |p| p.t);
         ui.spacing_mut().slider_width = ui.available_width();
-        let r = ui.add(egui::Slider::new(&mut at, 0.0..=t.secs.max(0.01)).show_value(false));
+        let r = ui::widgets::slider(ui, &mut at, 0.0..=t.secs.max(0.01), false);
         if r.changed() {
             self.start(cx, stage, &t).seek(at);
         }

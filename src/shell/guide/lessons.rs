@@ -107,7 +107,7 @@ pub const GUIDES: &[Guide] = &[
             },
             Step {
                 title: "Nothing is lost",
-                text: "Ctrl+Z undoes any change, in every section. Ctrl+S saves the whole project in one file. If the app ever closes badly, Home offers your work again.",
+                text: "Ctrl+Z undoes any change, in every section. Ctrl+S saves the whole project in one file. If the app ever closes badly, it offers your work again.",
                 at: &[At::Starts("Undo"), At::Named("Nothing to undo")],
                 done: Done::Read,
             },

@@ -57,7 +57,7 @@ impl Shell {
 }
 
 /// What brings the game's files to the app.
-pub const FIND_GAME: &str = if phone::HERE { "Bring Sky here" } else { "Choose the Sky folder" };
+pub const FIND_GAME: &str = if phone::HERE { "Sky on this device" } else { "Choose the Sky folder" };
 
 /// Shortcuts that work everywhere.
 pub fn keys(ctx: &egui::Context, actions: &mut Vec<Action>, walking: bool, section: Section) {

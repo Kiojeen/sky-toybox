@@ -9,7 +9,7 @@ here. Unofficial and made by a fan, not affiliated with thatgamecompany.
 | Linux | `sky-toybox-@VERSION@-linux-x86_64.AppImage` | Allow it to run (`chmod +x`) and start it |
 | Linux, to install for yourself | `sky-toybox-@VERSION@-linux-x86_64.tar.gz` | Unpack it and run `./install.sh` |
 | Linux with Flatpak | `sky-toybox-@VERSION@-linux-x86_64.flatpak` | `flatpak install --user` and the file's name |
-| Phones and tablets with Android 11 or later | `sky-toybox-@VERSION@-android.apk` | Open it on the device and allow your browser or files app to install it. On the first start the app takes the files of the Sky installed there, about 2.5 GB, or a copy of the PC version's |
+| Phones and tablets with Android 11 or later | `sky-toybox-@VERSION@-android.apk` | Open it on the device and allow your browser or files app to install it. It reads the Sky installed there, or a copy of the PC version |
 
 On a phone the Live section is not there, as it needs the PC game beside it.
 

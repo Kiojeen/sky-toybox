@@ -100,7 +100,7 @@ impl Suggest {
             score(ui, &a.score);
             ui.add_space(space::XS);
             ui.horizontal(|ui| {
-                let w = ui.available_width() - 2.0 * 32.0;
+                let w = ui.available_width() - 2.0 * (ui::icon::icon_side(ui.ctx()) + space::S);
                 egui::ComboBox::from_id_salt("mode").width(w).selected_text(mode.label()).show_ui(ui, |ui| {
                     for m in SuggestMode::ALL {
                         ui.selectable_value(&mut mode, m, m.label()).on_hover_text(m.hint());

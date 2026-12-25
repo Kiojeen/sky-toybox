@@ -261,7 +261,7 @@ struct RawPlaceableDef {
 /// tint (`StoneRamp`, `CharRampLNY`, a grunge map); it is not a picture of the object and has to
 /// be read where the mesh says. Either of them can be plain white.
 pub(super) fn apply_placeable_meshes(raw_outfits: &mut [RawOutfitDef], placeables_path: &Path) {
-    let Ok(text) = std::fs::read_to_string(placeables_path) else {
+    let Ok(text) = crate::files::read_to_string(placeables_path) else {
         return;
     };
     let Ok(defs) = serde_json::from_str::<Vec<RawPlaceableDef>>(&text) else {

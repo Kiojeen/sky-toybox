@@ -29,6 +29,8 @@ pub struct Prefs {
     pub accent: Option<[u8; 3]>,
     pub font_size: f32,
     pub ui_scale: f32,
+    /// A phone's motor answers touches.
+    pub haptics: bool,
     /// How many pixels the 3D picture is drawn with while it moves.
     pub detail: Detail,
     pub recent: Vec<PathBuf>,
@@ -86,9 +88,10 @@ impl Default for Prefs {
             font_size: 13.0,
             // Fingers need larger things than a mouse.
             ui_scale: if phone::HERE { 1.2 } else { 1.0 },
+            haptics: true,
             detail: Detail::Auto,
             recent: Vec::new(),
-            section: Section::Home,
+            section: Section::FIRST,
             grid: false,
             docks: HashMap::new(),
             keys: Keys::default(),

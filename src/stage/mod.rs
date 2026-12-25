@@ -89,6 +89,10 @@ pub struct Stage {
     pub fly: bool,
     /// Fingers on the view while walking or flying.
     fingers: fingers::Fingers,
+    /// On a phone only the tools for looking are shown.
+    pub few_tools: bool,
+    /// The window is a phone held upright, where the tools lie over the top of the view.
+    pub narrow: bool,
     /// What the kid on the move shows and sounds like.
     pub feel: feel::Feel,
     /// Draw pins and handles over the picture.
@@ -220,6 +224,8 @@ impl Stage {
             feel: Default::default(),
             fly: false,
             fingers: Default::default(),
+            few_tools: false,
+            narrow: false,
             overlays: true,
             presets: maps::builtin_map_presets(),
             time: 0.0,
@@ -271,7 +277,15 @@ impl Stage {
                 self.cameras.insert(self.open, self.camera.clone());
             }
             self.open = scene.id;
-            self.camera = self.cameras.remove(&scene.id).unwrap_or_else(|| camera_of(&scene.camera));
+            self.camera = self.cameras.remove(&scene.id).unwrap_or_else(|| {
+                let mut c = camera_of(&scene.camera);
+                if self.narrow && scene.camera == SceneCamera::default() {
+                    // The whole kid below the tools.
+                    c.distance = 34.0;
+                    c.target.y += 2.2;
+                }
+                c
+            });
             self.selection = Selection::Kid;
             if self.walk.take().is_some() {
                 self.feel.stop();

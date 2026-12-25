@@ -11,7 +11,7 @@ use crate::core::Cx;
 use crate::sections::audio::time;
 use egui::{Align, Align2, Color32, Layout, Rect, Sense, Stroke, StrokeKind, UiBuilder, pos2, vec2};
 use ui::icon::{Icon, icon_button, icon_toggle, paint_icon};
-use ui::palette;
+use ui::{Form, palette};
 use ui::theme::{Type, space};
 use ui::widgets::{paint_text, progress_bar, segmented};
 
@@ -19,6 +19,9 @@ const HEADING: f32 = 46.0;
 const TRANSPORT: f32 = 42.0;
 const HANDS: f32 = 38.0;
 const SAYS: f32 = 30.0;
+/// The same rows under the pad of a phone, where thumbs are.
+const THUMBS: f32 = 60.0;
+const THUMB: f32 = 46.0;
 /// Height of the middle under which the words make room for the keys.
 const LOW: f32 = 300.0;
 /// Seconds from a key to its sound that somebody who plays notices. With a cable it is 0.02.
@@ -27,9 +30,9 @@ const LATE: f32 = 0.08;
 pub const LABELS: [(Labels, &str); 4] = [(Labels::Keys, "Computer keys"), (Labels::Notes, "Notes (C4)"), (Labels::Places, "Places (A1)"), (Labels::None, "Nothing")];
 
 /// A button of the transport. `fill` is its colour when it stands out.
-fn big(ui: &mut egui::Ui, icon: Icon, w: f32, fill: Option<Color32>, ink: Color32, name: &str, tip: &str) -> bool {
+fn big(ui: &mut egui::Ui, icon: Icon, size: egui::Vec2, fill: Option<Color32>, ink: Color32, name: &str, tip: &str) -> bool {
     let p = palette();
-    let (rect, r) = ui.allocate_exact_size(vec2(w, 28.0), Sense::click());
+    let (rect, r) = ui.allocate_exact_size(size, Sense::click());
     r.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, name));
     let base = fill.unwrap_or(p.widget);
     let face = if r.hovered() { base.lerp_to_gamma(p.text, 0.12) } else { base };
@@ -37,8 +40,37 @@ fn big(ui: &mut egui::Ui, icon: Icon, w: f32, fill: Option<Color32>, ink: Color3
     if r.has_focus() {
         ui.painter().rect_stroke(rect, 4.0, Stroke::new(1.5, p.focus), StrokeKind::Outside);
     }
-    paint_icon(ui.painter(), Rect::from_center_size(rect.center(), vec2(16.0, 16.0)), icon, ink);
+    paint_icon(ui.painter(), Rect::from_center_size(rect.center(), vec2(16.0, 16.0) * (size.y / 28.0).min(1.4)), icon, ink);
     r.on_hover_text(tip).clicked()
+}
+
+/// The loudness of the whole app: a slider and a button for silence, or a button that shows it.
+fn volume(ui: &mut egui::Ui, cx: &mut Cx, loud: &mut f32, folded: bool) {
+    ui.spacing_mut().item_spacing.x = space::XS;
+    let v = &mut cx.prefs.volume;
+    let slider = |ui: &mut egui::Ui, v: &mut f32| ui::widgets::slider(ui, v, 0.0..=1.0, false).on_hover_text(format!("Volume {:.0}%", *v * 100.0));
+    let muted = *v <= 0.0;
+    let icon = if muted { Icon::Mute } else { Icon::Speaker };
+    if folded {
+        let r = icon_button(ui, icon, "Volume");
+        egui::Popup::menu(&r).close_behavior(egui::PopupCloseBehavior::CloseOnClickOutside).show(|ui| {
+            ui.spacing_mut().slider_width = 180.0;
+            slider(ui, v)
+        });
+        return;
+    }
+    ui.spacing_mut().slider_width = 84.0;
+    slider(ui, v);
+    if icon_button(ui, icon, if muted { "Sound on" } else { "Silence" }).clicked() {
+        if muted {
+            *v = *loud;
+        } else {
+            (*loud, *v) = (*v, 0.0);
+        }
+    }
+    if let Some(why) = cx.audio.player.status().problem {
+        ui.label(Type::Caption.text("No sound output").color(palette().warn())).on_hover_text(why);
+    }
 }
 
 fn row(ui: &mut egui::Ui, name: &str, rect: Rect) -> egui::Ui {
@@ -51,6 +83,9 @@ fn row(ui: &mut egui::Ui, name: &str, rect: Rect) -> egui::Ui {
 impl Room {
     /// Draws the bars at the top of `rect` and returns what is left.
     pub fn head(&mut self, ui: &mut egui::Ui, cx: &mut Cx, rect: Rect) -> Rect {
+        if Form::now(ui.ctx()) == Form::Tall {
+            return self.around_thumbs(ui, cx, rect);
+        }
         let mut y = rect.top();
         let mut band = |h: f32| {
             y += h;
@@ -60,7 +95,13 @@ impl Room {
         // name, and the View menu the way to the pages.
         let words = rect.height() >= LOW;
         let heading = band(if words { HEADING } else { 4.0 });
-        let (transport, hands) = (band(TRANSPORT), band(HANDS));
+        let (transport, hands) = if Form::now(ui.ctx()) == Form::Low && rect.width() > 560.0 {
+            // Held sideways there is width to spare and no height.
+            let row = band(TRANSPORT);
+            row.split_left_right_at_x(row.left() + 310.0)
+        } else {
+            (band(TRANSPORT), band(HANDS))
+        };
         // What has to be known while it goes on is said all the same.
         let says_now = words || self.stand.is_recording() || self.stand.lesson().is_some() || self.stand.failed.contains_key(&self.desk.now().instrument);
         let says = band(if says_now || self.show != Show::Pad { SAYS } else { 0.0 });
@@ -78,6 +119,31 @@ impl Room {
             self.says(&mut part(ui, "says", says), cx, says);
         }
         Rect::from_min_max(pos2(rect.left(), says.bottom()), rect.max)
+    }
+
+    /// On a phone held upright: the sheet's name above, and what plays it below the pad.
+    fn around_thumbs(&mut self, ui: &mut egui::Ui, cx: &mut Cx, rect: Rect) -> Rect {
+        let p = palette();
+        let bottom = |low: f32, h: f32| Rect::from_min_max(pos2(rect.left(), low - h), pos2(rect.right(), low));
+        let heading = Rect::from_min_size(rect.min, vec2(rect.width(), HEADING));
+        self.heading(&mut part(ui, "heading", heading), cx, heading);
+        // With a panel open the pad needs the room of the instrument, which has a panel itself.
+        let hands = if rect.height() > 330.0 { 44.0 } else { 0.0 };
+        let transport = bottom(rect.bottom(), THUMBS);
+        let hands = bottom(transport.top(), hands);
+        ui.painter().rect_filled(hands.union(transport), 0.0, p.header);
+        ui.painter().hline(rect.x_range(), hands.top() + 0.5, Stroke::new(1.0, p.hairline));
+        self.transport(&mut row(ui, "transport", transport), cx);
+        if hands.height() > 0.0 {
+            self.hands_row(&mut row(ui, "hands", hands), cx);
+        }
+        let says = Rect::from_min_size(heading.left_bottom(), vec2(rect.width(), SAYS));
+        match self.show {
+            Show::Pages => self.pages_bar(&mut row(ui, "pages-bar", says), cx),
+            Show::Score => self.score_bar(&mut row(ui, "score-bar", says), cx),
+            Show::Pad => self.says(&mut part(ui, "says", says), cx, says),
+        }
+        Rect::from_min_max(says.left_bottom(), hands.right_top())
     }
 
     fn heading(&mut self, ui: &mut egui::Ui, cx: &mut Cx, rect: Rect) {
@@ -110,16 +176,18 @@ impl Room {
     fn transport(&mut self, ui: &mut egui::Ui, cx: &mut Cx) {
         let p = palette();
         let wide = ui.available_width();
+        let thumbs = Form::now(ui.ctx()) == Form::Tall;
+        let face = |w: f32| if thumbs { vec2(w * 1.4, THUMB) } else { vec2(w, 28.0) };
         let recording = self.stand.is_recording();
         let playing = self.stand.is_playing();
         let red = p.error();
         let (fill, ink) = if recording { (Some(red), Color32::WHITE) } else { (None, red) };
-        if big(ui, Icon::Record, 34.0, fill, ink, "Record", if recording { "Stop and keep the recording (R)" } else { "Record what you play into the selected layer (R)" }) {
+        if big(ui, Icon::Record, face(34.0), fill, ink, "Record", if recording { "Stop and keep the recording (R)" } else { "Record what you play into the selected layer (R)" }) {
             self.toggle_record(cx);
         }
         let play = &cx.prefs.keys.play.clone();
         let (icon, what) = if playing { (Icon::Pause, "Pause") } else { (Icon::Play, "Play") };
-        if big(ui, icon, 44.0, Some(p.accent), p.on_accent(), what, &format!("{what} ({play})")) {
+        if big(ui, icon, face(44.0), Some(p.accent), p.on_accent(), what, &format!("{what} ({play})")) {
             self.toggle_play(cx);
         }
         if icon_button(ui, Icon::ToStart, "To the start (Home)").clicked() {
@@ -138,6 +206,10 @@ impl Room {
             cx.prefs.music.click = !cx.prefs.music.click;
         }
         self.game_transport(ui, cx);
+        if thumbs {
+            ui.with_layout(Layout::right_to_left(Align::Center), |ui| volume(ui, cx, &mut self.loud, true));
+            return;
+        }
         if wide < 268.0 {
             return;
         }
@@ -169,28 +241,7 @@ impl Room {
             return;
         }
         ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-            ui.spacing_mut().item_spacing.x = space::XS;
-            let v = &mut cx.prefs.volume;
-            ui.spacing_mut().slider_width = 84.0;
-            let slider = |ui: &mut egui::Ui, v: &mut f32| ui.add(egui::Slider::new(v, 0.0..=1.0).show_value(false)).on_hover_text(format!("Volume {:.0}%", *v * 100.0));
-            let muted = *v <= 0.0;
-            let icon = if muted { Icon::Mute } else { Icon::Speaker };
-            if wide < 390.0 {
-                let r = icon_button(ui, icon, "Volume");
-                egui::Popup::menu(&r).close_behavior(egui::PopupCloseBehavior::CloseOnClickOutside).show(|ui| slider(ui, v));
-                return;
-            }
-            slider(ui, v);
-            if icon_button(ui, icon, if muted { "Sound on" } else { "Silence" }).clicked() {
-                if muted {
-                    *v = self.loud;
-                } else {
-                    (self.loud, *v) = (*v, 0.0);
-                }
-            }
-            if let Some(why) = cx.audio.player.status().problem {
-                ui.label(Type::Caption.text("No sound output").color(p.warn())).on_hover_text(why);
-            }
+            volume(ui, cx, &mut self.loud, wide < 390.0);
         });
     }
 
@@ -200,7 +251,9 @@ impl Room {
         let wide = ui.available_width();
         let i = self.stand.instrument(&self.desk.now().instrument).cloned();
         let name = i.as_ref().map_or_else(|| self.desk.now().instrument.clone(), |i| i.title.clone());
-        let (r, resp) = ui.allocate_exact_size(vec2((wide * 0.29).clamp(140.0, 220.0).min(wide), 28.0), Sense::click());
+        let thumbs = Form::now(ui.ctx()) == Form::Tall;
+        let size = if thumbs { vec2((wide - 130.0).clamp(140.0, 260.0), 34.0) } else { vec2((wide * 0.29).clamp(140.0, 220.0).min(wide), 28.0) };
+        let (r, resp) = ui.allocate_exact_size(size.min(vec2(wide, 40.0)), Sense::click());
         resp.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, "Instrument"));
         ui.painter().rect_filled(r, 4.0, if resp.hovered() { p.widget_hover } else { p.widget });
         let icon = Rect::from_center_size(pos2(r.left() + 18.0, r.center().y), vec2(22.0, 22.0));
@@ -275,10 +328,11 @@ impl Room {
             return;
         }
         let at = self.stand.position();
+        let thumbs = ui::form::touch(ui.ctx());
         if self.stand.is_recording() {
             let lamp = pos2(inner.left() + 5.0, inner.center().y);
             ui.painter().circle_filled(lamp, 4.5, p.error());
-            let text = if at < 0.0 { "Get ready".to_owned() } else { format!("Recording into {}. R or Space ends it and keeps it, Esc throws it away", self.layer_name(self.desk.layer)) };
+            let text = if at < 0.0 { "Get ready".to_owned() } else { format!("Recording into {}. {}", self.layer_name(self.desk.layer), if thumbs { "The red button ends it" } else { "R or Space ends it and keeps it, Esc throws it away" }) };
             line_in(ui, inner.with_min_x(inner.left() + 18.0), &text);
             return;
         }
@@ -302,7 +356,7 @@ impl Room {
             if runs && l.waiting(at) {
                 text += ". Waiting for you";
             } else if !runs {
-                text += ". Space begins again";
+                text += if thumbs { ". Play begins again" } else { ". Space begins again" };
             }
             line_in(ui, inner.with_min_x(bar.right() + space::M), &text);
             return;
@@ -310,11 +364,18 @@ impl Room {
         let text = if cx.lib.root.is_none() {
             String::new()
         } else if self.stand.practice != Practice::Listen {
-            format!("Space begins. You play {}, the others play along", self.layer_name(self.desk.layer))
+            format!("{} begins. You play {}, the others play along", if thumbs { "Play" } else { "Space" }, self.layer_name(self.desk.layer))
         } else if let Some(d) = cx.audio.player.delay().filter(|d| *d > LATE && self.pad.last.is_some()) {
             format!("Keys are heard {d:.1} s late on this output, as on most Bluetooth headphones. A cable is quicker")
         } else {
-            if phone::HERE { "Tap the keys" } else { "Click the keys, use your computer's keyboard or plug in a MIDI keyboard" }.to_owned()
+            // The clock has no room beside the buttons there.
+            let sheet = self.desk.sheet();
+            if thumbs && sheet.count() > 0 {
+                let secs = |t: f64| time(sheet.secs(t), 0);
+                line_in(ui, inner, &format!("{} of {}", secs(at.max(0.0)), secs(f64::from(sheet.end()))));
+                return;
+            }
+            if thumbs { "Tap the keys, several at once for a chord" } else { "Click the keys, use your computer's keyboard or plug in a MIDI keyboard" }.to_owned()
         };
         line_in(ui, inner, &text);
     }

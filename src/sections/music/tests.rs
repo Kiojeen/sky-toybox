@@ -669,3 +669,35 @@ fn a_long_sheet_is_engraved_on_a_worker_and_narrow_windows_have_a_menu() {
     assert!(w.app.prefs.music.each_staff);
     w.shot("score-long");
 }
+
+/// Two fingers are a chord, each let go by itself, and one that slides goes on to the next key.
+#[test]
+fn several_fingers_play_a_chord() {
+    use egui::TouchPhase::{End, Move, Start};
+    let Some(mut w) = open("music fingers", [320.0, 660.0]) else { return };
+    let finger = |n: u64, phase, pos| egui::Event::Touch { device_id: egui::TouchDeviceId(1), id: egui::TouchId(n), phase, pos, force: None };
+    let key = |w: &mut Window, k: usize| room(w).pad.rects[k].center();
+    let held = |w: &mut Window| {
+        let mut all: Vec<u8> = room(w).pad.fingers.iter().filter_map(|f| f.1).collect();
+        all.sort_unstable();
+        all
+    };
+    let (a, b, c) = (key(&mut w, 0), key(&mut w, 7), key(&mut w, 8));
+    w.queue(finger(1, Start, a));
+    w.queue(finger(2, Start, b));
+    w.frame();
+    assert_eq!(held(&mut w), [0, 7]);
+    w.queue(finger(2, Move, c));
+    w.frame();
+    assert_eq!(held(&mut w), [0, 8]);
+    w.queue(finger(1, End, a));
+    w.frame();
+    assert_eq!(held(&mut w), [8]);
+    w.queue(finger(2, End, c));
+    w.frame();
+    assert!(held(&mut w).is_empty());
+    // Nothing goes on being told to a finger that has left the window's list.
+    w.queue(finger(2, Move, a));
+    w.frame();
+    assert!(held(&mut w).is_empty());
+}

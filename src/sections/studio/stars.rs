@@ -55,7 +55,7 @@ impl Stars {
         let map = &w.constellations[self.map];
         let pick = figure(ui, &w, map);
         ui.add_space(space::S);
-        ui.label(Type::Caption.weak("Click a star to dress the kid as its spirit"));
+        ui.label(Type::Caption.weak("Choose a star to dress the kid as its spirit"));
         let mut dress = pick;
         for (n, s) in map.spirit_stars().enumerate() {
             let Some(spirit) = w.spirit(&s.item) else { continue };

@@ -75,7 +75,7 @@ impl Effects {
             let mut done = false;
             let mut save = false;
             ui.horizontal(|ui| {
-                let w = ui.available_width() - 2.0 * 32.0;
+                let w = ui.available_width() - 2.0 * (ui::icon::icon_side(ui.ctx()) + space::S);
                 let r = ui.add(egui::TextEdit::singleline(name).hint_text("Name of the preset").desired_width(w));
                 if !r.has_focus() && !r.lost_focus() {
                     r.request_focus();
@@ -110,7 +110,7 @@ impl Effects {
         };
         let own = prefs.presets.iter().any(|p| p.name == prefs.preset);
         ui.horizontal(|ui| {
-            let w = ui.available_width() - 32.0 * if own { 2.0 } else { 1.0 };
+            let w = ui.available_width() - (ui::icon::icon_side(ui.ctx()) + space::S) * if own { 2.0 } else { 1.0 };
             let mut pick = None;
             egui::ComboBox::from_id_salt("preset").width(w).height(460.0).selected_text(label).show_ui(ui, |ui| {
                 for p in &self.builtin {
@@ -354,7 +354,7 @@ fn number_row(ui: &mut egui::Ui, key: &str, value: &mut f32, range: RangeInclusi
         let track = Rect::from_min_max(pos2(name.right() + space::S, mid - 10.0), pos2(field.left() - space::S, mid + 10.0));
         ui.spacing_mut().slider_width = track.width();
         ui.spacing_mut().button_padding.x = 4.0;
-        ui.put(track, egui::Slider::new(value, range.clone()).logarithmic(log).show_value(false).clamping(egui::SliderClamping::Never));
+        ui.put(track, |ui: &mut egui::Ui| ui::widgets::slider(ui, value, range.clone(), log));
         let speed = if log { f64::from(*value) * 0.01 } else { f64::from(range.end() - range.start()) / 300.0 };
         ui.put(field, format.drag(value, range).speed(speed));
     });

@@ -1,5 +1,5 @@
-//! The game's own words, from `data/Strings/<language>.lproj/Localizable.strings`. A copy of the
-//! Android version gets the same files from [`super::arsc`].
+//! The game's own words, from `data/Strings/<language>.lproj/Localizable.strings`. The Android
+//! version shows the same files, made by [`super::arsc`].
 //!
 //! The files are Apple string tables: UTF-8, one `"key" = "value";` per entry, `/* */` comments,
 //! backslash escapes. English is the folder `Base.lproj`. Values carry light markup (`<b>`,
@@ -39,11 +39,11 @@ pub struct Strings {
 
 /// Languages the install has, English first, then by folder name.
 pub fn languages(root: &Path) -> Vec<String> {
-    let mut found: Vec<String> = std::fs::read_dir(strings_dir(root))
+    let mut found: Vec<String> = crate::files::read_dir(strings_dir(root))
         .into_iter()
         .flatten()
         .flatten()
-        .filter(|e| e.path().join(FILE).is_file())
+        .filter(|e| crate::files::is_file(e.path().join(FILE)))
         .filter_map(|e| Some(e.file_name().to_str()?.strip_suffix(".lproj")?.to_string()))
         .collect();
     found.sort_by_key(|l| (l != ENGLISH, l.clone()));
@@ -78,7 +78,7 @@ fn strings_dir(root: &Path) -> PathBuf {
 
 fn read_table(root: &Path, language: &str) -> Result<HashMap<String, String>> {
     let path = strings_dir(root).join(format!("{language}.lproj")).join(FILE);
-    let bytes = std::fs::read(&path).with_context(|| format!("no string table for {language}"))?;
+    let bytes = crate::files::read(&path).with_context(|| format!("no string table for {language}"))?;
     Ok(parse_table(&decode_text(&bytes)))
 }
 

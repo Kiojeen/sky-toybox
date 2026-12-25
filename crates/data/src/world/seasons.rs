@@ -112,7 +112,7 @@ pub fn build(outfits: &OutfitIndex, spirits: &[Spirit], maps: &[Constellation], 
 pub fn load_accent(root: &Path, number: u32) -> Option<[u8; 3]> {
     let images = assets_dir(root).join("initial/Data/Images/Bin");
     let file = format!("UiOutfitPendantAP{number:02}.ktx");
-    let path = [images.join("BC").join(&file), images.join("ETC2").join(&file), images.join(&file)].into_iter().find(|p| p.is_file())?;
+    let path = [images.join("BC").join(&file), images.join("ETC2").join(&file), images.join(&file)].into_iter().find(|p| crate::files::is_file(&p))?;
     let texture = Texture::load(&path).ok()?;
     // A small mip is enough, where the file has one.
     let mip = texture.mips.iter().rposition(|m| m.width >= 64).unwrap_or(0);

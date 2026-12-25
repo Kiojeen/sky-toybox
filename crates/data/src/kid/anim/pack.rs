@@ -4,12 +4,12 @@ use super::*;
 
 pub(super) fn walk_bins(root: &Path) -> Vec<PathBuf> {
     let mut out = Vec::new();
-    let Ok(rd) = std::fs::read_dir(root) else {
+    let Ok(rd) = crate::files::read_dir(root) else {
         return out;
     };
     for e in rd.flatten() {
         let p = e.path();
-        if p.is_dir() {
+        if crate::files::is_dir(&p) {
             out.extend(walk_bins(&p));
         } else if let Some(ext) = p.extension().and_then(|s| s.to_str())
             && (ext == "animpack" || ext == "dat") {
@@ -20,7 +20,7 @@ pub(super) fn walk_bins(root: &Path) -> Vec<PathBuf> {
 }
 
 pub fn parse_animpack_file(name: &str, path: &Path) -> Result<LoadedAnimPack> {
-    let bytes = std::fs::read(path)
+    let bytes = crate::files::read(path)
         .with_context(|| format!("failed to read animpack {}", path.display()))?;
     parse_animpack_bytes(name, &bytes)
         .with_context(|| format!("failed to parse animpack {}", path.display()))
@@ -29,13 +29,14 @@ pub fn parse_animpack_file(name: &str, path: &Path) -> Result<LoadedAnimPack> {
 pub fn parse_animpack_bytes(name: &str, bytes: &[u8]) -> Result<LoadedAnimPack> {
     anyhow::ensure!(bytes.len() > 0x60, "animpack too small");
     let nb = u32_at(bytes, 0x44)? as usize;
+    let start = crate::game::mesh::bones_start(bytes);
     let _nf = u32_at(bytes, 0x48)?;
     let fps = u32_at(bytes, 0x4c)?;
     // Each bone owns 172 header bytes before the compressed block; reject counts the file
     // cannot hold before they size any allocation or loop.
     anyhow::ensure!(
         nb.checked_mul(172)
-            .and_then(|n| n.checked_add(0x55 + 8))
+            .and_then(|n| n.checked_add(start + 8))
             .is_some_and(|need| need <= bytes.len()),
         "animpack claims {nb} bones, more than a {}-byte file can hold",
         bytes.len()
@@ -44,7 +45,7 @@ pub fn parse_animpack_bytes(name: &str, bytes: &[u8]) -> Result<LoadedAnimPack> 
     let mut bone_names = Vec::with_capacity(nb);
     let mut bone_parents = Vec::with_capacity(nb);
     for bi in 0..nb {
-        let noff = 0x55 + bi * 132;
+        let noff = start + bi * 132;
         let parent = bytes
             .get(noff + 128..noff + 132)
             .map(|b| i32::from_le_bytes([b[0], b[1], b[2], b[3]]))
@@ -65,7 +66,8 @@ pub fn parse_animpack_bytes(name: &str, bytes: &[u8]) -> Result<LoadedAnimPack> 
         }
     }
 
-    let comp_off = 0x55 + nb * 172;
+    // Where the bones begin later, four more bytes stand before the compressed block as well.
+    let comp_off = start + nb * 172 + if start > 0x55 { 4 } else { 0 };
     let comp_sz = u32_at(bytes, comp_off)? as usize;
     let uncomp_sz = u32_at(bytes, comp_off + 4)? as usize;
     // LZ4 can't expand more than ~255x; a bigger claim means a corrupt header,

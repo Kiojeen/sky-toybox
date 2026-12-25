@@ -24,7 +24,7 @@ impl Cache {
         };
         let dir = base.join(format!("{:016x}", signature(root)));
         // Tables of earlier game versions.
-        if let Ok(old) = std::fs::read_dir(&base) {
+        if let Ok(old) = crate::files::read_dir(&base) {
             for e in old.flatten() {
                 let stale = e.path() != dir && e.file_name().to_str().is_some_and(|n| n.len() == 16 && u64::from_str_radix(n, 16).is_ok());
                 if stale {
@@ -45,7 +45,7 @@ impl Cache {
     }
 
     pub fn get<T: DeserializeOwned>(&self, name: &str) -> Option<T> {
-        let text = std::fs::read(self.dir.as_ref()?.join(name).with_extension("json")).ok()?;
+        let text = crate::files::read(self.dir.as_ref()?.join(name).with_extension("json")).ok()?;
         serde_json::from_slice(&text).ok()
     }
 
@@ -78,13 +78,13 @@ fn signature(root: &Path) -> u64 {
     h.add(VERSION);
     let assets = crate::game::install::assets_dir(root);
     let mut stamp = |p: &Path| {
-        if let Ok(m) = std::fs::metadata(p) {
+        if let Ok(m) = crate::files::metadata(p) {
             h.add(m.len());
             let t = m.modified().ok().and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok());
             h.add(t.map_or(0, |t| t.as_nanos() as u64));
         }
     };
-    let mut packs: Vec<PathBuf> = std::fs::read_dir(&assets).into_iter().flatten().flatten().map(|e| e.path()).collect();
+    let mut packs: Vec<PathBuf> = crate::files::read_dir(&assets).into_iter().flatten().flatten().map(|e| e.path()).collect();
     packs.sort();
     for pack in packs {
         for sub in ["Data", "Data/Resources", "Data/Meshes", "Data/Images", "Data/Levels"] {

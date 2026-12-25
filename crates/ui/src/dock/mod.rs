@@ -34,6 +34,11 @@ pub trait Panel: Copy + Eq + Hash + Debug + Serialize + for<'de> Deserialize<'de
     fn is_here(self) -> bool {
         true
     }
+    /// Whether the panel is a list with things above it. On a phone all of that scrolls as one,
+    /// or the list would have no room. Its body asks [`crate::form::flows`].
+    fn flows(self) -> bool {
+        false
+    }
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
@@ -161,6 +166,17 @@ impl<T: Panel> Dock<T> {
     pub fn keeping(mut self, edge: Edge) -> Self {
         self.wanted = Some(edge);
         self
+    }
+
+    /// On a phone the panel is out of the way until it is asked for.
+    pub fn shut_on_phones(mut self) -> Self {
+        self.small.closed = true;
+        self
+    }
+
+    /// Puts the panel on a phone away. Does nothing to the arrangement for large windows.
+    pub fn shut(&mut self) {
+        self.small.closed = true;
     }
 
     /// True once after the user moved, resized, opened or closed something.

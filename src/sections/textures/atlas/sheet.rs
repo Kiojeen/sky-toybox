@@ -207,7 +207,7 @@ impl Editor {
         toggle_row(ui, "Cut empty borders off", &mut o.trim);
         toggle_row(ui, "Centre on a power of two canvas", &mut o.power_of_two);
         property_with(ui, "File names", |ui| {
-            let w = ui.available_width() - 32.0;
+            let w = ui.available_width() - ui::icon::icon_side(ui.ctx()) - space::S;
             ui.add(egui::TextEdit::singleline(&mut o.pattern).font(egui::TextStyle::Monospace).desired_width(w));
             let r = icon_button(ui, Icon::Plus, "Add a field");
             egui::Popup::menu(&r).show(|ui| {

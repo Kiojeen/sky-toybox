@@ -429,7 +429,7 @@ impl Level {
 
     pub fn load(info: &LevelInfo) -> Result<Self> {
         let path = info.dir.join("Objects.level.bin");
-        let data = std::fs::read(&path).with_context(|| format!("reading {}", path.display()))?;
+        let data = crate::files::read(&path).with_context(|| format!("reading {}", path.display()))?;
         let objects = read_objects(&data).with_context(|| format!("parsing {}", path.display()))?;
         Ok(Self::from_objects(info.clone(), &objects))
     }
@@ -756,7 +756,7 @@ mod tests {
         };
         let install = crate::game::install::GameInstall::open(&root).expect("install opens");
         for info in install.levels.iter().step_by(6) {
-            let data = std::fs::read(info.dir.join("Objects.level.bin")).expect("reads");
+            let data = crate::files::read(info.dir.join("Objects.level.bin")).expect("reads");
             let full = Level::from_objects(info.clone(), &tgcl::parse(&data).expect("parses"));
             let quick = Level::load(info).expect("loads");
             let (f, q) = (describe(&full), describe(&quick));
@@ -812,7 +812,7 @@ mod tests {
         let Some(root) = crate::testing::game_root("every_mesh_object_is_placed_or_counted") else { return };
         let install = crate::game::install::GameInstall::open(&root).expect("install opens");
         for info in install.levels.iter().step_by(3).chain(install.level("CandleSpace")) {
-            let data = std::fs::read(info.dir.join("Objects.level.bin")).expect("reads");
+            let data = crate::files::read(info.dir.join("Objects.level.bin")).expect("reads");
             let objects = tgcl::parse(&data).expect("parses");
             let in_file = objects.iter().filter(|o| matches!(o.class.as_str(), "LevelMesh" | "Beamo" | "BeamoDecal" | "CloudCard")).count();
             let level = Level::from_objects(info.clone(), &objects);

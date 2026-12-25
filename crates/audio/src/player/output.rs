@@ -53,8 +53,15 @@ impl Drop for Carrier {
     }
 }
 
+/// An open stream; dropping it closes it.
+enum Stream {
+    Usual { _stream: cpal::Stream },
+    #[cfg(target_os = "android")]
+    Quick { _stream: super::quick::Quick },
+}
+
 struct Line {
-    _stream: cpal::Stream,
+    _stream: Stream,
     home: Receiver<Box<Desk>>,
     quiet: Option<Instant>,
     /// Opened for playing by hand.
@@ -228,6 +235,10 @@ impl Control {
     }
 
     fn open(&mut self, short: bool) -> Result<String> {
+        #[cfg(target_os = "android")]
+        if short && let Ok(name) = self.start_quick() {
+            return Ok(name);
+        }
         let device = cpal::default_host().default_output_device().context("No sound output found")?;
         let name = device.description().map_or_else(|_| "Default output".into(), |d| d.name().to_string());
         let config = device.default_output_config().with_context(|| format!("{name} gives no sound format"))?;
@@ -256,6 +267,24 @@ impl Control {
         self.start(&device, &name, cfg, format, short)
     }
 
+    #[cfg(target_os = "android")]
+    fn start_quick(&mut self) -> Result<String> {
+        let (home_tx, home) = sync_channel(1);
+        let Some(mut desk) = self.desk.take() else { return Err(anyhow!("no player")) };
+        desk.set_rate(RATE);
+        let fill = Fill::new(Carrier { desk: Some(desk), home: home_tx }, Arc::clone(&self.shared));
+        match super::quick::open(fill, &self.shared) {
+            Ok(stream) => {
+                self.line = Some(Line { _stream: Stream::Quick { _stream: stream }, home, quiet: None, short: true });
+                Ok(format!("This device, {} kHz", f64::from(RATE) / 1000.0))
+            }
+            Err(e) => {
+                self.take_home(&home);
+                Err(e)
+            }
+        }
+    }
+
     fn start(&mut self, device: &cpal::Device, name: &str, cfg: cpal::StreamConfig, format: SampleFormat, short: bool) -> Result<String> {
         let (home_tx, home) = sync_channel(1);
         let Some(mut desk) = self.desk.take() else { return Err(anyhow!("no player")) };
@@ -278,7 +307,7 @@ impl Control {
         .and_then(|s| s.play().context("The sound output does not start").map(|()| s));
         match stream {
             Ok(stream) => {
-                self.line = Some(Line { _stream: stream, home, quiet: None, short });
+                self.line = Some(Line { _stream: Stream::Usual { _stream: stream }, home, quiet: None, short });
                 Ok(format!("{name}, {} kHz", f64::from(cfg.sample_rate) / 1000.0))
             }
             Err(e) => {
@@ -295,26 +324,29 @@ impl Drop for Control {
     }
 }
 
-fn build<T>(device: &cpal::Device, cfg: cpal::StreamConfig, mut carrier: Carrier, shared: Arc<Shared>) -> Result<cpal::Stream>
-where
-    T: SizedSample + FromSample<f32> + Send + 'static,
-{
-    let channels = usize::from(cfg.channels.max(1));
-    let rate = f64::from(cfg.sample_rate.max(1));
-    let mut block = [[0.0f32; 2]; BLOCK];
-    let mut pace = Pace::default();
-    let broken = Arc::clone(&shared);
-    let data = move |out: &mut [T], info: &cpal::OutputCallbackInfo| {
-        let Some(desk) = &mut carrier.desk else { return };
-        let t = info.timestamp();
-        // How long until this block is heard. Some drivers report nonsense; half a second is
-        // more than any of them really hold back.
-        let ahead = t.playback.saturating_duration_since(t.callback).min(Duration::from_millis(500));
-        shared.ahead.store((ahead.as_micros() as u32).max(1), Ordering::Relaxed);
-        let start = pace.next(shared.now() + ahead.as_nanos() as u64, (out.len() / channels) as f64 / rate);
+/// What a device's callback does: has the desk mix into the block the device wants filled.
+pub(super) struct Fill {
+    carrier: Carrier,
+    shared: Arc<Shared>,
+    pace: Pace,
+    block: [[f32; 2]; BLOCK],
+}
+
+impl Fill {
+    fn new(carrier: Carrier, shared: Arc<Shared>) -> Self {
+        Self { carrier, shared, pace: Pace::default(), block: [[0.0; 2]; BLOCK] }
+    }
+
+    /// `ahead` is how long until this block is heard, as the driver says.
+    pub fn fill<T: SizedSample + FromSample<f32>>(&mut self, out: &mut [T], channels: usize, rate: f64, ahead: Duration) {
+        let Some(desk) = &mut self.carrier.desk else { return };
+        // Some drivers report nonsense; half a second is more than any of them really hold back.
+        let ahead = ahead.min(Duration::from_millis(500));
+        self.shared.ahead.store((ahead.as_micros() as u32).max(1), Ordering::Relaxed);
+        let start = self.pace.next(self.shared.now() + ahead.as_nanos() as u64, (out.len() / channels) as f64 / rate);
         for (n, chunk) in out.chunks_mut(BLOCK * channels).enumerate() {
             let frames = chunk.len() / channels;
-            let buf = &mut block[..frames];
+            let buf = &mut self.block[..frames];
             desk.fill(buf, start + ((n * BLOCK) as f64 / rate * 1e9) as u64);
             for (f, o) in buf.iter().zip(chunk.chunks_mut(channels)) {
                 if let [mono] = o {
@@ -326,6 +358,20 @@ where
                 }
             }
         }
+    }
+}
+
+fn build<T>(device: &cpal::Device, cfg: cpal::StreamConfig, carrier: Carrier, shared: Arc<Shared>) -> Result<cpal::Stream>
+where
+    T: SizedSample + FromSample<f32> + Send + 'static,
+{
+    let channels = usize::from(cfg.channels.max(1));
+    let rate = f64::from(cfg.sample_rate.max(1));
+    let broken = Arc::clone(&shared);
+    let mut fill = Fill::new(carrier, shared);
+    let data = move |out: &mut [T], info: &cpal::OutputCallbackInfo| {
+        let t = info.timestamp();
+        fill.fill(out, channels, rate, t.playback.saturating_duration_since(t.callback));
     };
     let err = move |e: cpal::Error| {
         // Dropouts and changes of route mend themselves.

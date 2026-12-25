@@ -295,6 +295,11 @@ enum Face {
     Raised,
 }
 
+/// The side of an icon button: a finger needs more than a mouse does.
+pub fn icon_side(ctx: &egui::Context) -> f32 {
+    if crate::form::touch(ctx) { 30.0 } else { 24.0 }
+}
+
 fn icon_face(ui: &mut egui::Ui, icon: Icon, size: Vec2, selected: bool, face: Face, tip: &str) -> egui::Response {
     let (rect, r) = ui.allocate_exact_size(size, egui::Sense::click());
     r.widget_info(|| egui::WidgetInfo::selected(egui::Role::Button, ui.is_enabled(), selected, tip));
@@ -330,12 +335,12 @@ fn icon_face(ui: &mut egui::Ui, icon: Icon, size: Vec2, selected: bool, face: Fa
 
 /// A quiet 24-point icon button.
 pub fn icon_button(ui: &mut egui::Ui, icon: Icon, tooltip: &str) -> egui::Response {
-    icon_face(ui, icon, Vec2::splat(24.0), false, Face::Quiet, tooltip)
+    icon_face(ui, icon, Vec2::splat(icon_side(ui.ctx())), false, Face::Quiet, tooltip)
 }
 
 /// An icon button that stays lit while `selected`.
 pub fn icon_toggle(ui: &mut egui::Ui, selected: bool, icon: Icon, tooltip: &str) -> egui::Response {
-    icon_face(ui, icon, Vec2::splat(24.0), selected, Face::Quiet, tooltip)
+    icon_face(ui, icon, Vec2::splat(icon_side(ui.ctx())), selected, Face::Quiet, tooltip)
 }
 
 /// [`icon_button`] that opens a menu.
@@ -361,7 +366,7 @@ fn text_face(ui: &mut egui::Ui, icon: Icon, text: &str, selected: bool, primary:
     let tight = TIGHT.get();
     let font = egui::TextStyle::Button.resolve(ui.style());
     let galley = ui.painter().layout_no_wrap(text.to_owned(), font, Color32::PLACEHOLDER);
-    let size = if tight { vec2(32.0, 26.0) } else { vec2(galley.size().x + 8.0 + 16.0 + 6.0 + 10.0, 24.0) };
+    let size = if tight { vec2(32.0, 26.0) } else { vec2(galley.size().x + 8.0 + 16.0 + 6.0 + 10.0, if crate::form::touch(ui.ctx()) { 30.0 } else { 24.0 }) };
     let (rect, r) = ui.allocate_exact_size(size, egui::Sense::click());
     r.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, ui.is_enabled(), text));
     if ui.is_rect_visible(rect) {

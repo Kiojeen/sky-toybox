@@ -152,7 +152,7 @@ fn the_games_timelines_read() {
     let (mut emotes, mut players, mut keys, mut shots) = (0, 0, 0, 0);
     let mut levels = 0;
     for info in &install.levels {
-        let data = std::fs::read(info.dir.join("Objects.level.bin")).expect("reads");
+        let data = crate::files::read(info.dir.join("Objects.level.bin")).expect("reads");
         let objects = crate::game::tgcl::parse(&data).expect("parses");
         let level = crate::game::level::Level::from_objects(info.clone(), &objects);
         levels += usize::from(!level.timelines.is_empty());
@@ -300,7 +300,7 @@ fn the_games_cameras_glide_within_a_shot() {
     let (mut frames, mut fast) = (0usize, 0usize);
     let mut leaps: Vec<String> = Vec::new();
     for info in &install.levels {
-        let data = std::fs::read(info.dir.join("Objects.level.bin")).expect("reads");
+        let data = crate::files::read(info.dir.join("Objects.level.bin")).expect("reads");
         let objects = crate::game::tgcl::parse(&data).expect("parses");
         let level = crate::game::level::Level::from_objects(info.clone(), &objects);
         for t in &level.timelines {

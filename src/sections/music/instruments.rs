@@ -3,7 +3,7 @@
 use super::{Room, part};
 use crate::core::{Action, Cx, Section};
 use audio::bank::AudioIndex;
-use egui::{Align, Layout, Rect, Stroke, pos2, vec2};
+use egui::{Align, Layout, Rect, Sense, Stroke, pos2, vec2};
 use music::{Instrument, Pad};
 use ui::icon::{Icon, icon_button, icon_text_button, paint_icon};
 use ui::palette;
@@ -85,12 +85,25 @@ impl Room {
         }
         // What can be done with the chosen one stays in view below the list.
         let mut list = ui.available_rect_before_wrap();
-        if let Some(i) = chosen.filter(|_| list.height() > 4.0 * FOOT) {
+        if ui::form::flows() {
+            if let Some(i) = &chosen {
+                let (r, _) = ui.allocate_exact_size(vec2(ui.available_width(), FOOT), Sense::hover());
+                self.foot(&mut part(ui, "chosen", r), cx, i);
+            }
+            list = ui.available_rect_before_wrap();
+        } else if let Some(i) = chosen.filter(|_| list.height() > 4.0 * FOOT) {
             let foot;
             (list, foot) = list.split_top_bottom_at_y(list.bottom() - FOOT);
             self.foot(&mut part(ui, "chosen", foot), cx, &i);
         }
-        let ui = &mut part(ui, "list", list);
+        // In a list that scrolls as a whole the rows have to take their room from it.
+        let mut own;
+        let ui = if ui::form::flows() {
+            ui
+        } else {
+            own = part(ui, "list", list);
+            &mut own
+        };
         let mut pick = None;
         scroll_body(ui, "instruments", |ui| {
             ui.spacing_mut().item_spacing.y = 1.0;

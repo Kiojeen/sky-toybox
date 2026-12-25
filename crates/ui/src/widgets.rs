@@ -50,20 +50,20 @@ pub fn padded_body<R>(ui: &mut egui::Ui, pad: f32, add: impl FnOnce(&mut egui::U
 
 /// The scrolling body every panel uses: full width, vertical, 8 points of padding.
 pub fn scroll_body<R>(ui: &mut egui::Ui, salt: impl std::hash::Hash + std::fmt::Debug, add: impl FnOnce(&mut egui::Ui) -> R) -> R {
-    egui::ScrollArea::vertical()
-        .id_salt(salt)
-        .auto_shrink([false, false])
-        .show(ui, |ui| {
-            let w = ui.available_width();
-            egui::Frame::new()
-                .inner_margin(egui::Margin { left: 10, right: 10, top: 8, bottom: 16 })
-                .show(ui, |ui| {
-                    ui.set_width((w - 20.0).max(1.0));
-                    add(ui)
-                })
-                .inner
-        })
-        .inner
+    let body = |ui: &mut egui::Ui| {
+        let w = ui.available_width();
+        egui::Frame::new()
+            .inner_margin(egui::Margin { left: 10, right: 10, top: 8, bottom: 16 })
+            .show(ui, |ui| {
+                ui.set_width((w - 20.0).max(1.0));
+                add(ui)
+            })
+            .inner
+    };
+    if crate::form::flows() {
+        return ui.push_id(salt, body).inner;
+    }
+    egui::ScrollArea::vertical().id_salt(salt).auto_shrink([false, false]).show(ui, body).inner
 }
 
 /// A section heading inside a panel: semibold, with air above and a hairline beside it.
@@ -177,10 +177,57 @@ pub fn slider_row(
         ui.spacing_mut().button_padding.x = 4.0;
         let slider_w = (ui.available_width() - value_w - space::S).max(32.0);
         ui.spacing_mut().slider_width = slider_w;
-        ui.add(egui::Slider::new(value, range.clone()).show_value(false).clamping(egui::SliderClamping::Never));
-        ui.add_sized([value_w, height::CONTROL], format.drag(value, range));
+        slider(ui, value, range.clone(), false);
+        ui.add_sized([value_w, height::CONTROL], |ui: &mut egui::Ui| format.field(ui, value, range));
     });
     *value != before
+}
+
+/// A slider without its number, as wide as `spacing.slider_width`. Fingers move it by its knob, and
+/// elsewhere on it they scroll the panel or tap where the knob should go.
+pub fn slider(ui: &mut egui::Ui, value: &mut f32, range: std::ops::RangeInclusive<f32>, logarithmic: bool) -> egui::Response {
+    if !crate::form::touch(ui.ctx()) {
+        return ui.add(egui::Slider::new(value, range).logarithmic(logarithmic).show_value(false).clamping(egui::SliderClamping::Never));
+    }
+    let (rect, mut r) = ui.allocate_exact_size(egui::vec2(ui.spacing().slider_width, height::CONTROL), egui::Sense::click());
+    let (lo, hi) = (*range.start(), *range.end());
+    let logarithmic = logarithmic && lo > 0.0;
+    let part = |v: f32| (if logarithmic { (v / lo).ln() / (hi / lo).ln() } else { (v - lo) / (hi - lo) }).clamp(0.0, 1.0);
+    let at = |t: f32| if logarithmic { lo * (hi / lo).powf(t) } else { lo + (hi - lo) * t };
+    let line = rect.shrink2(egui::vec2(7.0, 0.0));
+    let knob = |v: f32| egui::pos2(egui::lerp(line.x_range(), part(v)), rect.center().y);
+    let id = r.id.with("knob");
+    let grip = egui::Rect::from_center_size(knob(*value), egui::vec2(40.0, rect.height() + 8.0));
+    let g = ui.interact(grip, id, egui::Sense::drag());
+    let before = *value;
+    let to = |x: f32| at(((x - line.left()) / line.width().max(1.0)).clamp(0.0, 1.0));
+    if let Some(p) = r.interact_pointer_pos().filter(|_| r.clicked()) {
+        *value = to(p.x);
+    }
+    // The knob keeps its place under the finger.
+    if let Some(p) = g.interact_pointer_pos().filter(|_| ui.is_enabled()) {
+        if g.drag_started() {
+            let from = ui.input(|i| i.pointer.press_origin()).unwrap_or(p);
+            ui.data_mut(|d| d.insert_temp(id, from.x - knob(*value).x));
+        }
+        if g.dragged() {
+            let off: f32 = ui.data(|d| d.get_temp(id)).unwrap_or(0.0);
+            *value = to(p.x - off);
+        }
+    }
+    if *value != before {
+        r.mark_changed();
+    }
+    let p = palette();
+    let (c, ink) = (knob(*value), if ui.is_enabled() { p.text } else { p.text_weak.gamma_multiply(0.5) });
+    let bar = egui::Rect::from_center_size(line.center(), egui::vec2(line.width(), 5.0));
+    ui.painter().rect_filled(bar, 2.5, p.widget);
+    ui.painter().rect_filled(bar.with_max_x(c.x), 2.5, p.select_bg);
+    ui.painter().circle(c, if g.dragged() { 9.0 } else { 7.5 }, if g.dragged() { p.accent } else { p.region }, egui::Stroke::new(1.5, ink));
+    let (now, enabled) = (f64::from(*value), ui.is_enabled());
+    let r = r | g;
+    r.widget_info(|| egui::WidgetInfo::slider(enabled, now, ""));
+    r
 }
 
 /// How a number reads in a field.
@@ -207,6 +254,22 @@ impl ValueFormat {
         // No "-0".
         let shown = if shown.abs() < 0.5 * 10f32.powi(-(self.decimals as i32)) { 0.0 } else { shown };
         format!("{shown:.*}{}", self.decimals, self.unit)
+    }
+
+    /// The number as a field. Under a finger it is a button until it is tapped to type in, since a
+    /// field that takes drags would hold up the scrolling.
+    pub fn field(self, ui: &mut egui::Ui, value: &mut f32, range: std::ops::RangeInclusive<f32>) -> egui::Response {
+        let id = ui.next_auto_id();
+        if !crate::form::touch(ui.ctx()) || ui.memory(|m| m.has_focus(id)) {
+            return ui.add(self.drag(value, range));
+        }
+        let r = ui.add(egui::Button::new(self.show(*value)).min_size(ui.available_size()));
+        if r.clicked() {
+            // The field takes this place, and with it the focus, in the next frame.
+            ui.memory_mut(|m| m.request_focus(id));
+            ui.ctx().request_repaint();
+        }
+        r
     }
 
     /// A draggable, typeable number field.
@@ -239,7 +302,7 @@ pub fn count(n: usize) -> String {
 
 /// A selectable list row of fixed height. Paint its content inside the returned rect.
 pub fn row(ui: &mut egui::Ui, selected: bool, h: f32) -> (egui::Rect, egui::Response) {
-    let (rect, r) = ui.allocate_exact_size(egui::vec2(ui.available_width(), h), egui::Sense::click_and_drag());
+    let (rect, r) = ui.allocate_exact_size(egui::vec2(ui.available_width(), h), crate::form::row_sense(ui.ctx()));
     if ui.is_rect_visible(rect) {
         let p = palette();
         let fill = if selected {

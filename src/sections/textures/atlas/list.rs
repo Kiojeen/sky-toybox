@@ -95,7 +95,7 @@ impl Editor {
         let p = palette();
         ui.horizontal(|ui| {
             ui.spacing_mut().item_spacing.x = space::XS;
-            let (rect, r) = ui.allocate_exact_size(vec2(ui.available_width() - 2.0 * 28.0, height::ROW), Sense::click());
+            let (rect, r) = ui.allocate_exact_size(vec2(ui.available_width() - 2.0 * (ui::icon::icon_side(ui.ctx()) + 4.0), height::ROW), Sense::click());
             r.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, "Choose an atlas"));
             let open = egui::Popup::is_id_open(ui.ctx(), egui::Popup::default_response_id(&r));
             let edge = if open || r.has_focus() { p.accent } else { p.hairline };

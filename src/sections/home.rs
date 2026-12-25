@@ -84,6 +84,19 @@ impl Pane for Home {
 }
 
 impl Home {
+    /// Without this section on a phone, what it asks after the app ended badly is a question over
+    /// the window.
+    pub fn ask(&mut self, cx: &mut Cx) {
+        let lost = !self.lost.get_or_insert_with(lost_work).is_empty();
+        if !lost && self.report.get_or_insert_with(crash::report).is_none() {
+            return;
+        }
+        ui::form::dialog(cx.ctx, "ended-badly", 380.0, |ui| {
+            self.recovery(ui, cx);
+            self.crashed(ui, cx);
+        });
+    }
+
     fn projects(&mut self, ui: &mut egui::Ui, cx: &mut Cx) {
         ui.horizontal(|ui| {
             let mark = ui::brand::ui_texture(ui.ctx(), EMBLEM);
@@ -277,7 +290,7 @@ fn welcome(ui: &mut egui::Ui, cx: &mut Cx) {
 /// Reading, missing or damaged: what stands between the user and the rest of the app.
 fn game_state(ui: &mut egui::Ui, cx: &mut Cx) {
     if cx.lib.root.is_none() {
-        let missing = if phone::HERE { "The game's files are not on this device yet." } else { "Sky was not found in your Steam libraries." };
+        let missing = if phone::HERE { "Sky was not found on this device." } else { "Sky was not found in your Steam libraries." };
         status_box(ui, StatusKind::Warning, &format!("{missing} Everything here is read from your own copy of the game."));
         ui.add_space(space::XS);
         if ui.button(format!("{}\u{2026}", crate::shell::FIND_GAME)).clicked() {

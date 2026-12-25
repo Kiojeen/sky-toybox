@@ -172,7 +172,9 @@ dependencies = [
  "cpal",
  "data",
  "lewton",
+ "libc",
  "nanomp3",
+ "ndk",
  "serde",
  "serde_json",
 ]

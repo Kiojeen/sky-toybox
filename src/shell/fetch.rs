@@ -1,10 +1,10 @@
-//! Getting at the game's files on a phone. They come out of the Sky that is installed there, or are
-//! copied over from a computer.
+//! Getting at the game's files on a phone. They are read from the Sky that is installed there, or
+//! else from a copy of the PC version that is brought over.
 
 use crate::app::App;
 use crate::core::{Job, jobs};
 use data::game::{Progress, apk, install};
-use phone::{From, Installed};
+use phone::From;
 use std::path::{Path, PathBuf};
 use ui::icon::{Icon, primary_button};
 use ui::theme::{Type, space};
@@ -16,26 +16,49 @@ pub struct Fetch {
     failed: Option<String>,
     /// The game is here and its sound library is not.
     silent: bool,
-    /// The game as Android has it installed, and whether the app's copy was made from just that.
-    installed: Option<Installed>,
-    current: bool,
+    /// Where the game installed on this device is shown, or why it cannot be read. `None` if it is
+    /// not installed.
+    installed: Option<Result<PathBuf, String>>,
+    /// The way over a computer is folded away while there is no need of it.
+    from_pc: bool,
 }
 
 impl Fetch {
-    /// Call as the window opens.
+    /// Looks for the installed game and at the one in use. Call as the app starts and as the
+    /// window opens.
     pub fn look(&mut self, root: Option<&Path>) {
         self.silent = root.is_some_and(|r| !has_sounds(r));
-        self.installed = phone::installed_sky();
-        self.current = root.and_then(apk::version_of).is_some_and(|v| self.installed.as_ref().is_some_and(|i| i.version == v));
+        self.installed = Some(phone::installed_sky()).filter(|p| !p.is_empty()).map(|p| apk::mount(&p).map_err(|e| format!("{e:#}")));
     }
 
-    /// Whether Sky is installed and the app has no copy of its files, `Some(true)`, or one from
-    /// before an update, `Some(false)`. Call as the app starts.
-    pub fn waiting(&mut self, root: Option<&Path>) -> Option<bool> {
-        self.look(root);
-        self.installed.as_ref()?;
-        let Some(root) = root else { return Some(true) };
-        (!self.current && apk::version_of(root).is_some()).then_some(false)
+    /// Where the game is as the app starts: the place in use before, the installed game, or a copy
+    /// in the app's own folder.
+    pub fn start(&mut self, before: Option<&Path>) -> Option<PathBuf> {
+        if phone::HERE {
+            self.look(None);
+        }
+        let installed = self.installed.clone().and_then(Result::ok);
+        let own = phone::own_folder();
+        if let (Some(_), Some(own)) = (&installed, &own) {
+            let own = own.clone();
+            // Of earlier versions of the app, which could not read the packages as they are.
+            let _ = std::thread::Builder::new().name("tidy".into()).spawn(move || forget_unpacked(&own));
+        }
+        let before = before.filter(|b| installed.is_none() || !was_unpacked(b));
+        before.filter(|b| install::looks_like_sky_assets(b)).map(Path::to_path_buf).or(installed).or_else(|| install::find_install(None)).or_else(|| find_in(&own?))
+    }
+}
+
+/// Whether a copy of the game's files was unpacked from the installed game.
+fn was_unpacked(copy: &Path) -> bool {
+    copy.join("from-android.txt").is_file()
+}
+
+fn forget_unpacked(own: &Path) {
+    for copy in ["Sky", "Sky.part"].map(|n| own.join(n)).iter().filter(|c| was_unpacked(c)) {
+        if let Err(e) = std::fs::remove_dir_all(copy) {
+            eprintln!("the old copy of the game stays: {e}");
+        }
     }
 }
 
@@ -57,60 +80,27 @@ pub fn find_in(dir: &Path) -> Option<PathBuf> {
     look(dir, 3)
 }
 
-/// Tells the bar about bytes. In kilobytes, since a count of bytes has no room in 32 bits.
-fn tell(progress: &Progress) -> impl FnMut(u64, u64) -> bool {
+/// Copies next to the last copy and puts it in its place when it is whole. One that was stopped
+/// stays, and the next try goes on from there.
+fn fetch(from: From, own: &Path, progress: &Progress) -> anyhow::Result<Option<PathBuf>> {
+    let (part, to) = (own.join("Sky.part"), own.join("Sky"));
+    // In kilobytes, since a count of bytes has no room in 32 bits.
     let mut told = 0;
-    move |done, all| {
+    let mut step = |done: u64, all: u64| {
         if told != all {
             progress.set_stage("", (all / 1024) as usize);
             told = all;
         }
         progress.done.store((done / 1024) as usize, std::sync::atomic::Ordering::Relaxed);
         !progress.is_cancelled()
-    }
-}
-
-/// Copies next to the last copy and puts it in its place when it is whole. One that was stopped
-/// stays, and the next try goes on from there.
-fn fetch(from: From, own: &Path, progress: &Progress) -> anyhow::Result<Option<PathBuf>> {
-    let part = own.join("Sky.part");
-    if apk::version_of(&part).is_some() {
-        // The beginnings of a copy of the phone's own Sky, whose files are not the same.
-        std::fs::remove_dir_all(&part)?;
-    }
-    if !phone::fetch_folder(from, &part, &mut tell(progress)).map_err(anyhow::Error::msg)? {
+    };
+    if !phone::fetch_folder(from, &part, &mut step).map_err(anyhow::Error::msg)? {
         return Ok(None);
     }
     if find_in(&part).is_none() {
         std::fs::remove_dir_all(&part)?;
         anyhow::bail!("Sky is not in there. It is the folder with \u{201c}data\u{201d} inside, from Steam on a computer.");
     }
-    finish(own)
-}
-
-/// The same from the Sky installed on this device.
-fn unpack(from: &Installed, own: &Path, room: Option<u64>, progress: &Progress) -> anyhow::Result<Option<PathBuf>> {
-    let game = apk::Packages::open(&from.packages)?;
-    let part = own.join("Sky.part");
-    let here = if apk::version_of(&part).as_ref() == Some(&from.version) { size_of(&part) } else { 0 };
-    let need = game.size.saturating_sub(here);
-    if let Some(room) = room.filter(|r| *r < need) {
-        anyhow::bail!("There is not enough room: {:.1} GB more are needed and {:.1} GB are free.", need as f64 / 1e9, room as f64 / 1e9);
-    }
-    let mut tell = tell(progress);
-    if !game.unpack(&part, &from.version, &mut |done| tell(done, game.size))? {
-        return Ok(None);
-    }
-    finish(own)
-}
-
-fn size_of(dir: &Path) -> u64 {
-    let inside = std::fs::read_dir(dir).into_iter().flatten().flatten();
-    inside.map(|e| if e.path().is_dir() { size_of(&e.path()) } else { e.metadata().map_or(0, |m| m.len()) }).sum()
-}
-
-fn finish(own: &Path) -> anyhow::Result<Option<PathBuf>> {
-    let (part, to) = (own.join("Sky.part"), own.join("Sky"));
     if to.exists() {
         std::fs::remove_dir_all(&to)?;
     }
@@ -145,7 +135,7 @@ pub fn follow(app: &mut App, ctx: &egui::Context) {
                 app.shell.show = None;
             }
             app.use_game(ctx, root);
-            app.notes.info("Sky is ready");
+            app.notes.info("The PC version is on this device now");
         }
         Some(Err(e)) => app.shell.fetch.failed = Some(format!("{e:#}")),
     }
@@ -154,7 +144,6 @@ pub fn follow(app: &mut App, ctx: &egui::Context) {
 pub fn show(app: &mut App, ui: &mut egui::Ui) {
     let Some(own) = phone::own_folder() else { return };
     egui::ScrollArea::vertical().id_salt("fetch").auto_shrink(false).show(ui, |ui| {
-        ui.label("Everything here is read from your own copy of the game.");
         if let Some(e) = &app.shell.fetch.failed {
             ui.add_space(space::S);
             status_box(ui, StatusKind::Error, e);
@@ -180,37 +169,48 @@ pub fn show(app: &mut App, ui: &mut egui::Ui) {
                 app.shell.fetch.job = Some(Job::start(&mut app.jobs, ui.ctx(), "Adding the sounds", move |_| add_sounds(&root)));
             }
         }
-        section_label(ui, "The Sky on this device");
+        let mut fold = false;
         match app.shell.fetch.installed.clone() {
-            Some(sky) => {
-                ui.label(if app.shell.fetch.current {
-                    "Its files are ready."
-                } else if app.lib.root.as_deref().and_then(apk::version_of).is_some() {
-                    "Sky has been updated since its files were unpacked."
+            Some(Ok(sky)) => {
+                let used = app.lib.root.as_ref() == Some(&sky);
+                ui.label(if used {
+                    "The app reads the Sky that is installed on this device. Nothing is copied, and the game stays as it is."
                 } else {
-                    "Sky is installed here. Its files are unpacked once for this app, which takes about 2.5 GB. The game itself stays as it is."
+                    "Sky is installed on this device, and the app uses a copy of the PC version."
                 });
-                ui.add_space(space::XS);
-                let go = if app.shell.fetch.current {
-                    ui.button("Unpack them again").clicked()
-                } else {
-                    primary_button(ui, Icon::Import, "Use this Sky").clicked()
-                };
-                if go {
-                    app.shell.fetch.failed = None;
-                    let (own, room) = (own.clone(), phone::room(&own));
-                    app.shell.fetch.job = Some(Job::start(&mut app.jobs, ui.ctx(), "Unpacking the game", move |p| unpack(&sky, &own, room, p)));
+                if !used {
+                    ui.add_space(space::XS);
+                    if primary_button(ui, Icon::Check, "Use the installed Sky").clicked() {
+                        app.use_game(ui.ctx(), sky);
+                        app.shell.show = None;
+                    }
                 }
+                ui.add_space(space::M);
+                fold = true;
+            }
+            Some(Err(e)) => {
+                status_box(ui, StatusKind::Warning, &format!("Sky is installed on this device but cannot be used: {e}"));
             }
             None => {
-                ui.label("Sky is not installed on this device. Install it from the shop you usually use and come back here, or bring the PC version over.");
-                if ui.button("Look for it again").clicked() {
+                ui.label("Sky is not installed on this device. Install it and come back here, or bring the PC version over.");
+                ui.add_space(space::XS);
+                if primary_button(ui, Icon::Search, "Look for it again").clicked() {
                     app.shell.fetch.look(app.lib.root.as_deref());
+                    if let Some(Ok(sky)) = app.shell.fetch.installed.clone() {
+                        app.use_game(ui.ctx(), sky);
+                        app.shell.show = None;
+                    }
                 }
             }
         }
-        section_label(ui, "Or the PC version");
-        ui.label("In Steam on a computer, right-click Sky, then Manage, Browse local files. Copy the whole folder that opens to this device with a cable, a memory card or any app that sends files. A zip file of it works too. Then say where it is. It takes about 5 GB.");
+        if fold && !app.shell.fetch.from_pc {
+            if ui.button("Use the PC version instead\u{2026}").on_hover_text("It has some music that the game on a phone keeps to itself").clicked() {
+                app.shell.fetch.from_pc = true;
+            }
+            return;
+        }
+        section_label(ui, "The PC version");
+        ui.label("It takes about 5 GB, and has some music that the game on a phone keeps to itself. In Steam on a computer, right-click Sky, then Manage, Browse local files. Copy the whole folder that opens to this device with a cable, a memory card or any app that sends files. A zip file of it works too. Then say where it is.");
         ui.add_space(space::XS);
         let mut from = None;
         ui.horizontal_wrapped(|ui| {

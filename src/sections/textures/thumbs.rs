@@ -323,8 +323,8 @@ fn worker(s: &Shared, tx: &Sender<Done>) {
 }
 
 fn stamp(path: &Path, region: Option<[f32; 4]>) -> String {
-    let m = std::fs::metadata(path).ok();
-    let len = m.as_ref().map_or(0, std::fs::Metadata::len);
+    let m = data::files::metadata(path).ok();
+    let len = m.as_ref().map_or(0, |m| m.len());
     let at = m.and_then(|m| m.modified().ok()?.duration_since(std::time::UNIX_EPOCH).ok()).map_or(0, |d| d.as_secs());
     match region {
         Some(uv) => format!("{len}-{at}-{uv:?}"),

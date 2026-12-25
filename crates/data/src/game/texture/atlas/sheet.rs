@@ -35,7 +35,7 @@ impl Sheet {
     /// Reads a `.ktx` or `.png`. `def` is the image's entry in `ImageDefs.lua`, if
     /// any; `kind` overrides how its alpha is read.
     pub fn load(path: &Path, def: Option<&ImageDef>, kind: Option<AlphaKind>) -> Result<Self> {
-        let bytes = std::fs::read(path).with_context(|| format!("cannot read {}", path.display()))?;
+        let bytes = crate::files::read(path).with_context(|| format!("cannot read {}", path.display()))?;
         let mut name = path.file_stem().unwrap_or_default().to_string_lossy().into_owned();
         let (width, height, mut px, found) = if bytes.starts_with(b"\x89PNG") {
             let (w, h, px) = crate::image::decode_png_rgba(&bytes).with_context(|| path.display().to_string())?;

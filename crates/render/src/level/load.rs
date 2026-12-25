@@ -195,7 +195,7 @@ impl Job<'_> {
 fn run_jobs(jobs: &[Job], packed: ktx::Packed, progress: &Progress, step: &(dyn Fn() + Sync)) -> Result<Vec<Loaded>> {
     // Big files first, so that no long one is left for the end.
     let mut order: Vec<(u64, usize)> =
-        jobs.iter().enumerate().map(|(i, j)| (std::fs::metadata(j.path()).map_or(0, |m| m.len()), i)).collect();
+        jobs.iter().enumerate().map(|(i, j)| (data::files::metadata(j.path()).map_or(0, |m| m.len()), i)).collect();
     order.sort_unstable_by(|a, b| b.cmp(a));
     let mut done = par::map(jobs.len(), progress, step, |n| (order[n].1, run_job(&jobs[order[n].1], packed)))?;
     done.sort_unstable_by_key(|(i, _)| *i);

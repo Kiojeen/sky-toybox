@@ -51,6 +51,8 @@ pub struct App {
     quitting: bool,
     title: String,
     keyboard: crate::core::device::Keyboard,
+    /// What the motor answers.
+    fingers: crate::core::device::Fingers,
     /// A phone was asked to keep its screen on.
     awake: bool,
 }
@@ -65,23 +67,17 @@ impl App {
         ui::theme::install_fonts(ctx);
         ui::theme::set_accent(prefs.accent);
         ui::apply_scaled(ctx, prefs.font_size, prefs.ui_scale, prefs.theme);
-        let root = install::find_install(prefs.game_path.as_deref()).or_else(|| shell::fetch::find_in(&phone::own_folder()?));
+        let mut shell = Shell::new();
+        let root = shell.fetch.start(prefs.game_path.as_deref());
         let now = Instant::now();
         let mut session = Session::new(Project::starter());
         // A phone ends apps it needs the room of: the work is simply there again. After an error
-        // Home asks first, in case the work is what caused it.
+        // the user is asked first, in case the work is what caused it.
         if phone::HERE
             && crate::core::crash::report().is_none()
             && let Err(e) = session.come_back(prefs.open_project.as_deref())
         {
             eprintln!("could not bring back the work: {e:#}");
-        }
-        let mut shell = Shell::new();
-        let mut notes = Notes::default();
-        match shell.fetch.waiting(root.as_deref()).filter(|_| phone::HERE) {
-            Some(true) => shell.show = Some(shell::Window::Fetch),
-            Some(false) => notes.info("Sky has been updated. Its new files are under \u{201c}Bring Sky here\u{201d}"),
-            None => {}
         }
         Self {
             lib: root.map(|r| Library::open(&r, ctx)).unwrap_or_default(),
@@ -90,12 +86,12 @@ impl App {
             session,
             sections: Sections::new(&prefs),
             shell,
-            section: prefs.section,
+            section: if phone::HERE { Section::FIRST } else { prefs.section },
             saved_prefs: prefs.clone(),
             prefs_checked: now,
             prefs,
             jobs: Jobs::default(),
-            notes,
+            notes: Notes::default(),
             actions: Vec::new(),
             audio: Audio::default(),
             level_music: LevelMusic::default(),
@@ -106,6 +102,7 @@ impl App {
             quitting: false,
             title: String::new(),
             keyboard: Default::default(),
+            fingers: Default::default(),
             awake: false,
         }
     }
@@ -122,6 +119,9 @@ impl App {
         self.closing(&ctx);
         let shown = self.section == Section::Textures;
         self.with_cx(&ctx, dt, |cx, stage, sections, _| sections.textures.background(cx, stage, shown));
+        if phone::HERE {
+            self.with_cx(&ctx, dt, |cx, _, sections, _| sections.home.ask(cx));
+        }
 
         let walking = self.stage.walk.is_some();
         shell::keys(&ctx, &mut self.actions, walking, self.section);
@@ -141,6 +141,9 @@ impl App {
         self.keep_prefs(false);
         if phone::HERE {
             self.keyboard.follow(&ctx);
+            phone::feels(self.prefs.haptics);
+            self.fingers.answer(&ctx);
+            self.stage.narrow = ui::Form::now(&ctx) == ui::Form::Tall;
             crate::core::device::hand_out(&ctx);
             let awake = self.sections.need_the_screen() || self.stage.walk.is_some() || !self.jobs.running().is_empty();
             if awake != self.awake {
@@ -386,7 +389,7 @@ impl App {
         held
     }
 
-    /// The system's Back: closes what is open, then goes Home, then leaves the app. True if it is
+    /// The system's Back: closes what is open, then goes to the first section, then leaves the app. True if it is
     /// to close something the way Esc does.
     pub fn back(&mut self, ctx: &egui::Context) -> bool {
         let shell = &self.shell;
@@ -396,8 +399,8 @@ impl App {
         }
         if self.stage.fly {
             self.stage.fly = false;
-        } else if self.section != Section::Home {
-            self.actions.push(Action::Go(Section::Home));
+        } else if self.section != Section::FIRST {
+            self.actions.push(Action::Go(Section::FIRST));
         } else {
             phone::step_back();
         }

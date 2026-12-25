@@ -51,6 +51,8 @@ Keep files under about 1,000 lines and split by what a reader looks for. Core cr
 - Comments say what the code cannot: units, why a constant has its value, what the game does.
   Plain sentences. No decorative banners.
 - Parsers return `Err` on bad input and never panic. Check sizes before allocating.
+- Read the game's files with `data::files`, not `std::fs`: on a phone they are inside the installed
+  game's packages (`docs/phones.md`).
 - Work that can take longer than a frame runs on a worker with progress and cancel.
 - The window may be a phone: use `ui::form` for rows, dialogs and shapes (`docs/phones.md`), and
   look at `pictures_of_small_screens` after changing a layout.

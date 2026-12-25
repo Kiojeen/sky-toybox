@@ -24,7 +24,7 @@ struct RawCollectible {
 impl EmoteIconIndex {
     pub(super) fn load(path: &Path, regions: &HashMap<String, IconRegion>) -> Self {
         let mut map: HashMap<String, String> = HashMap::new();
-        let Ok(text) = std::fs::read_to_string(path) else {
+        let Ok(text) = crate::files::read_to_string(path) else {
             return Self { keys: Vec::new() };
         };
         let Ok(rows) = serde_json::from_str::<Vec<RawCollectible>>(&text) else {

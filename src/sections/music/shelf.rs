@@ -359,7 +359,7 @@ impl Room {
                 if r.clicked() {
                     ask = Some(Ask::Open(e.path.clone()));
                 }
-                r.context_menu(|ui| {
+                more(ui, &r, |ui| {
                     let mut choice = |ui: &mut egui::Ui, text: &str, tip: &str, a: Ask| {
                         if ui.button(text).on_hover_text(tip).clicked() {
                             ask = Some(a);
@@ -390,7 +390,7 @@ impl Room {
                     if r.clicked() && !on {
                         ask = Some(Ask::OpenProject(s.id));
                     }
-                    r.context_menu(|ui| {
+                    more(ui, &r, |ui| {
                         if ui.button("Copy to your sheets").on_hover_text("To have it in other projects as well").clicked() {
                             ask = Some(Ask::FromProject(s.id));
                         }
@@ -415,9 +415,16 @@ impl Room {
 
     fn shelve(&mut self, cx: &mut Cx, a: Ask) {
         match a {
-            Ask::Open(p) => self.open_path(cx, &p),
-            Ask::OpenProject(id) => self.open_in_project(cx, id),
+            Ask::Open(p) => {
+                self.away = true;
+                self.open_path(cx, &p);
+            }
+            Ask::OpenProject(id) => {
+                self.away = true;
+                self.open_in_project(cx, id);
+            }
             Ask::Starter(n) => {
+                self.away = true;
                 if let Some(s) = self.starters.get(n).cloned() {
                     self.open(cx, s, Home::New);
                 }
@@ -467,6 +474,17 @@ impl Room {
     }
 }
 
+/// What can be done with a sheet: a right click opens it, and for fingers there is a button.
+fn more(ui: &mut egui::Ui, row: &egui::Response, menu: impl FnOnce(&mut egui::Ui)) {
+    if !ui::form::touch(ui.ctx()) {
+        row.context_menu(menu);
+        return;
+    }
+    let at = Rect::from_center_size(pos2(row.rect.right() - 20.0, row.rect.center().y), vec2(34.0, 34.0));
+    let mut ui = ui.new_child(egui::UiBuilder::new().id_salt(("more", row.id)).max_rect(at).layout(egui::Layout::centered_and_justified(egui::Direction::TopDown)));
+    ui::icon::menu_icon(&mut ui, Icon::More, "More", menu);
+}
+
 /// A sheet in a list: its name, and what is in it underneath.
 fn line(ui: &mut egui::Ui, on: bool, name: &str, note: &str) -> egui::Response {
     let p = palette();
@@ -474,7 +492,7 @@ fn line(ui: &mut egui::Ui, on: bool, name: &str, note: &str) -> egui::Response {
     let icon = Rect::from_center_size(pos2(r.left() + 16.0, r.center().y), vec2(16.0, 16.0));
     paint_icon(ui.painter(), icon, Icon::Music, if on { p.accent } else { p.text_weak });
     let x = r.left() + 32.0;
-    let room = r.right() - x - space::S;
+    let room = r.right() - x - if ui::form::touch(ui.ctx()) { 40.0 } else { space::S };
     paint_text(ui.painter(), pos2(x, r.top() + 14.0), name, Type::Body.font(), p.text, room);
     paint_text(ui.painter(), pos2(x, r.top() + 30.0), note, Type::Caption.font(), p.text_weak, room);
     resp.widget_info(|| egui::WidgetInfo::selected(egui::Role::ListBoxOption, true, on, name));

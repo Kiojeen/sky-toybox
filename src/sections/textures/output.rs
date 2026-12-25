@@ -290,7 +290,7 @@ impl Textures {
         }
         property_with(ui, "File name", |ui| {
             let t = &mut cx.prefs.textures.name_template;
-            let w = ui.available_width() - 32.0;
+            let w = ui.available_width() - ui::icon::icon_side(ui.ctx()) - space::S;
             ui.add(egui::TextEdit::singleline(t).desired_width(w).font(egui::FontId::monospace(Type::Caption.font().size)));
             let r = icon_button(ui, Icon::Plus, "Add a part that is filled in for each file");
             egui::Popup::menu(&r).show(|ui| {

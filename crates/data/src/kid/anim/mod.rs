@@ -216,6 +216,8 @@ impl AnimLibrary {
                 }
                 Err(e) => {
                     eprintln!("warning: failed loading animpack {pack_name}: {e:#}");
+                    // It is asked for in every frame, and will not get better.
+                    self.pack_paths.remove(pack_name);
                     return None;
                 }
             }

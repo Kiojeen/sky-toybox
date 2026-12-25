@@ -6,7 +6,6 @@ import android.content.ClipData;
 import android.content.ClipboardManager;
 import android.content.Intent;
 import android.content.pm.ApplicationInfo;
-import android.content.pm.PackageInfo;
 import android.content.pm.PackageManager;
 import android.content.pm.ResolveInfo;
 import android.database.Cursor;
@@ -17,6 +16,7 @@ import android.os.Bundle;
 import android.os.Environment;
 import android.os.Process;
 import android.provider.OpenableColumns;
+import android.view.HapticFeedbackConstants;
 import android.view.KeyEvent;
 import android.view.View;
 import android.view.ViewGroup;
@@ -247,8 +247,8 @@ public final class ToyActivity extends NativeActivity {
     }
 
     /**
-     * The installed game, if there is one: its version, then the paths of its packages. Any app may
-     * read those; the game's own data is out of reach and is not asked for.
+     * The paths of the packages that the installed game is made of, or none without the game. Any
+     * app may read those; the game's own data is out of reach and is not asked for.
      */
     static String[] installedSky() {
         ToyActivity a = here;
@@ -264,12 +264,6 @@ public final class ToyActivity extends NativeActivity {
             if (!app.packageName.startsWith("com.tgc.sky") && !app.packageName.startsWith("com.netease.sky")) {
                 continue;
             }
-            try {
-                PackageInfo is = all.getPackageInfo(app.packageName, 0);
-                out.add(app.packageName + " " + is.versionName + " " + is.getLongVersionCode());
-            } catch (PackageManager.NameNotFoundException e) {
-                continue;
-            }
             out.add(app.sourceDir);
             if (app.splitSourceDirs != null) {
                 out.addAll(Arrays.asList(app.splitSourceDirs));
@@ -277,15 +271,6 @@ public final class ToyActivity extends NativeActivity {
             break;
         }
         return out.toArray(new String[0]);
-    }
-
-    /** Free bytes where this folder is or will be. */
-    static long room(String path) {
-        File f = new File(path);
-        while (f != null && !f.exists()) {
-            f = f.getParentFile();
-        }
-        return f == null ? 0 : f.getUsableSpace();
     }
 
     static void stopFetching() {
@@ -397,6 +382,19 @@ public final class ToyActivity extends NativeActivity {
             send.setClipData(ClipData.newRawUri(null, uri));
             b.startActivity(Intent.createChooser(send.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION), null));
         })));
+    }
+
+    /** What {@code phone::Touch} has, in its order. Follows the system's setting for touch feedback. */
+    private static final int[] FEEL = {
+        HapticFeedbackConstants.VIRTUAL_KEY,
+        HapticFeedbackConstants.CLOCK_TICK,
+        HapticFeedbackConstants.LONG_PRESS,
+        HapticFeedbackConstants.CONFIRM,
+        HapticFeedbackConstants.REJECT,
+    };
+
+    static void feel(int what) {
+        run(a -> a.getWindow().getDecorView().performHapticFeedback(FEEL[what]));
     }
 
     static void copyText(String text) {

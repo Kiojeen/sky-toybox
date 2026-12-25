@@ -50,8 +50,12 @@ impl Levels {
         egui::Frame::new().inner_margin(egui::Margin::symmetric(8, 6)).show(ui, |ui| {
             search_field_id(ui, &mut self.text, "Search levels, spirits, realms", Some(egui::Id::unique("level-search")), ui.available_width());
         });
-        self.tour_row(ui, cx, stage);
-        super::level_music::card(ui, cx);
+        // On a phone the list comes first, and what is needed now and then below it.
+        let after = ui::form::flows();
+        if !after {
+            self.tour_row(ui, cx, stage);
+            super::level_music::card(ui, cx);
+        }
         if self.icons.is_none() && let Some(w) = &cx.lib.world {
             self.icons = Some(w.landmarks.iter().filter(|l| !l.icon.is_empty()).map(|l| (l.level.clone(), l.icon.clone())).collect());
         }
@@ -59,6 +63,13 @@ impl Levels {
         let now = cx.session.project.scene().level.as_ref().map(|l| l.id.clone());
         let found = self.find(&levels, cx);
         scroll_body(ui, "levels", |ui| {
+            if let Some(l) = now.as_ref().and_then(|n| levels.iter().find(|l| &l.id == n)) {
+                let what = format!("{} with everything placed in it, for Blender and other programs", l.title);
+                if icon_text_button(ui, Icon::Export, "Save this level as a 3D model\u{2026}").on_hover_text(what).clicked() {
+                    cx.act(Action::Export);
+                }
+                ui.add_space(space::XS);
+            }
             if self.text.trim().is_empty() {
                 if text_row(ui, now.is_none(), Some(Icon::Home), "No level", "studio and small sets").clicked() && now.is_some() {
                     to_studio(cx, stage);
@@ -87,9 +98,14 @@ impl Levels {
             }
             ui.add_space(space::M);
             if now.is_none() && self.text.trim().is_empty() {
-                hint(ui, "Click a level to load it, or drag it onto the view. Small sets are under Light, Background.");
+                hint(ui, if after { "Tap a level to load it. Small sets are under Light, Background." } else { "Click a level to load it, or drag it onto the view. Small sets are under Light, Background." });
             }
         });
+        if after {
+            super::level_music::card(ui, cx);
+            self.tour_row(ui, cx, stage);
+            ui.add_space(space::L);
+        }
     }
 
     /// Matches by title, folder, realm and the spirits found there, with the reason.

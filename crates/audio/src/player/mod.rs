@@ -19,6 +19,8 @@ mod bed;
 mod desk;
 mod live;
 mod output;
+#[cfg(target_os = "android")]
+mod quick;
 mod shared;
 #[cfg(test)]
 mod tests;

@@ -4,7 +4,7 @@ use super::Room;
 use super::prefs::Labels;
 use super::stand::Practice;
 use crate::core::Cx;
-use egui::{Align2, Color32, Event, Key, Painter, Pos2, Rect, Sense, Shape, Stroke, StrokeKind, pos2, vec2};
+use egui::{Align2, Color32, Event, Key, Painter, Pos2, Rect, Sense, Shape, Stroke, StrokeKind, TouchId, TouchPhase, pos2, vec2};
 use music::midi::What;
 use music::pad::{KEYS, note_name};
 use music::practice::Struck;
@@ -45,6 +45,7 @@ enum Source {
     Mouse = 1,
     Keyboard = 2,
     Midi = 4,
+    Finger = 8,
 }
 
 #[derive(Clone, Copy, Default)]
@@ -62,6 +63,8 @@ pub struct PadView {
     keys: [KeyState; KEYS],
     /// The key under the mouse while its button is down.
     mouse: Option<u8>,
+    /// Fingers that came down on the pad, and the key each is on.
+    pub(super) fingers: Vec<(TouchId, Option<u8>)>,
     /// Computer keys that are down, and what they play.
     down: Vec<(Key, u8)>,
     /// What is printed on a key of this place, once it was pressed.
@@ -76,7 +79,7 @@ pub struct PadView {
 
 impl Default for PadView {
     fn default() -> Self {
-        Self { keys: [KeyState { struck: 9.0, ..KeyState::default() }; KEYS], mouse: None, down: Vec::new(), caps: HashMap::new(), last: None, rects: Vec::new(), heard_note: None }
+        Self { keys: [KeyState { struck: 9.0, ..KeyState::default() }; KEYS], mouse: None, fingers: Vec::new(), down: Vec::new(), caps: HashMap::new(), last: None, rects: Vec::new(), heard_note: None }
     }
 }
 
@@ -174,12 +177,13 @@ impl Room {
     /// Lets go of everything, as when the window or the section goes away.
     pub fn lift_all(&mut self, cx: &Cx) {
         for key in 0..KEYS as u8 {
-            for s in [Source::Mouse, Source::Keyboard, Source::Midi] {
+            for s in [Source::Mouse, Source::Keyboard, Source::Midi, Source::Finger] {
                 self.lift(cx, s, key);
             }
         }
         self.pad.down.clear();
         self.pad.mouse = None;
+        self.pad.fingers.clear();
         if let Some(b) = &self.stand.band {
             b.hands().lift();
         }
@@ -300,6 +304,45 @@ impl Room {
         self.pad.keys.iter().any(|k| k.glow > 0.0 || k.struck < RING || k.wrong > 0.0)
     }
 
+    /// Every finger plays: several at once for a chord, and each slides from key to key.
+    fn follow_fingers(&mut self, ui: &egui::Ui, cx: &Cx, area: Rect, rects: &[Rect]) {
+        // Between two keys the nearer one is meant.
+        let reach = rects.first().map_or(0.0, |r| r.width() * GAP * 0.5 + 1.0);
+        let under = |at: Pos2| rects.iter().position(|r| r.expand(reach).contains(at)).map(|k| k as u8);
+        let touches: Vec<_> = ui.input(|i| {
+            i.events.iter().filter_map(|e| if let Event::Touch { id, phase, pos, .. } = e { Some((*id, *phase, *pos)) } else { None }).collect()
+        });
+        for (id, phase, pos) in touches {
+            let at = self.pad.fingers.iter().position(|f| f.0 == id);
+            let (n, to) = match (phase, at) {
+                (TouchPhase::Start, None) => {
+                    let free = area.contains(pos) && ui.ctx().layer_id_at(pos).is_none_or(|l| l == ui.layer_id());
+                    let Some(k) = under(pos).filter(|_| free) else { continue };
+                    self.pad.fingers.push((id, None));
+                    (self.pad.fingers.len() - 1, Some(k))
+                }
+                (TouchPhase::Start | TouchPhase::Move, Some(n)) => (n, under(pos)),
+                (TouchPhase::End | TouchPhase::Cancel, Some(n)) => (n, None),
+                (_, None) => continue,
+            };
+            let was = std::mem::replace(&mut self.pad.fingers[n].1, to);
+            if matches!(phase, TouchPhase::End | TouchPhase::Cancel) {
+                self.pad.fingers.swap_remove(n);
+            }
+            if was == to {
+                continue;
+            }
+            // Another finger may be on the same key.
+            if let Some(k) = was.filter(|k| self.pad.fingers.iter().all(|f| f.1 != Some(*k))) {
+                self.lift(cx, Source::Finger, k);
+            }
+            if let Some(k) = to {
+                phone::feel(phone::Touch::Tap);
+                self.strike(cx, Source::Finger, k, FULL);
+            }
+        }
+    }
+
     pub fn show_pad(&mut self, ui: &mut egui::Ui, cx: &mut Cx, area: Rect) {
         let p = palette();
         let pad = self.pad_now();
@@ -311,7 +354,9 @@ impl Room {
         let r = ui.interact(whole, id, Sense::click_and_drag());
         let pointer = r.interact_pointer_pos().filter(|_| r.is_pointer_button_down_on());
         let under = |at: Pos2| rects.iter().position(|r| r.contains(at)).map(|k| k as u8);
-        let now = pointer.and_then(under);
+        self.follow_fingers(ui, cx, area, &rects);
+        // egui takes the first finger for the mouse as well.
+        let now = pointer.and_then(under).filter(|_| self.pad.fingers.is_empty() && !ui.input(|i| i.any_touches()));
         if now != self.pad.mouse {
             if let Some(k) = self.pad.mouse.take() {
                 self.lift(cx, Source::Mouse, k);

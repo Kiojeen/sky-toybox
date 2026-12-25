@@ -135,7 +135,7 @@ pub fn load_source(source: &ImageSource, name: &str, kind: Option<AlphaKind>, ga
 fn image_size(path: &Path) -> Result<(u32, u32)> {
     use std::io::Read;
     let mut head = Vec::new();
-    std::fs::File::open(path).with_context(|| format!("cannot open {}", path.display()))?.take(4096).read_to_end(&mut head)?;
+    crate::files::File::open(path).with_context(|| format!("cannot open {}", path.display()))?.take(4096).read_to_end(&mut head)?;
     if head.starts_with(b"\x89PNG") && head.len() >= 24 {
         let n = |i: usize| u32::from_be_bytes([head[i], head[i + 1], head[i + 2], head[i + 3]]);
         return Ok((n(16), n(20)));
@@ -176,7 +176,7 @@ pub struct Opened {
 fn find_image(name: &str, dir: Option<&Path>, game: Option<&GameAtlases>) -> (ImageSource, (u32, u32)) {
     // The parent of a bare file name is an empty path.
     if let Some(dir) = dir.map(|d| if d.as_os_str().is_empty() { Path::new(".") } else { d })
-        && let Ok(list) = std::fs::read_dir(dir)
+        && let Ok(list) = crate::files::read_dir(dir)
     {
         let mut found: Vec<PathBuf> =
             list.flatten().map(|e| e.path()).filter(|p| is_image(p) && stem(p).eq_ignore_ascii_case(name)).collect();
@@ -212,7 +212,7 @@ pub fn open_files(paths: &[PathBuf], game: Option<&GameAtlases>) -> Opened {
     });
     let mut taken = vec![false; images.len()];
     let read = |path: &Path, out: &mut Opened| -> Option<lua::LuaAtlas> {
-        let text = match std::fs::read(path) {
+        let text = match crate::files::read(path) {
             Ok(b) => String::from_utf8_lossy(&b).into_owned(),
             Err(e) => {
                 out.errors.push(format!("cannot read {}: {e}", path.display()));
@@ -259,7 +259,7 @@ pub fn open_files(paths: &[PathBuf], game: Option<&GameAtlases>) -> Opened {
         let beside = path.with_extension("lua");
         let mut regions = Vec::new();
         if luas.is_empty()
-            && beside.is_file()
+            && crate::files::is_file(&beside)
             && let Some(atlas) = read(&beside, &mut out)
         {
             let file: Arc<str> = beside.display().to_string().into();
@@ -275,8 +275,8 @@ pub fn open_files(paths: &[PathBuf], game: Option<&GameAtlases>) -> Opened {
 pub fn read_pack_images(paths: &[PathBuf], progress: &Progress) -> (Vec<PackImage>, Vec<String>) {
     let mut files: Vec<PathBuf> = Vec::new();
     for p in paths {
-        if p.is_dir() {
-            let mut inside: Vec<PathBuf> = std::fs::read_dir(p).into_iter().flatten().flatten().map(|e| e.path()).filter(|p| is_image(p)).collect();
+        if crate::files::is_dir(p) {
+            let mut inside: Vec<PathBuf> = crate::files::read_dir(p).into_iter().flatten().flatten().map(|e| e.path()).filter(|p| is_image(p)).collect();
             inside.sort_by(|a, b| crate::game::texture::items::natural_cmp(&stem(a), &stem(b)));
             files.extend(inside);
         } else {
@@ -466,7 +466,7 @@ pub fn append_ext(path: &Path, ext: &str) -> PathBuf {
 }
 
 pub fn load_project(path: &Path, game: Option<&GameAtlases>) -> Result<Project> {
-    let text = std::fs::read_to_string(path).with_context(|| format!("cannot read {}", path.display()))?;
+    let text = crate::files::read_to_string(path).with_context(|| format!("cannot read {}", path.display()))?;
     let file: ProjectFile = serde_json::from_str(&text).with_context(|| format!("{} is not an atlas project", path.display()))?;
     if file.format != FORMAT {
         bail!("{} is not an atlas project", path.display());

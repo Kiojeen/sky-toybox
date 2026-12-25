@@ -208,7 +208,7 @@ impl Output {
                 ui.label(Type::Body.text(&job.label));
                 ui.horizontal(|ui| {
                     let f = job.progress.fraction();
-                    let w = ui.available_width() - 32.0;
+                    let w = ui.available_width() - ui::icon::icon_side(ui.ctx()) - space::S;
                     progress_bar(ui, w, (f > 0.0).then_some(f));
                     if icon_button(ui, Icon::Close, "Stop").clicked() {
                         job.cancel();

@@ -423,6 +423,13 @@ impl Stage {
     fn tool_strip(&mut self, ui: &mut egui::Ui, rect: Rect, cx: &mut Cx, may_go: bool) {
         let keys = cx.prefs.keys.clone();
         let mut walk = false;
+        let small = ui::Form::now(ui.ctx()).is_small();
+        // Dressing a kid on a phone, one looks and walks. What moves things is in World, and here
+        // while joints are posed.
+        let few = small && self.few_tools && may_go;
+        if few {
+            self.tool = Tool::Select;
+        }
         egui::Area::new(egui::Id::unique("stage-tools"))
             .order(egui::Order::Middle)
             .fixed_pos(rect.left_top() + vec2(space::S, space::S))
@@ -431,8 +438,8 @@ impl Stage {
                 floating_frame().show(ui, |ui| {
                     ui.horizontal(|ui| {
                         // The larger faces of a phone's buttons need the gaps' room.
-                        ui.spacing_mut().item_spacing.x = if ui::Form::now(ui.ctx()).is_small() { 0.0 } else { 2.0 };
-                        for t in Tool::ALL {
+                        ui.spacing_mut().item_spacing.x = if small { 0.0 } else { 2.0 };
+                        for t in Tool::ALL.into_iter().filter(|_| !few) {
                             // Joints have one size.
                             if t == Tool::Size && !may_go {
                                 continue;
@@ -443,7 +450,11 @@ impl Stage {
                                 self.fly = false;
                             }
                         }
-                        ui.separator();
+                        // Lines between them would cost a phone the room of a button.
+                        let line = |ui: &mut egui::Ui| if !small {
+                            ui.separator();
+                        };
+                        line(ui);
                         if may_go {
                             if icon_toggle(ui, self.walk.is_some(), Icon::Walk, &format!("Walk and fly as the kid ({})", keys.walk)).clicked() {
                                 walk = true;
@@ -451,9 +462,9 @@ impl Stage {
                             if icon_toggle(ui, self.fly, Icon::Fly, &format!("Fly the camera alone with W A S D, Q and E; the kid stays where it is ({})", keys.fly)).clicked() {
                                 self.fly = !self.fly;
                             }
-                            ui.separator();
+                            line(ui);
                         }
-                        if may_go {
+                        if may_go && !few {
                             let grid = &mut cx.prefs.grid;
                             if icon_toggle(ui, *grid, Icon::Magnet, "Keep to a grid: things move and turn in steps. Hold Ctrl for the opposite").clicked() {
                                 *grid = !*grid;

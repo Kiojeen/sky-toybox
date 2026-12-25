@@ -385,7 +385,7 @@ pub fn read_volume(bytes: &[u8]) -> Option<(u32, Vec<u8>)> {
 
 /// The game's cloud erosion noise, if the install has it.
 pub fn load_noise(assets: &std::path::Path) -> Option<(u32, Vec<u8>)> {
-    let bytes = std::fs::read(assets.join("initial/Data/Tex3D/CloudNoise.vol")).ok()?;
+    let bytes = data::files::read(assets.join("initial/Data/Tex3D/CloudNoise.vol")).ok()?;
     read_volume(&bytes)
 }
 

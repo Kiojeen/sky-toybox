@@ -153,6 +153,11 @@ fn preferences(app: &mut App, ui: &mut egui::Ui) {
             if let Some(p) = pick::chosen(&mut app.shell.prefs_ui.folder) {
                 app.prefs.export_dir = Some(p);
             }
+            if phone::HERE {
+                section_label(ui, "Touch");
+                toggle_row(ui, "Vibrate", &mut app.prefs.haptics);
+                hint(ui, "A short tap for buttons, sliders and the keys of the pad. The phone's own setting for touch vibration has the last word.");
+            }
             section_label(ui, "Walking and flying");
             toggle_row(ui, "Endless flaps", &mut app.prefs.endless_flaps);
             hint(ui, "The cape's light never runs out, so the kid can flap and dive for as long as it likes.");

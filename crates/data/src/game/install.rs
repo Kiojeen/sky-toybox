@@ -27,14 +27,14 @@ const STUB_LEVEL_BYTES: u64 = 8 * 1024;
 /// Returns `<install>/data/assets` for an install root, a `data` folder or the
 /// assets folder itself. Paths that match none of these get `<path>/data/assets`.
 pub fn assets_dir(root: &Path) -> PathBuf {
-    if root.join("initial").is_dir() {
+    if crate::files::is_dir(root.join("initial")) {
         return root.to_path_buf();
     }
     let via_data = root.join("data").join("assets");
-    if via_data.is_dir() {
+    if crate::files::is_dir(&via_data) {
         return via_data;
     }
-    if root.join("assets").join("initial").is_dir() {
+    if crate::files::is_dir(root.join("assets").join("initial")) {
         return root.join("assets");
     }
     via_data
@@ -48,8 +48,8 @@ pub fn resolve_assets_dir(root: &Path) -> PathBuf {
 /// True when `root` (an install, its `data` folder or `data/assets`) holds Sky's assets.
 pub fn looks_like_sky_assets(root: &Path) -> bool {
     let assets = assets_dir(root);
-    let found = ASSET_MARKERS.iter().filter(|m| assets.join(m).is_dir()).count();
-    found >= 4 && assets.join("initial").join("Data").is_dir()
+    let found = ASSET_MARKERS.iter().filter(|m| crate::files::is_dir(assets.join(m))).count();
+    found >= 4 && crate::files::is_dir(assets.join("initial").join("Data"))
 }
 
 /// The install root for a folder the user picked: `.../data/assets` and `.../data`
@@ -65,7 +65,7 @@ pub fn resolve_install_root(chosen: &Path) -> PathBuf {
             return install.to_path_buf();
         }
         if name(chosen).as_deref() == Some("data")
-            && chosen.join("assets").is_dir()
+            && crate::files::is_dir(chosen.join("assets"))
             && let Some(install) = chosen.parent()
         {
             return install.to_path_buf();
@@ -76,7 +76,7 @@ pub fn resolve_install_root(chosen: &Path) -> PathBuf {
 
 /// Extra Steam library roots listed in `<steam>/steamapps/libraryfolders.vdf`.
 pub fn steam_library_folders(steam_root: &Path) -> Vec<PathBuf> {
-    let Ok(text) = std::fs::read_to_string(steam_root.join("steamapps/libraryfolders.vdf")) else {
+    let Ok(text) = crate::files::read_to_string(steam_root.join("steamapps/libraryfolders.vdf")) else {
         return Vec::new();
     };
     text.lines()
@@ -98,7 +98,10 @@ pub fn default_install_candidates() -> Vec<PathBuf> {
 
     // Explicit override, mostly for tests and unusual installs.
     if let Some(p) = env("SKY_PATH") {
-        out.push(p);
+        // A folder with the packages of the Android version works as well.
+        let packages = super::apk::packages_in(&p);
+        let packed = if packages.is_empty() { None } else { super::apk::mount(&packages).inspect_err(|e| eprintln!("{e:#}")).ok() };
+        out.push(packed.unwrap_or(p));
     }
 
     let mut steam_roots = Vec::new();
@@ -293,12 +296,12 @@ pub fn strip_mesh_suffixes(mut stem: &str) -> &str {
 fn index_files(root: &Path, meshes: &mut HashMap<String, PathBuf>, images: &mut HashMap<String, PathBuf>) {
     let mut stack = vec![root.to_path_buf()];
     while let Some(dir) = stack.pop() {
-        let Ok(entries) = std::fs::read_dir(&dir) else {
+        let Ok(entries) = crate::files::read_dir(&dir) else {
             continue;
         };
         for entry in entries.flatten() {
             let path = entry.path();
-            if path.is_dir() {
+            if crate::files::is_dir(&path) {
                 stack.push(path);
                 continue;
             }
@@ -322,7 +325,7 @@ fn index_files(root: &Path, meshes: &mut HashMap<String, PathBuf>, images: &mut 
 
 /// Reads `resource "<kind>" "Name" { source = "File.fbx", ... }` lines.
 pub fn lua_sources(path: &Path, kind: &str) -> HashMap<String, String> {
-    let Ok(text) = std::fs::read_to_string(path) else {
+    let Ok(text) = crate::files::read_to_string(path) else {
         return HashMap::new();
     };
     parse_lua_sources(&text, kind)
@@ -351,11 +354,11 @@ fn parse_lua_sources(text: &str, kind: &str) -> HashMap<String, String> {
 /// Every playable level under `assets/*/Data/Levels`, sorted by realm then name.
 pub fn discover_levels(assets: &Path) -> Vec<LevelInfo> {
     let mut levels = Vec::new();
-    let Ok(packs) = std::fs::read_dir(assets) else {
+    let Ok(packs) = crate::files::read_dir(assets) else {
         return levels;
     };
     for pack in packs.flatten() {
-        let Ok(dirs) = std::fs::read_dir(pack.path().join("Data/Levels")) else {
+        let Ok(dirs) = crate::files::read_dir(pack.path().join("Data/Levels")) else {
             continue;
         };
         for dir in dirs.flatten() {
@@ -364,7 +367,7 @@ pub fn discover_levels(assets: &Path) -> Vec<LevelInfo> {
                 continue;
             };
             let bin = path.join("Objects.level.bin");
-            let big_enough = std::fs::metadata(&bin).is_ok_and(|m| m.is_file() && m.len() > STUB_LEVEL_BYTES);
+            let big_enough = crate::files::metadata(&bin).is_ok_and(|m| m.is_file() && m.len() > STUB_LEVEL_BYTES);
             if !big_enough || is_hidden_level(&id) {
                 continue;
             }

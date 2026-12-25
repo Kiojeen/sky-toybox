@@ -302,17 +302,17 @@ pub fn collect<'a>(scan: &Scan<'a>, level: &str) -> Vec<Sighting> {
 fn mesh_file(packs: &[PathBuf], name: &str) -> Option<PathBuf> {
     const SUFFIXES: [&str; 5] = ["", "_CompOcc", "_ZipPos", "_StripNorm", "_StripUv3"];
     let files = packs.iter().flat_map(|dir| SUFFIXES.iter().map(move |s| dir.join(format!("{name}{s}.mesh"))));
-    files.into_iter().find(|p| p.is_file())
+    files.into_iter().find(|p| crate::files::is_file(&p))
 }
 
 /// Every listed creature this install has a mesh for.
 pub fn build(assets: &Path, packs: &[AnimPackInfo], sightings: &[Sighting]) -> Vec<Creature> {
-    let mut dirs: Vec<PathBuf> = std::fs::read_dir(assets)
+    let mut dirs: Vec<PathBuf> = crate::files::read_dir(assets)
         .into_iter()
         .flatten()
         .flatten()
         .map(|e| e.path().join("Data/Meshes/Bin"))
-        .filter(|d| d.is_dir())
+        .filter(|d| crate::files::is_dir(&d))
         .collect();
     // The base pack wins, as it does in the install index.
     dirs.sort_by_key(|d| (!d.starts_with(assets.join("initial")), d.clone()));

@@ -69,7 +69,7 @@ pub struct FevFile {
 
 impl FevFile {
     pub fn open(path: &Path) -> Result<Self> {
-        let f = std::fs::File::open(path).with_context(|| format!("opening {}", path.display()))?;
+        let f = data::files::File::open(path).with_context(|| format!("opening {}", path.display()))?;
         Self::read(&mut BufReader::with_capacity(16 << 10, f))
     }
 
@@ -164,7 +164,7 @@ fn read_fsb<R: Read + Seek>(r: &mut R, snd: &Chunk) -> Result<FsbInFile> {
 
 /// Reads `size` bytes at `offset` of a file.
 pub fn read_range(path: &Path, offset: u64, size: u64) -> Result<Vec<u8>> {
-    let mut f = std::fs::File::open(path).with_context(|| format!("opening {}", path.display()))?;
+    let mut f = data::files::File::open(path).with_context(|| format!("opening {}", path.display()))?;
     let len = f.metadata()?.len();
     if offset.checked_add(size).is_none_or(|end| end > len) {
         bail!("sound data runs past the end of {}", path.display());

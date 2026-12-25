@@ -1,6 +1,6 @@
 //! Systems with windows and files of their own: nothing to do.
 
-use super::{From, Installed};
+use super::{From, Touch};
 use std::path::{Path, PathBuf};
 
 pub fn keyboard(_show: bool) {}
@@ -15,12 +15,8 @@ pub fn fetch_folder(_from: From, _to: &Path, _step: &mut dyn FnMut(u64, u64) -> 
     Ok(false)
 }
 
-pub fn installed_sky() -> Option<Installed> {
-    None
-}
-
-pub fn room(_folder: &Path) -> Option<u64> {
-    None
+pub fn installed_sky() -> Vec<PathBuf> {
+    Vec::new()
 }
 
 pub fn own_folder() -> Option<PathBuf> {
@@ -30,6 +26,8 @@ pub fn own_folder() -> Option<PathBuf> {
 pub fn share(_file: &Path) {}
 
 pub fn announce(_file: &Path) {}
+
+pub fn feel(_what: Touch) {}
 
 pub fn copy_text(_text: &str) {}
 

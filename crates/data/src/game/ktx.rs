@@ -171,7 +171,7 @@ pub struct Upload {
 }
 
 pub fn load(path: &Path) -> Result<KtxImage> {
-    let bytes = std::fs::read(path).with_context(|| format!("reading {}", path.display()))?;
+    let bytes = crate::files::read(path).with_context(|| format!("reading {}", path.display()))?;
     parse(&bytes).with_context(|| format!("decoding {}", path.display()))
 }
 
@@ -406,7 +406,7 @@ pub struct DecodedImage {
 }
 
 pub fn load_ktx_file(path: &Path) -> Result<DecodedImage> {
-    let bytes = std::fs::read(path).with_context(|| format!("failed to read KTX file {}", path.display()))?;
+    let bytes = crate::files::read(path).with_context(|| format!("failed to read KTX file {}", path.display()))?;
     decode_ktx_bytes(&bytes).with_context(|| format!("failed to decode KTX file {}", path.display()))
 }
 

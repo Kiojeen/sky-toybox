@@ -206,15 +206,15 @@ pub struct SoundNames {
 pub fn load_listing(root: &Path) -> Result<Vec<SoundInfo>> {
     let fmod = assets_dir(root).join("initial/Data/Audio/Fmod");
     let mut names = Vec::new();
-    let folders = std::fs::read_dir(&fmod).context("no FMOD folder")?;
+    let folders = crate::files::read_dir(&fmod).context("no FMOD folder")?;
     for folder in folders.flatten().map(|e| e.path()) {
-        let files = std::fs::read_dir(&folder).into_iter().flatten().flatten().map(|e| e.path());
+        let files = crate::files::read_dir(&folder).into_iter().flatten().flatten().map(|e| e.path());
         names.extend(files.chain([folder]).filter(|p| p.to_string_lossy().ends_with(".strings.bank")));
     }
     names.sort();
     for path in names {
         // The other banks of this name are FMOD's binary form, which `audio` reads.
-        let sounds = std::fs::read(path).ok().and_then(|b| String::from_utf8(b).ok()).map(|t| parse_listing(&t));
+        let sounds = crate::files::read(path).ok().and_then(|b| String::from_utf8(b).ok()).map(|t| parse_listing(&t));
         if let Some(sounds) = sounds.filter(|s| !s.is_empty()) {
             return Ok(sounds);
         }

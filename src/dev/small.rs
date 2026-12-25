@@ -5,7 +5,72 @@ use crate::core::{Action, Section};
 
 /// In points, at the size a phone's interface starts with: a phone upright and sideways, a small
 /// tablet upright, a tablet.
-pub const SIZES: [(&str, [f32; 2]); 4] = [("tall", [343.0, 744.0]), ("low", [744.0, 343.0]), ("tablet-tall", [667.0, 1066.0]), ("tablet", [1066.0, 667.0])];
+pub const SIZES: [(&str, [f32; 2]); 4] = [("tall", [320.0, 660.0]), ("low", [660.0, 310.0]), ("tablet-tall", [667.0, 1066.0]), ("tablet", [1066.0, 667.0])];
+
+/// Has the window know that fingers are used.
+fn touch(w: &mut Window) {
+    for phase in [egui::TouchPhase::Start, egui::TouchPhase::End] {
+        w.event(egui::Event::Touch { device_id: egui::TouchDeviceId(1), id: egui::TouchId(1), phase, pos: egui::pos2(1.0, 1.0), force: None });
+        w.frame();
+    }
+}
+
+/// One finger down at `from`, over to `to` and up, as Android and the window library tell it.
+fn swipe(w: &mut Window, from: egui::Pos2, to: egui::Pos2) {
+    let finger = |phase, pos| egui::Event::Touch { device_id: egui::TouchDeviceId(1), id: egui::TouchId(1), phase, pos, force: None };
+    let button = |pos, pressed| egui::Event::PointerButton { pos, button: egui::PointerButton::Primary, pressed, modifiers: egui::Modifiers::NONE };
+    w.queue(finger(egui::TouchPhase::Start, from));
+    w.queue(egui::Event::PointerMoved(from));
+    w.queue(button(from, true));
+    w.frame();
+    for i in 1..=10 {
+        let at = from + (to - from) * (i as f32 / 10.0);
+        w.queue(finger(egui::TouchPhase::Move, at));
+        w.queue(egui::Event::PointerMoved(at));
+        w.frame();
+    }
+    w.queue(finger(egui::TouchPhase::End, to));
+    w.queue(button(to, false));
+    w.queue(egui::Event::PointerGone);
+    w.frames(4);
+}
+
+/// A swipe that begins on something to tap scrolls the list, and taps nothing.
+#[test]
+fn a_finger_scrolls_the_lists() {
+    let Some(mut w) = Window::open("small-scroll", SIZES[0].1) else { return };
+    touch(&mut w);
+    w.app.actions.push(Action::Go(Section::World));
+    w.settle();
+    let level = w.app.session.project.scene().level.clone();
+    let row = w.find("No level").expect("the first row");
+    swipe(&mut w, row, row - egui::vec2(0.0, 160.0));
+    let now = w.find("No level");
+    assert!(now.is_none_or(|n| n.y < row.y - 100.0), "from {row:?} to {now:?}");
+    assert_eq!(w.app.session.project.scene().level, level, "the swipe opened a level");
+
+    // The closet begins with buttons and goes on with tiles.
+    w.app.actions.push(Action::Go(Section::Avatar));
+    w.settle();
+    let tile = w.find("Capes").expect("a kind of clothes");
+    swipe(&mut w, tile, tile - egui::vec2(0.0, 120.0));
+    let now = w.find("Capes");
+    assert!(now.is_none_or(|n| n.y < tile.y - 80.0), "from {tile:?} to {now:?}");
+}
+
+/// What the export window is for can be reached on a phone, both ways up.
+#[test]
+fn the_button_of_a_dialog_stays_in_sight() {
+    for (name, size) in &SIZES[..2] {
+        let Some(mut w) = Window::open("small-export", *size) else { return };
+        touch(&mut w);
+        w.app.actions.push(Action::Go(Section::Avatar));
+        w.app.actions.push(Action::Export);
+        w.settle();
+        let at = w.find("Choose where to save").unwrap_or_else(|| panic!("no button, {name}"));
+        assert!(at.y < size[1] - 15.0 && at.x < size[0], "{name}: the button is at {at:?}");
+    }
+}
 
 /// Pictures of every section at every size, to look at: `TOYBOX_SHOT_DIR`.
 #[test]
@@ -18,6 +83,7 @@ fn pictures_of_small_screens() {
         }
         let Some(mut w) = Window::open("small", size) else { return };
         w.ctx.set_pixels_per_point(2.0);
+        touch(&mut w);
         w.settle();
         for s in Section::ALL {
             w.app.actions.push(Action::Go(s));
@@ -43,6 +109,7 @@ fn pictures_of_every_panel_on_a_phone() {
         }
         let Some(mut w) = Window::open("small-panels", *size) else { return };
         w.ctx.set_pixels_per_point(1.5);
+        touch(&mut w);
         w.settle();
         let open = [
             (Section::Film, Action::ExampleFilm(Example::Travellers)),

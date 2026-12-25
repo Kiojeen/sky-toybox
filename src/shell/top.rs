@@ -38,7 +38,7 @@ pub fn show(app: &mut App, ui: &mut egui::Ui) {
     if left.width() < MENUS || small {
         ui.spacing_mut().item_spacing.x = 0.0;
         if small {
-            ui::icon::menu_icon(&mut ui, Icon::Menu, "Menu", |ui| menus(ui, app, &ctx));
+            ui::icon::menu_icon(&mut ui, Icon::Menu, "Menu", |ui| short_menu(ui, app, &ctx));
         } else {
             ui.menu_button("Menu", |ui| menus(ui, app, &ctx));
             return;
@@ -165,7 +165,8 @@ fn scenes(ui: &mut egui::Ui, app: &mut App) {
 fn search_button(ui: &mut egui::Ui, app: &mut App) {
     let p = palette();
     let wide = ui.available_width() > 900.0;
-    let size = vec2(if wide { 220.0 } else { 28.0 }, 26.0);
+    let side = ui::icon::icon_side(ui.ctx());
+    let size = if wide { vec2(220.0, 26.0) } else { vec2(side.max(28.0), side.max(26.0)) };
     let (r, resp) = ui.allocate_exact_size(size, Sense::click());
     resp.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, "Search"));
     let edge = if resp.hovered() || resp.has_focus() { p.focus } else { p.hairline };
@@ -188,6 +189,52 @@ fn entry(ui: &mut egui::Ui, text: impl Into<String>, keys: &str) -> bool {
         ui.close();
     }
     hit
+}
+
+/// The menu of a phone: one list to tap in, of what a finger has no other way to.
+fn short_menu(ui: &mut egui::Ui, app: &mut App, ctx: &egui::Context) {
+    let section = app.section;
+    let guide = super::guide::here(app).id;
+    ui.spacing_mut().button_padding.y = 8.0;
+    ui.spacing_mut().item_spacing.y = 0.0;
+    ui.style_mut().visuals.widgets.inactive.bg_stroke = Stroke::NONE;
+    ui.style_mut().visuals.widgets.inactive.weak_bg_fill = egui::Color32::TRANSPARENT;
+    ui.set_max_width(250.0);
+    name(ui, app);
+    ui.add_space(space::XS);
+    let mut act = |ui: &mut egui::Ui, icon: Icon, text: &str, a: Action| {
+        let b = Button::new(format!("       {text}")).min_size(vec2(230.0, 36.0));
+        let r = ui.add(b);
+        paint_icon(ui.painter(), Rect::from_center_size(pos2(r.rect.left() + 18.0, r.rect.center().y), vec2(16.0, 16.0)), icon, palette().text_weak);
+        if r.clicked() {
+            app.actions.push(a);
+            ui.close();
+        }
+    };
+    act(ui, Icon::New, "New project", Action::NewProject);
+    act(ui, Icon::Open, "Open\u{2026}", Action::OpenDialog);
+    act(ui, Icon::Save, "Save", Action::Save { as_new: false });
+    act(ui, Icon::Copy, "Save as\u{2026}", Action::Save { as_new: true });
+    if section != Section::Home {
+        act(ui, Icon::Export, "Export\u{2026}", Action::Export);
+    }
+    if section.uses_stage() {
+        act(ui, Icon::Eye, "Only the view", Action::HideUi);
+    }
+    act(ui, Icon::Help, "How this section works", Action::Guide(guide));
+    if !app.prefs.recent.is_empty() {
+        ui.menu_button("Recent projects", |ui| {
+            for path in &app.prefs.recent {
+                let name = path.file_stem().unwrap_or_default().to_string_lossy();
+                if ui.add(Button::new(name).min_size(vec2(200.0, 36.0))).clicked() {
+                    app.actions.push(Action::Open(path.clone()));
+                    ui.close();
+                }
+            }
+        });
+    }
+    ui.menu_button("View", |ui| app.with_cx(ctx, 0.0, |cx, stage, sections, _| sections.get(section).view_menu(ui, cx, stage)));
+    ui.menu_button("Example films", |ui| film_examples::entries(ui, &mut |a| app.actions.push(a)));
 }
 
 fn menus(ui: &mut egui::Ui, app: &mut App, ctx: &egui::Context) {

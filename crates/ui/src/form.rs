@@ -42,6 +42,35 @@ pub fn touch(ctx: &egui::Context) -> bool {
     phone::HERE || ctx.input(|i| i.has_touch_screen())
 }
 
+/// What rows and tiles of a list take. A mouse can drag them into the view; a finger that moves
+/// over them scrolls the list, which egui leaves to a widget that takes drags.
+pub fn row_sense(ctx: &egui::Context) -> egui::Sense {
+    if touch(ctx) { egui::Sense::click() } else { egui::Sense::click_and_drag() }
+}
+
+thread_local!(static FLOWS: std::cell::Cell<bool> = const { std::cell::Cell::new(false) });
+
+/// Whether the panel being drawn scrolls as a whole, so that what is in it has no scroll area of
+/// its own.
+pub fn flows() -> bool {
+    FLOWS.get()
+}
+
+/// Draws `add` in one scroll area with everything in it: on a phone, search and filters above a
+/// list would leave no room for the list itself.
+pub fn flowing<R>(ui: &mut egui::Ui, salt: impl std::hash::Hash + std::fmt::Debug, add: impl FnOnce(&mut egui::Ui) -> R) -> R {
+    egui::ScrollArea::vertical()
+        .id_salt(salt)
+        .auto_shrink(false)
+        .show(ui, |ui| {
+            let before = FLOWS.replace(true);
+            let r = add(ui);
+            FLOWS.set(before);
+            r
+        })
+        .inner
+}
+
 /// A row of buttons. On a phone it slides sideways, since a finger's buttons rarely all fit.
 pub fn bar<R>(ui: &mut egui::Ui, salt: &str, add: impl FnOnce(&mut egui::Ui) -> R) -> R {
     if !Form::now(ui.ctx()).is_small() {
@@ -71,15 +100,33 @@ pub fn buttons<R>(ui: &mut egui::Ui, add: impl FnOnce(&mut egui::Ui) -> R) -> R 
 /// A question in the middle of the window, `width` wide or as wide as a phone allows. What does
 /// not fit in the height scrolls.
 pub fn dialog<R>(ctx: &egui::Context, id: &str, width: f32, add: impl FnOnce(&mut egui::Ui) -> R) -> egui::ModalResponse<R> {
+    dialog_with(ctx, id, width, add, |_, r| r)
+}
+
+/// A [`dialog`] with the button it is for: on a phone `foot` stays in sight below what scrolls. It
+/// gets what `add` returned.
+pub fn dialog_with<A, R>(ctx: &egui::Context, id: &str, width: f32, add: impl FnOnce(&mut egui::Ui) -> A, foot: impl FnOnce(&mut egui::Ui, A) -> R) -> egui::ModalResponse<R> {
     let frame = crate::widgets::dialog_frame();
     let room = ctx.content_rect().size() - frame.total_margin().sum() - egui::Vec2::splat(16.0);
     egui::Modal::new(egui::Id::unique(id)).frame(frame).show(ctx, |ui| {
         ui.set_width(width.min(room.x));
         if !Form::now(ctx).is_small() {
-            return add(ui);
+            let a = add(ui);
+            return foot(ui, a);
         }
         ui.set_max_height(room.y);
-        egui::ScrollArea::vertical().max_height(room.y).show(ui, add).inner
+        // As tall as the foot was in the last frame.
+        let id = ui.scope_id().with("foot");
+        let low: f32 = ui.data(|d| d.get_temp(id)).unwrap_or(0.0);
+        let a = egui::ScrollArea::vertical().max_height((room.y - low).max(80.0)).show(ui, add).inner;
+        let top = ui.cursor().top();
+        let r = foot(ui, a);
+        let used = (ui.min_rect().bottom() - top).max(0.0);
+        if (used - low).abs() > 0.5 {
+            ui.data_mut(|d| d.insert_temp(id, used));
+            ui.ctx().request_repaint();
+        }
+        r
     })
 }
 

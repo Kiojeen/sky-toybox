@@ -21,7 +21,7 @@ pub fn resources_dir(root: &Path) -> PathBuf {
 /// Reads a JSON list. Entries that do not fit `T` are dropped one by one, so a single odd row in a
 /// future patch does not lose the table. Fails when the file is missing or is not a list.
 pub fn read_list<T: DeserializeOwned>(path: &Path) -> Result<Vec<T>> {
-    let bytes = std::fs::read(path).with_context(|| format!("cannot read {}", file_label(path)))?;
+    let bytes = crate::files::read(path).with_context(|| format!("cannot read {}", file_label(path)))?;
     parse_list(&bytes).with_context(|| format!("cannot parse {}", file_label(path)))
 }
 

@@ -23,11 +23,11 @@ impl Room {
         }
         if self.stand.practice == Practice::Listen {
             if self.desk.sheet().count() == 0 {
-                cx.notes.info("There is nothing to play yet. Record something with R, or open one of the sheets on the left");
+                cx.notes.info(if ui::form::touch(cx.ctx) { "There is nothing to play yet. Record something with the red button, or open one under Sheets" } else { "There is nothing to play yet. Record something with R, or open one of the sheets on the left" });
                 return;
             }
         } else if self.desk.now().notes.is_empty() {
-            cx.notes.info("This layer has no notes to practise. Choose another one beside the timeline");
+            cx.notes.info("This layer has no notes to practise. Choose another one in the Timeline panel");
             return;
         }
         self.wait = Some(Wait::Play);

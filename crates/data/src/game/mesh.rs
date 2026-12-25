@@ -15,7 +15,7 @@
 //!   from `0x4e`: name (64), scale (vec3 + pad), rotation (quat xyzw), position (vec3).
 //! * After the markers: u32, u32 compressed size, u32 decompressed size, the LZ4 block.
 //! * After the block (skinned meshes): the skeleton tail, laid out like an `.animpack`:
-//!   u32 bone count at `0x44`, then 132 bytes per bone from `0x55`: name (64),
+//!   u32 version, u32 bone count at `0x44`, then 132 bytes per bone from [`bones_start`]: name (64),
 //!   inverse bind matrix (16 f32, column major), i32 parent + 1 (0 = root).
 
 use anyhow::{Context, Result, bail};
@@ -29,7 +29,27 @@ const MARKER_LEN: usize = 112;
 /// Start of vertex data in the decompressed LOD block.
 const LOD_HEADER_LEN: usize = 0xb3;
 const BONE_LEN: usize = 132;
-const BONES_START: usize = 0x55;
+
+/// Where the bones begin in a skeleton tail or an `.animpack`. Version 11 has them at `0x55`.
+/// Version 13, which came with 0.35.6 on Android, has four more bytes in front of them.
+pub(crate) fn bones_start(bytes: &[u8]) -> usize {
+    match bytes.get(..4) {
+        Some(v) if u32::from_le_bytes([v[0], v[1], v[2], v[3]]) > 11 => 0x59,
+        _ => 0x55,
+    }
+}
+
+/// The skeleton that clothes, hair and masks share.
+const SHARED_SKELETON: &str = "CharSkyKid_Skeleton.animpack";
+/// Bytes of a bone that leaves its place to [`SHARED_SKELETON`]: only the name and the parent.
+const SHORT_BONE_LEN: usize = 68;
+
+/// Whether the bones of a skeleton tail are the short ones. Version 13 says at `0x55` how many are.
+fn has_short_bones(tail: &[u8]) -> bool {
+    let at = |o: usize| tail.get(o..o + 4).map(|v| u32::from_le_bytes([v[0], v[1], v[2], v[3]]));
+    bones_start(tail) == 0x59 && at(0x44).is_some_and(|n| n > 0 && at(0x55) == Some(n))
+}
+
 /// No mesh in the game decompresses to anywhere near this.
 const MAX_DECOMPRESSED: usize = 256 << 20;
 
@@ -232,8 +252,34 @@ impl Buf<'_> {
 }
 
 pub fn load(path: &Path) -> Result<Mesh> {
-    let bytes = std::fs::read(path).with_context(|| format!("reading {}", path.display()))?;
-    parse(&bytes).with_context(|| format!("parsing {}", path.display()))
+    let bytes = crate::files::read(path).with_context(|| format!("reading {}", path.display()))?;
+    let mut mesh = parse(&bytes).with_context(|| format!("parsing {}", path.display()))?;
+    if has_short_bones(&mesh.skeleton_tail) {
+        let shared = shared_skeleton(path).with_context(|| format!("no skeleton for {}", path.display()))?;
+        place_bones(&mut mesh.bones, &shared).with_context(|| format!("the skeleton of {}", path.display()))?;
+    }
+    Ok(mesh)
+}
+
+/// The bones of [`SHARED_SKELETON`], from beside the mesh or from the part of the game that has the
+/// kid's own things.
+fn shared_skeleton(mesh: &Path) -> Result<Vec<Bone>> {
+    let beside = mesh.with_file_name(SHARED_SKELETON);
+    let bytes = crate::files::read(&beside).or_else(|e| {
+        // `assets/<part>/Data/Meshes/Bin/<mesh>`
+        let first = mesh.ancestors().nth(5).map(|a| a.join("initial/Data/Meshes/Bin").join(SHARED_SKELETON));
+        first.map_or(Err(e), crate::files::read)
+    })?;
+    read_bones(&bytes)
+}
+
+/// Gives bones without a place the one of the bone with the same name.
+fn place_bones(bones: &mut [Bone], shared: &[Bone]) -> Result<()> {
+    for b in bones {
+        let s = shared.iter().find(|s| s.name == b.name).with_context(|| format!("has no bone {}", b.name))?;
+        b.inv_bind = s.inv_bind;
+    }
+    Ok(())
 }
 
 /// Sky Kid Studio's entry point: [`load`] flattened into a [`GameMesh`].
@@ -267,25 +313,31 @@ fn read_markers(file: &Buf, count: usize) -> Result<Vec<MeshMarker>> {
     Ok(markers)
 }
 
-/// Bones from the skeleton tail. A tail too short for its bone count yields no bones.
+/// Bones from the skeleton tail or an `.animpack`. A tail too short for its bone count yields no
+/// bones. Short bones have no place yet: see [`place_bones`].
 fn read_bones(tail: &[u8]) -> Result<Vec<Bone>> {
     let t = Buf(tail);
-    if tail.len() < BONES_START {
+    let start = bones_start(tail);
+    if tail.len() < start {
         return Ok(Vec::new());
     }
     let count = t.u32(0x44)? as usize;
-    let fits = count.checked_mul(BONE_LEN).and_then(|n| n.checked_add(BONES_START)).is_some_and(|n| n <= tail.len());
+    let short = has_short_bones(tail);
+    let len = if short { SHORT_BONE_LEN } else { BONE_LEN };
+    let fits = count.checked_mul(len).and_then(|n| n.checked_add(start)).is_some_and(|n| n <= tail.len());
     if !fits {
         return Ok(Vec::new());
     }
     let mut bones = Vec::with_capacity(count);
     for i in 0..count {
-        let b = BONES_START + i * BONE_LEN;
-        let mut cols = [0.0f32; 16];
-        for (k, c) in cols.iter_mut().enumerate() {
-            *c = t.f32(b + 64 + k * 4)?;
+        let b = start + i * len;
+        let mut cols = Mat4::IDENTITY.to_cols_array();
+        if !short {
+            for (k, c) in cols.iter_mut().enumerate() {
+                *c = t.f32(b + 64 + k * 4)?;
+            }
         }
-        let parent = t.i32(b + 128)?;
+        let parent = t.i32(b + len - 4)?;
         bones.push(Bone {
             name: t.cstr(b, 64)?,
             parent: (parent > 0).then(|| (parent - 1) as usize),
@@ -589,7 +641,7 @@ mod tests {
     }
 
     fn skeleton_tail(bones: &[(&str, i32)]) -> Vec<u8> {
-        let mut t = vec![0u8; BONES_START];
+        let mut t = vec![0u8; bones_start(&[])];
         t[0x44..0x48].copy_from_slice(&(bones.len() as u32).to_le_bytes());
         for (name, parent) in bones {
             let mut rec = vec![0u8; BONE_LEN];
@@ -615,6 +667,47 @@ mod tests {
         let sky = GameMesh::from(m);
         assert!((sky.ao[2] - 42.0 / 255.0).abs() < 1e-6);
         assert_eq!(sky.uv0[0], Vec2::new(0.5, 0.25));
+    }
+
+    #[test]
+    fn newer_skeletons_begin_later() {
+        let mut tail = skeleton_tail(&[("Root", 0), ("Spine", 1)]);
+        tail[0] = 13;
+        tail.splice(0x55..0x55, [0; 4]);
+        let m = parse_mesh_bytes(&wrap_lod(&triangle_lod(true), true, &tail)).expect("parse");
+        assert_eq!((m.bones[1].name.as_str(), m.bones[1].parent), ("Spine", Some(0)));
+    }
+
+    /// Clothes of 0.35.6 on Android name their bones and leave the places to the kid's skeleton.
+    #[test]
+    fn short_bones_take_their_places_from_the_shared_skeleton() {
+        let shared = skeleton_tail(&[("Root", 0), ("Spine", 1), ("Head", 2)]);
+        let mut tail = vec![0u8; 0x59];
+        tail[0] = 13;
+        tail[0x44] = 2;
+        tail[0x55] = 2;
+        for (name, parent) in [("Head", 0i32), ("Spine", 1)] {
+            let mut rec = vec![0u8; SHORT_BONE_LEN];
+            rec[..name.len()].copy_from_slice(name.as_bytes());
+            rec[64..].copy_from_slice(&parent.to_le_bytes());
+            tail.extend_from_slice(&rec);
+        }
+        let mesh = wrap_lod(&triangle_lod(true), true, &tail);
+        let dir = std::env::temp_dir().join(format!("toybox-short-bones-{}", std::process::id()));
+        let of = |part: &str| dir.join("assets").join(part).join("Data/Meshes/Bin");
+        for part in ["initial", "images"] {
+            std::fs::create_dir_all(of(part)).unwrap();
+            std::fs::write(of(part).join("Cape.mesh"), &mesh).unwrap();
+        }
+        let read = |part: &str| load(&of(part).join("Cape.mesh"));
+        assert!(read("initial").is_err(), "there is no skeleton yet");
+        std::fs::write(of("initial").join(SHARED_SKELETON), &shared).unwrap();
+        for part in ["initial", "images"] {
+            let m = read(part).expect(part);
+            assert_eq!((m.bones.len(), m.bones[1].name.as_str(), m.bones[1].parent), (2, "Spine", Some(0)));
+            assert_eq!(m.bones[1].inv_bind, Mat4::from_translation(Vec3::Y));
+        }
+        let _ = std::fs::remove_dir_all(&dir);
     }
 
     #[test]
@@ -709,8 +802,8 @@ mod tests {
         let Some(root) = crate::testing::game_root("every mesh") else { return };
         let (mut stack, mut files) = (vec![root.join("data/assets")], Vec::new());
         while let Some(dir) = stack.pop() {
-            for p in std::fs::read_dir(dir).unwrap().flatten().map(|e| e.path()) {
-                if p.is_dir() {
+            for p in crate::files::read_dir(dir).unwrap().flatten().map(|e| e.path()) {
+                if crate::files::is_dir(&p) {
                     stack.push(p);
                 } else if p.extension().is_some_and(|e| e == "mesh") {
                     files.push(p);
@@ -722,6 +815,8 @@ mod tests {
             let tris = m.indices.as_chunks::<3>().0;
             let flat = tris.iter().filter(|t| t[0] == t[1] || t[1] == t[2] || t[0] == t[2]).count();
             assert!(flat * 20 <= tris.len(), "{}: {flat} of {} triangles are lines", p.display(), tris.len());
+            let named = m.bones.iter().all(|b| !b.name.is_empty() && b.name.is_ascii());
+            assert!(m.skinned != m.bones.is_empty() && named, "{}: {} bones", p.display(), m.bones.len());
         }
         eprintln!("{} meshes", files.len());
     }

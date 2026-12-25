@@ -176,7 +176,7 @@ impl Closet {
             self.seasons = Some((Arc::as_ptr(c) as usize, names));
         }
         ui.horizontal(|ui| {
-            let width = ui.available_width() - 32.0;
+            let width = ui.available_width() - ui::icon::icon_side(ui.ctx()) - space::S;
             search_field_id(ui, &mut self.text, "Search", Some(egui::Id::unique("closet-search")), width);
             let active = self.season.is_some() || self.dyeable || self.hidden || self.order != Order::Season;
             let b = ui::icon::icon_toggle(ui, active, Icon::Filter, "Season, dyes and order");
@@ -279,7 +279,7 @@ pub fn kid_bar(ui: &mut egui::Ui, cx: &mut Cx) -> Option<Quick> {
     let scene = cx.session.project.scene_mut();
     ui.horizontal(|ui| {
         let name = scene.active_kid().map_or("No kid".to_owned(), |k| k.name.clone());
-        let width = ui.available_width() - 2.0 * 32.0;
+        let width = ui.available_width() - 2.0 * (ui::icon::icon_side(ui.ctx()) + space::S);
         egui::ComboBox::from_id_salt("kid").width(width).selected_text(Type::Strong.text(name)).show_ui(ui, |ui| {
             for k in &scene.kids {
                 ui.selectable_value(&mut scene.active, k.id, &k.name);

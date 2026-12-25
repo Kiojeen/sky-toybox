@@ -64,7 +64,7 @@ pub struct ShaderDefs {
 impl ShaderDefs {
     /// Reads `ShaderDefs.lua`; a missing file gives an empty list.
     pub fn load(path: &Path) -> Self {
-        std::fs::read_to_string(path).map(|t| Self::parse(&t)).unwrap_or_default()
+        crate::files::read_to_string(path).map(|t| Self::parse(&t)).unwrap_or_default()
     }
 
     pub fn parse(text: &str) -> Self {

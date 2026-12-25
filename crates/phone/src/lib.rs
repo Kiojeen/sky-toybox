@@ -110,22 +110,10 @@ pub fn fetch_folder(from: From, to: &Path, step: &mut dyn FnMut(u64, u64) -> boo
     system::fetch_folder(from, to, step)
 }
 
-/// The game as it is installed on this device.
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub struct Installed {
-    /// Changes with every update of the game.
-    pub version: String,
-    /// The packages it is made of, which any app may read.
-    pub packages: Vec<PathBuf>,
-}
-
-pub fn installed_sky() -> Option<Installed> {
+/// The packages that the game installed on this device is made of. Any app may read them. None
+/// if there is no game.
+pub fn installed_sky() -> Vec<PathBuf> {
     system::installed_sky()
-}
-
-/// Free bytes where this folder is or will be, if the system tells.
-pub fn room(folder: &Path) -> Option<u64> {
-    system::room(folder)
 }
 
 /// The app's own folder on shared storage, which a computer reaches over the cable.
@@ -141,6 +129,45 @@ pub fn share(file: &Path) {
 /// Has the gallery and other apps see a finished file.
 pub fn announce(file: &Path) {
     system::announce(file);
+}
+
+/// What a finger is to feel.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[repr(i32)]
+pub enum Touch {
+    /// Something was tapped.
+    Tap,
+    /// A value went one step on.
+    Tick,
+    /// A finger rested long enough for something to happen.
+    Hold,
+    Done,
+    Failed,
+}
+
+static FEELS: AtomicBool = AtomicBool::new(true);
+/// When the motor was last used.
+static LAST: Mutex<Option<std::time::Instant>> = Mutex::new(None);
+/// A motor cannot tell ticks apart that come faster.
+const TICKS: std::time::Duration = std::time::Duration::from_millis(35);
+
+/// Turns [`feel`] on or off.
+pub fn feels(on: bool) {
+    FEELS.store(on, Ordering::Relaxed);
+}
+
+/// Lets the phone's motor answer a touch, as strongly as the system is set to.
+pub fn feel(what: Touch) {
+    if !HERE || !FEELS.load(Ordering::Relaxed) {
+        return;
+    }
+    let now = std::time::Instant::now();
+    let mut last = held(&LAST);
+    if what == Touch::Tick && last.is_some_and(|l| now - l < TICKS) {
+        return;
+    }
+    *last = Some(now);
+    system::feel(what);
 }
 
 pub fn copy_text(text: &str) {
