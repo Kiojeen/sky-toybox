@@ -1,9 +1,11 @@
 # Phones and tablets
 
-The app runs on Android 11 and later, on 64-bit ARM and a graphics chip with Vulkan 1.1. It is the
+The app runs on Android 11 and later, on 64-bit ARM and a graphics chip with Vulkan 1.1. There is
+also a build for [iPhone and iPad](#iphone-and-ipad), which no device has run yet. It is the
 same program as on a computer, not a smaller one: every section is there except Live, which needs
-the PC game running beside it, and Home, whose list of projects is under More. It starts in Avatar. There is no build for iPhone and iPad: that takes a Mac with Xcode.
-The layout does not know which system it is on, so it would serve there as well.
+the PC game running beside it, and Home, whose list of projects is under More. It starts in Avatar.
+The layout does not know which system it is on. Where this page speaks of Android's way of doing
+something, the part about iPhone and iPad says what is different there.
 
 ## Installing
 
@@ -156,3 +158,53 @@ TOYBOX_SHOT_DIR=target/shots cargo test --lib -- --ignored pictures_of_small_scr
 The emulator's Vulkan driver is one wgpu leaves out as not sound, and it crashes on a call that
 real drivers accept. The app was tried there with a patched wgpu, so **no real device has been
 tried yet**: speed, heat, sound latency and pinching with two real fingers are unproven.
+
+## iPhone and iPad
+
+For iOS and iPadOS 16 and later. **It has been type-checked only**, on a computer without Apple's
+tools: whether it links, starts and draws is unknown until the workflow has run once
+(`docs/releases.md`), and how it feels until somebody has it in the hand.
+
+### Installing
+
+1. Get `sky-toybox-…-ios.ipa`: **Actions**, **Release**, **Try iPhone and iPad**, then `for-ios` at the
+   bottom of the run's page. It comes in a zip file.
+2. Install it with AltStore, SideStore or Sideloadly, which sign it with your own Apple ID on the way.
+3. On the device, turn on **Settings, Privacy & Security, Developer Mode**, and trust your Apple ID
+   under **Settings, General, VPN & Device Management**.
+
+With a free Apple ID the signature lasts seven days. Installing it again, or having the tool renew
+it, keeps the app's files; removing the app removes the copy of the game and the projects with it.
+
+### The game
+
+An app here cannot read the files of another, so **the Sky installed on the device cannot be used**. It
+takes a copy of the PC version, about 5 GB: the whole folder that Steam opens with **Manage, Browse
+local files**. The window **Bring your copy of Sky** has both ways:
+
+- Over a cable: in Finder on a Mac, or in Apple Devices or iTunes on Windows, choose the device, then
+  its files, and drop the folder on Sky Toybox. Then **Look again** in the app. This needs the room
+  once.
+- From anything the Files app shows, such as iCloud Drive or a USB drive, as a folder or a zip file.
+  The app makes its own copy, so this needs the room twice until you delete the first.
+
+`data::paths` puts saved paths right after an update of the app, because the system then moves its
+folder. The copy of the game is left out of the device's backups.
+
+### What is different in the program
+
+- `src/main.rs` starts it, as on a computer. `phone::start` has to be first: it says where files go.
+- `crates/phone/src/apple` has the edges, the keyboard, the picker, the share sheet and the motor. winit's
+  view takes only plain keys, so a text field that nobody sees does the typing, with suggestions and
+  other scripts, and `typing.rs` tells what has changed in it. Back is a swipe from the left edge.
+- `phone::READS_INSTALLED_SKY` tells it from Android. `phone::HERE` is true on both.
+- Finished files go to **On My iPhone, Sky Toybox** in the Files app, in a folder for each kind. **Share**
+  puts pictures and films into Photos.
+- A file chosen from another app is a copy, and saving would not reach the first one, so such a project
+  asks for a new place to be saved in.
+- Sound plays also when the ringer is off. While somebody plays by hand the buffer is a quarter as long
+  (`crates/audio/src/player/session.rs`).
+- Graphics go through Metal.
+
+To check the types without a Mac: `rustup target add aarch64-apple-ios`, and give `cargo check` a
+`CC_aarch64_apple_ios` that writes empty objects, as nothing is linked.

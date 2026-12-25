@@ -21,6 +21,8 @@ mod live;
 mod output;
 #[cfg(target_os = "android")]
 mod quick;
+#[cfg(target_os = "ios")]
+mod session;
 mod shared;
 #[cfg(test)]
 mod tests;

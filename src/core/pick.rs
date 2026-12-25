@@ -2,7 +2,8 @@
 //!
 //! A phone has a picker for opening files, but only lends an app a file to write into. Its shared
 //! folders take new files by their path, so there the app asks for the name itself and puts the
-//! file where the gallery and the file manager look for its kind.
+//! file where the gallery and the file manager look for its kind. On iPhone and iPad that is the app's
+//! own folder, which the Files app shows.
 
 use std::path::{Path, PathBuf};
 use std::sync::Mutex;
@@ -61,11 +62,11 @@ impl Pick {
     }
 }
 
-#[cfg(not(target_os = "android"))]
+#[cfg(not(any(target_os = "android", target_os = "ios")))]
 use ui::dialog as system;
 
 /// The system's picker on a phone. It has no filters worth the name and starts where it likes.
-#[cfg(target_os = "android")]
+#[cfg(any(target_os = "android", target_os = "ios"))]
 mod system {
     use super::Filter;
     use std::path::{Path, PathBuf};
@@ -96,10 +97,12 @@ fn shared_folder(extension: &str) -> PathBuf {
         "png" | "jpg" | "gif" => "Pictures",
         "mp4" => "Movies",
         "wav" | "m4a" | "mp3" | "ogg" => "Music",
+        // There the top is the app's own folder, and named Documents itself.
+        _ if cfg!(target_os = "ios") => "Files",
         _ => "Documents",
     };
     let top = data::paths::pictures_base().and_then(|p| Some(p.parent()?.to_path_buf())).unwrap_or_default();
-    top.join(kind).join(super::APP_NAME)
+    if cfg!(target_os = "ios") { top.join(kind) } else { top.join(kind).join(super::APP_NAME) }
 }
 
 /// A file waiting for its name.
@@ -148,8 +151,10 @@ pub fn name_window(ctx: &egui::Context) {
         let field = ui.add(egui::TextEdit::singleline(&mut n.name).desired_width(f32::INFINITY));
         save = field.lost_focus() && ui.input(|i| i.key_pressed(egui::Key::Enter));
         let to = n.path(&dir);
-        let folder = dir.parent().and_then(|p| p.file_name()).unwrap_or_default().to_string_lossy();
-        ui.label(Type::Caption.weak(format!("{}, in {folder}/{}", to.file_name().unwrap_or_default().to_string_lossy(), super::APP_NAME)));
+        let named = |p: Option<&Path>| p.and_then(Path::file_name).unwrap_or_default().to_string_lossy().into_owned();
+        // As the system's own app for files shows it.
+        let folder = if cfg!(target_os = "ios") { format!("{}/{}", super::APP_NAME, named(Some(&dir))) } else { format!("{}/{}", named(dir.parent()), super::APP_NAME) };
+        ui.label(Type::Caption.weak(format!("{}, in {folder}", named(Some(&to)))));
         ui.add_space(space::M);
         ui::form::buttons(ui, |ui| {
             let b = egui::Button::new(egui::RichText::new("Save").color(ui::palette().on_accent())).fill(ui::palette().accent);

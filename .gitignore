@@ -25,3 +25,4 @@ __pycache__/
 /shots/
 !/assets/icon.png
 !/assets/github.png
+!/packaging/ios/Assets.xcassets/**/*.png

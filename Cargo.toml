@@ -42,7 +42,11 @@ live.workspace = true
 input.workspace = true
 phone.workspace = true
 
-[target.'cfg(not(target_os = "android"))'.dependencies]
+# The window systems of Linux, and a clipboard that only computers have.
+[target.'cfg(not(target_os = "ios"))'.dependencies]
+eframe = { workspace = true, features = ["wayland", "x11", "clipboard"] }
+
+[target.'cfg(not(any(target_os = "android", target_os = "ios")))'.dependencies]
 arboard.workspace = true
 
 [target.'cfg(target_os = "android")'.dependencies]
@@ -86,7 +90,7 @@ bcn-decode = "0.1"
 texture2ddecoder = "0.1"
 bytemuck = { version = "1.25", features = ["derive"] }
 cpal = "0.18"
-eframe = { version = "0.37", default-features = false, features = ["wgpu", "wayland", "x11", "clipboard"] }
+eframe = { version = "0.37", default-features = false, features = ["wgpu"] }
 egui = { version = "0.37", default-features = false }
 egui-wgpu = { version = "0.37", default-features = false }
 flate2 = "1"

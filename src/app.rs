@@ -150,21 +150,23 @@ impl App {
                 phone::stay_awake(awake);
                 self.awake = awake;
             }
-            if phone::left() {
-                // The system may end the app from here on without a word.
-                self.prefs.open_project = self.session.path.clone();
-                self.keep_prefs(true);
-                self.session.record();
-                self.stage.store_cameras(&mut self.session.project);
-                self.session.absorb();
-                self.session.keep_now();
-            }
         }
         self.set_title(&ctx);
         if !self.jobs.running().is_empty() || self.lib.is_loading() {
             // Progress bars move a few times a second; nothing else needs the frame.
             ctx.request_repaint_after(std::time::Duration::from_millis(120));
         }
+    }
+
+    /// Writes everything down as a phone's app is left: the system may end it from here on without
+    /// a word.
+    fn leave(&mut self) {
+        self.prefs.open_project = self.session.path.clone();
+        self.keep_prefs(true);
+        self.session.record();
+        self.stage.store_cameras(&mut self.session.project);
+        self.session.absorb();
+        self.session.keep_now();
     }
 
     /// Runs `f` with what a section gets.
@@ -282,7 +284,12 @@ impl App {
         match self.session.open(path) {
             Ok(()) => {
                 self.stage.reset();
-                self.prefs.push_recent(path);
+                if phone::is_lent(path) {
+                    // Saving asks for a place then.
+                    self.session.path = None;
+                } else {
+                    self.prefs.push_recent(path);
+                }
                 if !self.section.uses_stage() {
                     self.go(ctx, Section::Avatar);
                 }
@@ -589,6 +596,14 @@ impl eframe::App for App {
         ui::palette().header.to_normalized_gamma_f32()
     }
 
+    /// Before each frame, and in place of one while nothing is shown: an iPhone that is locked may not
+    /// draw another.
+    fn logic(&mut self, _: &egui::Context, _: &mut eframe::Frame) {
+        if phone::left() {
+            self.leave();
+        }
+    }
+
     fn ui(&mut self, ui: &mut egui::Ui, _frame: &mut eframe::Frame) {
         self.frame(ui);
     }
@@ -631,15 +646,27 @@ pub fn run_android(app: winit::platform::android::activity::AndroidApp) -> efram
     if ONCE.swap(true, std::sync::atomic::Ordering::Relaxed) {
         return Ok(());
     }
+    run_on_phone(eframe::NativeOptions { android_app: Some(app), ..options() }, "Vulkan")
+}
+
+/// Runs on an iPhone or iPad. The system calls the program's `main` as on a computer, and never comes
+/// back from here.
+#[cfg(target_os = "ios")]
+pub fn run_ios() -> eframe::Result {
+    phone::start();
+    run_on_phone(options(), "Metal")
+}
+
+#[cfg(any(target_os = "android", target_os = "ios"))]
+fn run_on_phone(options: eframe::NativeOptions, graphics: &'static str) -> eframe::Result {
     crate::core::crash::install();
-    let options = eframe::NativeOptions { android_app: Some(app), ..options() };
     let ran = eframe::run_native(
         crate::core::APP_NAME,
         options,
-        Box::new(|cc| {
+        Box::new(move |cc| {
             let ctx = cc.egui_ctx.clone();
             phone::on_change(move || ctx.request_repaint());
-            Ok(Box::new(App::new(cc).ok_or("Sky Toybox needs a graphics chip with Vulkan")?))
+            Ok(Box::new(App::new(cc).ok_or(format!("Sky Toybox needs a graphics chip with {graphics}"))?))
         }),
     );
     if let Err(e) = &ran {

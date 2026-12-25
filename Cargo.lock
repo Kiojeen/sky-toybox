@@ -169,12 +169,15 @@ name = "audio"
 version = "0.6.0"
 dependencies = [
  "anyhow",
+ "block2 0.6.2",
  "cpal",
  "data",
  "lewton",
  "libc",
  "nanomp3",
  "ndk",
+ "objc2-avf-audio",
+ "objc2-foundation 0.3.2",
  "serde",
  "serde_json",
 ]
@@ -2111,9 +2114,11 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "d87d638e33c06f577498cbcc50491496a3ed4246998a7fbba7ccb98b1e7eab22"
 dependencies = [
  "bitflags 2.13.2",
+ "block2 0.6.2",
  "objc2 0.6.5",
  "objc2-core-foundation",
  "objc2-foundation 0.3.2",
+ "objc2-uniform-type-identifiers 0.3.2",
 ]
 
 [[package]]
@@ -2268,7 +2273,15 @@ dependencies = [
 name = "phone"
 version = "0.6.0"
 dependencies = [
+ "block2 0.6.2",
+ "dispatch2",
+ "flate2",
  "jni",
+ "objc2 0.6.5",
+ "objc2-core-foundation",
+ "objc2-foundation 0.3.2",
+ "objc2-ui-kit 0.3.2",
+ "objc2-uniform-type-identifiers 0.3.2",
 ]
 
 [[package]]

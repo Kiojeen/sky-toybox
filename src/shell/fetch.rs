@@ -1,5 +1,6 @@
 //! Getting at the game's files on a phone. They are read from the Sky that is installed there, or
-//! else from a copy of the PC version that is brought over.
+//! else from a copy of the PC version that is brought over. On iPhone and iPad only the copy is
+//! possible, since no app can read another's files there.
 
 use crate::app::App;
 use crate::core::{Job, jobs};
@@ -45,7 +46,28 @@ impl Fetch {
             let _ = std::thread::Builder::new().name("tidy".into()).spawn(move || forget_unpacked(&own));
         }
         let before = before.filter(|b| installed.is_none() || !was_unpacked(b));
-        before.filter(|b| install::looks_like_sky_assets(b)).map(Path::to_path_buf).or(installed).or_else(|| install::find_install(None)).or_else(|| find_in(&own?))
+        let found = before.filter(|b| install::looks_like_sky_assets(b)).map(Path::to_path_buf).or(installed).or_else(|| install::find_install(None)).or_else(|| find_in(&own?));
+        if let Some(root) = &found {
+            leave_out_of_backups(root);
+        }
+        found
+    }
+}
+
+/// Keeps a copy of the game in the app's own folder out of the device's backups: it is 5 GB, and
+/// can be had again. The projects next to it stay in.
+fn leave_out_of_backups(root: &Path) {
+    if let Some(at) = phone::own_folder().and_then(|own| game_part(&own, root)) {
+        phone::leave_out_of_backups(&at);
+    }
+}
+
+/// The folder in `own` that holds nothing but the game, for a game found at `root`. There is none
+/// if the game's folders lie loose among everything else.
+fn game_part(own: &Path, root: &Path) -> Option<PathBuf> {
+    match root.strip_prefix(own).ok()?.components().next() {
+        Some(first) => Some(own.join(first)),
+        None => Some(install::assets_dir(root)).filter(|a| a != own),
     }
 }
 
@@ -131,6 +153,7 @@ pub fn follow(app: &mut App, ctx: &egui::Context) {
         None | Some(Ok(None)) => {}
         Some(Ok(Some(root))) => {
             app.shell.fetch.look(Some(&root));
+            leave_out_of_backups(&root);
             if !app.shell.fetch.silent {
                 app.shell.show = None;
             }
@@ -169,71 +192,17 @@ pub fn show(app: &mut App, ui: &mut egui::Ui) {
                 app.shell.fetch.job = Some(Job::start(&mut app.jobs, ui.ctx(), "Adding the sounds", move |_| add_sounds(&root)));
             }
         }
-        let mut fold = false;
-        match app.shell.fetch.installed.clone() {
-            Some(Ok(sky)) => {
-                let used = app.lib.root.as_ref() == Some(&sky);
-                ui.label(if used {
-                    "The app reads the Sky that is installed on this device. Nothing is copied, and the game stays as it is."
-                } else {
-                    "Sky is installed on this device, and the app uses a copy of the PC version."
-                });
-                if !used {
-                    ui.add_space(space::XS);
-                    if primary_button(ui, Icon::Check, "Use the installed Sky").clicked() {
-                        app.use_game(ui.ctx(), sky);
-                        app.shell.show = None;
-                    }
+        let from = if phone::READS_INSTALLED_SKY {
+            if installed(app, ui) && !app.shell.fetch.from_pc {
+                if ui.button("Use the PC version instead\u{2026}").on_hover_text("It has some music that the game on a phone keeps to itself").clicked() {
+                    app.shell.fetch.from_pc = true;
                 }
-                ui.add_space(space::M);
-                fold = true;
+                return;
             }
-            Some(Err(e)) => {
-                status_box(ui, StatusKind::Warning, &format!("Sky is installed on this device but cannot be used: {e}"));
-            }
-            None => {
-                ui.label("Sky is not installed on this device. Install it and come back here, or bring the PC version over.");
-                ui.add_space(space::XS);
-                if primary_button(ui, Icon::Search, "Look for it again").clicked() {
-                    app.shell.fetch.look(app.lib.root.as_deref());
-                    if let Some(Ok(sky)) = app.shell.fetch.installed.clone() {
-                        app.use_game(ui.ctx(), sky);
-                        app.shell.show = None;
-                    }
-                }
-            }
-        }
-        if fold && !app.shell.fetch.from_pc {
-            if ui.button("Use the PC version instead\u{2026}").on_hover_text("It has some music that the game on a phone keeps to itself").clicked() {
-                app.shell.fetch.from_pc = true;
-            }
-            return;
-        }
-        section_label(ui, "The PC version");
-        ui.label("It takes about 5 GB, and has some music that the game on a phone keeps to itself. In Steam on a computer, right-click Sky, then Manage, Browse local files. Copy the whole folder that opens to this device with a cable, a memory card or any app that sends files. A zip file of it works too. Then say where it is.");
-        ui.add_space(space::XS);
-        let mut from = None;
-        ui.horizontal_wrapped(|ui| {
-            if ui.button("Choose the folder").clicked() {
-                from = Some(From::Folder);
-            }
-            if ui.button("Choose a zip file").clicked() {
-                from = Some(From::Zip);
-            }
-        });
-        section_label(ui, "Without a second copy");
-        ui.label("Over a cable the folder can go straight to this app. Put it there, then look again:");
-        ui.add(egui::Label::new(egui::RichText::new(own.display().to_string()).monospace()).wrap());
-        if ui.button("Look again").clicked() {
-            match find_in(&own) {
-                Some(root) => {
-                    app.use_game(ui.ctx(), root);
-                    app.shell.show = None;
-                }
-                None => app.shell.fetch.failed = Some("Sky is not in there yet.".into()),
-            }
-        }
-        hint(ui, "You may delete a copied folder or zip file afterwards. Sky Toybox never changes the game and sends nothing of it anywhere.");
+            from_computer(app, ui, &own)
+        } else {
+            only_a_copy(app, ui, &own)
+        };
         if let Some(from) = from {
             app.shell.fetch.failed = None;
             let own = own.clone();
@@ -242,9 +211,121 @@ pub fn show(app: &mut App, ui: &mut egui::Ui) {
     });
 }
 
+/// The game that is installed on this device. True if it can be used, so that no copy is needed.
+fn installed(app: &mut App, ui: &mut egui::Ui) -> bool {
+    let mut usable = false;
+    match app.shell.fetch.installed.clone() {
+        Some(Ok(sky)) => {
+            let used = app.lib.root.as_ref() == Some(&sky);
+            ui.label(if used {
+                "The app reads the Sky that is installed on this device. Nothing is copied, and the game stays as it is."
+            } else {
+                "Sky is installed on this device, and the app uses a copy of the PC version."
+            });
+            if !used {
+                ui.add_space(space::XS);
+                if primary_button(ui, Icon::Check, "Use the installed Sky").clicked() {
+                    app.use_game(ui.ctx(), sky);
+                    app.shell.show = None;
+                }
+            }
+            ui.add_space(space::M);
+            usable = true;
+        }
+        Some(Err(e)) => {
+            status_box(ui, StatusKind::Warning, &format!("Sky is installed on this device but cannot be used: {e}"));
+        }
+        None => {
+            ui.label("Sky is not installed on this device. Install it and come back here, or bring the PC version over.");
+            ui.add_space(space::XS);
+            if primary_button(ui, Icon::Search, "Look for it again").clicked() {
+                app.shell.fetch.look(app.lib.root.as_deref());
+                if let Some(Ok(sky)) = app.shell.fetch.installed.clone() {
+                    app.use_game(ui.ctx(), sky);
+                    app.shell.show = None;
+                }
+            }
+        }
+    }
+    usable
+}
+
+/// The ways to bring the PC version to a device that may have the game itself.
+fn from_computer(app: &mut App, ui: &mut egui::Ui, own: &Path) -> Option<From> {
+    section_label(ui, "The PC version");
+    ui.label("It takes about 5 GB, and has some music that the game on a phone keeps to itself. In Steam on a computer, right-click Sky, then Manage, Browse local files. Copy the whole folder that opens to this device with a cable, a memory card or any app that sends files. A zip file of it works too. Then say where it is.");
+    ui.add_space(space::XS);
+    let from = choose(ui);
+    section_label(ui, "Without a second copy");
+    ui.label("Over a cable the folder can go straight to this app. Put it there, then look again:");
+    ui.add(egui::Label::new(egui::RichText::new(own.display().to_string()).monospace()).wrap());
+    look_again(app, ui, own);
+    hint(ui, "You may delete a copied folder or zip file afterwards. Sky Toybox never changes the game and sends nothing of it anywhere.");
+    from
+}
+
+fn choose(ui: &mut egui::Ui) -> Option<From> {
+    let mut from = None;
+    ui.horizontal_wrapped(|ui| {
+        if ui.button("Choose the folder").clicked() {
+            from = Some(From::Folder);
+        }
+        if ui.button("Choose a zip file").clicked() {
+            from = Some(From::Zip);
+        }
+    });
+    from
+}
+
+/// Looks for a copy that was put into the app's own folder from outside.
+fn look_again(app: &mut App, ui: &mut egui::Ui, own: &Path) {
+    if ui.button("Look again").clicked() {
+        match find_in(own) {
+            Some(root) => {
+                leave_out_of_backups(&root);
+                app.shell.fetch.look(Some(&root));
+                if !app.shell.fetch.silent {
+                    app.shell.show = None;
+                }
+                app.use_game(ui.ctx(), root);
+            }
+            None => app.shell.fetch.failed = Some("Sky is not in there yet.".into()),
+        }
+    }
+}
+
+/// iPhone and iPad: what is installed there is out of reach, so all this is about the copy.
+fn only_a_copy(app: &mut App, ui: &mut egui::Ui, own: &Path) -> Option<From> {
+    if app.lib.root.as_ref().is_some_and(|r| r.starts_with(own)) {
+        ui.label("The app uses your copy of the PC version, which is in its own folder. It is only read.");
+    } else {
+        ui.label("iPhone and iPad let no app read the files of another, so the Sky installed here cannot be used. Sky Toybox needs a copy of the PC version, from Steam on a computer. It takes about 5 GB.");
+    }
+    ui.add_space(space::XS);
+    ui.label("In Steam, right-click Sky, then Manage, Browse local files. What you need is the whole folder that opens.");
+    section_label(ui, "Over a cable");
+    ui.label("On a Mac, choose this device in Finder, then Files. On Windows, the Apple Devices app or iTunes shows the same. Drop the folder on Sky Toybox there, and look again when it is copied.");
+    ui.add_space(space::XS);
+    look_again(app, ui, own);
+    section_label(ui, "From the Files app");
+    ui.label("The folder, or a zip file of it, can also come from iCloud Drive, a USB drive or any other place that Files shows. The app makes its own copy.");
+    ui.add_space(space::XS);
+    let from = choose(ui);
+    hint(ui, "What you chose may be deleted afterwards, but not the folder in Sky Toybox. The app never changes the game and sends nothing of it anywhere.");
+    from
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn only_the_game_is_left_out_of_backups() {
+        let own = Path::new("/home/Documents");
+        assert_eq!(game_part(own, &own.join("Steam/Sky")), Some(own.join("Steam")));
+        assert_ne!(game_part(own, own), Some(own.to_path_buf()), "the projects are in there too");
+        assert_eq!(game_part(own, Path::new("/elsewhere/Sky")), None);
+    }
 
     #[test]
     fn the_game_is_found_however_deep_it_was_copied() {

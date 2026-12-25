@@ -142,7 +142,7 @@ impl Session {
 
     /// Takes over work a broken run left behind, and its file: it counts as unsaved.
     pub fn restore_lost(&mut self, copy: &Path) -> Result<()> {
-        let mut project: Project = serde_json::from_str(&std::fs::read_to_string(copy)?)?;
+        let mut project: Project = serde_json::from_str(&data::paths::at_home_now(std::fs::read_to_string(copy)?))?;
         project.repair();
         self.replace(project, None);
         self.saved = Arc::new(Project::default());
@@ -167,7 +167,7 @@ impl Session {
 
     /// Opens a project, or a scene from Sky Kid Studio as a new project.
     pub fn open(&mut self, path: &Path) -> Result<()> {
-        let text = std::fs::read_to_string(path).with_context(|| format!("could not open {}", path.display()))?;
+        let text = data::paths::at_home_now(std::fs::read_to_string(path).with_context(|| format!("could not open {}", path.display()))?);
         let stem = path.file_stem().map(|s| s.to_string_lossy().into_owned()).unwrap_or_default();
         if path.extension().is_some_and(|e| e == EXTENSION) {
             let mut p: Project = serde_json::from_str(&text).with_context(|| format!("{} is damaged", path.display()))?;

@@ -1,9 +1,10 @@
 #!/usr/bin/env python3
-"""Makes assets/icon.png, icon.ico and icon.icns from assets/icon.svg. Needs rsvg-convert.
+"""Makes assets/icon.png, icon.ico and icon.icns, and the pictures in packaging/ios, from
+assets/icon.svg. Needs rsvg-convert.
 
     packaging/icon.py
 
-The phone's icon is drawn by packaging/android/res/drawable and not made here.
+Android's icon is drawn by packaging/android/res/drawable and not made here.
 """
 import pathlib
 import struct
@@ -27,6 +28,11 @@ def for_macos():
             f'<g transform="translate(100 100) scale({824 / 512})">{inner}</g></svg>')
 
 
+def for_ios():
+    """The whole square: the system rounds the corners itself."""
+    return SVG.replace(' rx="112"', "")
+
+
 def ico(sizes):
     pictures = [png(SVG, size) for size in sizes]
     head, at = struct.pack("<3H", 0, 1, len(sizes)), 6 + 16 * len(sizes)
@@ -48,3 +54,9 @@ def icns(kinds):
 (ASSETS / "icon.ico").write_bytes(ico([16, 24, 32, 48, 64, 128, 256]))
 (ASSETS / "icon.icns").write_bytes(icns([(b"ic11", 32), (b"ic12", 64), (b"ic07", 128), (b"ic08", 256),
                                          (b"ic13", 256), (b"ic09", 512), (b"ic14", 512), (b"ic10", 1024)]))
+
+CATALOGUE = ASSETS.parent / "packaging/ios/Assets.xcassets"
+(CATALOGUE / "AppIcon.appiconset/icon.png").write_bytes(png(for_ios(), 1024))
+# 120 points on the launch screen.
+for scale in (2, 3):
+    (CATALOGUE / f"Launch.imageset/launch@{scale}x.png").write_bytes(png(SVG, 120 * scale))

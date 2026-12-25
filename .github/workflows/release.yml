@@ -21,6 +21,7 @@ on:
           - Try Windows
           - Try macOS
           - Try Android
+          - Try iPhone and iPad
 
 concurrency:
   group: release
@@ -204,6 +205,46 @@ jobs:
           name: for-android
           path: dist/*
           compression-level: 0
+
+  # Not in a release yet: "publish" waits for it once a real device has run it. See docs/releases.md.
+  ios:
+    needs: prepare
+    if: contains(inputs.what, 'everything') || contains(inputs.what, 'iPhone')
+    # Not "latest": Xcode 27 makes apps that do not start yet, see packaging/ios/package.sh.
+    runs-on: macos-26
+    timeout-minutes: 120
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ needs.prepare.outputs.commit }}
+      - name: Choose Xcode
+        run: |
+          xcode=$(ls -d /Applications/Xcode_26*.app | sort -V | tail -1)
+          echo "DEVELOPER_DIR=$xcode/Contents/Developer" >> "$GITHUB_ENV"
+          echo "$xcode"
+      - run: rustup target add aarch64-apple-ios aarch64-apple-ios-sim
+      - uses: Swatinem/rust-cache@v2
+      - uses: actions/download-artifact@v8
+        with:
+          name: licences
+      - run: packaging/ios/package.sh LICENCES.txt dist
+      - uses: actions/upload-artifact@v7
+        with:
+          name: for-ios
+          path: dist/*.ipa
+          compression-level: 0
+      # The same program for the simulator, with less care for speed. It has no game to read, so
+      # the pictures show the app without one.
+      - run: packaging/ios/package.sh LICENCES.txt target/simulator simulator
+        env:
+          PROFILE: dev
+      - run: packaging/ios/simulate.sh "target/simulator/Sky Toybox.app" target/pictures
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with:
+          name: ios-pictures
+          path: target/pictures/*
+          if-no-files-found: ignore
 
   publish:
     needs: [prepare, linux, flatpak, windows, macos, android]

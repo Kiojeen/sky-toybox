@@ -19,6 +19,12 @@ pub fn installed_sky() -> Vec<PathBuf> {
     Vec::new()
 }
 
+pub fn is_lent(_file: &Path) -> bool {
+    false
+}
+
+pub fn leave_out_of_backups(_at: &Path) {}
+
 pub fn own_folder() -> Option<PathBuf> {
     None
 }

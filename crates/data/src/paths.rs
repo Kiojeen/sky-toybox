@@ -6,7 +6,8 @@
 //! | data | `$XDG_DATA_HOME` or `~/.local/share` | `%APPDATA%` | `~/Library/Application Support` |
 //! | pictures | `$XDG_PICTURES_DIR`, `user-dirs.dirs`, `~/Pictures` | `%USERPROFILE%\Pictures` | `~/Pictures` |
 //!
-//! Each app gets `<base>/<dir_name>`; pictures go to `<Pictures>/<title>`.
+//! Each app gets `<base>/<dir_name>`; pictures go to `<Pictures>/<title>`. Phones set the variables
+//! of Linux before the app starts (`crates/phone`).
 
 use anyhow::{Context, Result};
 use serde::Serialize;
@@ -47,6 +48,8 @@ impl AppDirs {
     /// otherwise `<data_dir>/screenshots`.
     pub fn pictures_dir(&self) -> PathBuf {
         match pictures_base() {
+            // The Files app shows it inside a folder with the app's name already.
+            Some(pics) if cfg!(target_os = "ios") => pics,
             Some(pics) => pics.join(self.title),
             None => self.data_dir().join("screenshots"),
         }
@@ -140,6 +143,32 @@ fn parse_user_dirs(text: &str, key: &str, home: &Path) -> Option<PathBuf> {
     (path.is_absolute() && path != home).then_some(path)
 }
 
+/// Saved text with the paths in it as they are now. An iPhone or iPad gives an app's folder a new
+/// name with each new version of the app, and every full path that was written down leads nowhere.
+pub fn at_home_now(text: String) -> String {
+    match home_dir() {
+        Some(home) if cfg!(target_os = "ios") => moved_home(text, &home.to_string_lossy()),
+        _ => text,
+    }
+}
+
+/// Such a folder is `.../Containers/Data/Application/<36 letters>`.
+fn moved_home(text: String, home: &str) -> String {
+    const ABOVE: &str = "/Containers/Data/Application/";
+    let name = |s: &str| s.get(..36).filter(|n| n.bytes().all(|b| b.is_ascii_hexdigit() || b == b'-')).map(str::to_owned);
+    let Some(now) = home.split_once(ABOVE).and_then(|(_, n)| name(n)) else { return text };
+    let mut parts = text.split(ABOVE);
+    let mut out = parts.next().unwrap_or_default().to_owned();
+    for part in parts {
+        out.push_str(ABOVE);
+        match name(part) {
+            Some(_) => out.extend([&now, &part[36..]]),
+            None => out.push_str(part),
+        }
+    }
+    out
+}
+
 /// Reads JSON preferences from `path`, or from the first of `legacy` that can be
 /// read when `path` cannot. A file that exists but does not parse is renamed to
 /// `<name>.json.bak` (so a hand edit is not lost when defaults are saved over it)
@@ -147,7 +176,7 @@ fn parse_user_dirs(text: &str, key: &str, home: &Path) -> Option<PathBuf> {
 pub fn load_json<T: DeserializeOwned + Default>(path: &Path, legacy: &[PathBuf]) -> T {
     let found = std::iter::once(path)
         .chain(legacy.iter().map(PathBuf::as_path))
-        .find_map(|p| fs::read_to_string(p).ok().map(|t| (p, t)));
+        .find_map(|p| fs::read_to_string(p).ok().map(|t| (p, at_home_now(t))));
     let Some((from, text)) = found else {
         return T::default();
     };
@@ -268,6 +297,15 @@ mod tests {
         let v: Prefs = load_json(&d.join("config.json"), std::slice::from_ref(&old));
         assert_eq!(v.a, 9);
         let _ = fs::remove_dir_all(&d);
+    }
+
+    #[test]
+    fn paths_follow_an_app_that_was_moved() {
+        let [old, new] = ["0A1B2C3D-0000-4000-8000-00000000000A", "FFFFFFFF-1111-4111-8111-11111111111B"].map(|n| format!("/var/mobile/Containers/Data/Application/{n}"));
+        let text = |home: &str| format!(r#"{{"a": "/private{home}/Documents/Sky", "b": ["{home}/Library/x"], "c": "/Containers/Data/Application/short"}}"#);
+        assert_eq!(moved_home(text(&old), &new), text(&new));
+        assert_eq!(moved_home(text(&old), "/home/kid"), text(&old));
+        assert_eq!(moved_home("/Containers/Data/Application/\u{e4}\u{e4}\u{e4}".into(), &new), "/Containers/Data/Application/\u{e4}\u{e4}\u{e4}");
     }
 
     #[test]

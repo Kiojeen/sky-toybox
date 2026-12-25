@@ -10,7 +10,7 @@
 //! * [`dialog`]: native folder and file pickers.
 
 pub mod brand;
-#[cfg(not(target_os = "android"))]
+#[cfg(not(any(target_os = "android", target_os = "ios")))]
 pub mod dialog;
 pub mod dock;
 pub mod form;

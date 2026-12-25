@@ -1,8 +1,9 @@
 //! What the app asks of a phone or tablet: files, the on-screen keyboard, sharing, safe edges.
 //!
 //! On Android these are calls to `ToyActivity` (`packaging/android`), whose answers come back on
-//! other threads. Everywhere else the crate is there and does nothing, so that the app has no
-//! conditions of its own around each call.
+//! other threads. On iPhone and iPad (`apple`) the app runs on the system's own thread and calls it
+//! directly. Everywhere else the crate is there and does nothing, so that the app has no conditions
+//! of its own around each call.
 
 use std::path::{Path, PathBuf};
 use std::sync::Mutex;
@@ -12,13 +13,26 @@ use std::sync::atomic::{AtomicBool, Ordering};
 mod android;
 #[cfg(target_os = "android")]
 use android as system;
-#[cfg(not(target_os = "android"))]
+#[cfg(target_os = "ios")]
+mod apple;
+#[cfg(target_os = "ios")]
+use apple as system;
+#[cfg(not(any(target_os = "android", target_os = "ios")))]
 mod elsewhere;
-#[cfg(not(target_os = "android"))]
+#[cfg(not(any(target_os = "android", target_os = "ios")))]
 use elsewhere as system;
 
+#[cfg(any(target_os = "ios", test))]
+mod copying;
+#[cfg(any(target_os = "ios", test))]
+mod typing;
+
 /// Whether this build is for phones and tablets.
-pub const HERE: bool = cfg!(target_os = "android");
+pub const HERE: bool = cfg!(any(target_os = "android", target_os = "ios"));
+
+/// Whether the Sky installed on the device can be read. Android lets every app read installed
+/// packages; iPhone and iPad keep each app's files to itself.
+pub const READS_INSTALLED_SKY: bool = cfg!(target_os = "android");
 
 /// What covers the edges of the screen, in pixels: the clock, the camera's hole, the keyboard.
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
@@ -66,7 +80,15 @@ fn changed() {
     }
 }
 
+/// Call before the window is made: where the app may keep its files, and what to be told of.
+#[cfg(target_os = "ios")]
+pub fn start() {
+    system::start();
+}
+
 pub fn edges() -> Edges {
+    #[cfg(target_os = "ios")]
+    system::measure();
     *held(&EDGES)
 }
 
@@ -96,6 +118,12 @@ pub fn pick_files(many: bool) -> Vec<PathBuf> {
     system::pick_files(many)
 }
 
+/// Whether a file is a copy that [`pick_files`] made and that the user cannot reach, so that work
+/// saved into it would be as good as lost. Known only on iPhone and iPad.
+pub fn is_lent(file: &Path) -> bool {
+    system::is_lent(file)
+}
+
 /// Where a copy of the game is taken from.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum From {
@@ -114,6 +142,12 @@ pub fn fetch_folder(from: From, to: &Path, step: &mut dyn FnMut(u64, u64) -> boo
 /// if there is no game.
 pub fn installed_sky() -> Vec<PathBuf> {
     system::installed_sky()
+}
+
+/// Tells the system that a file or folder can be had again, so that it is not in the copies the
+/// device makes of itself. Only iPhone and iPad put the app's own folder in there.
+pub fn leave_out_of_backups(at: &Path) {
+    system::leave_out_of_backups(at);
 }
 
 /// The app's own folder on shared storage, which a computer reaches over the cable.

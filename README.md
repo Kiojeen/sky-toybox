@@ -47,6 +47,8 @@ The game's folder is only read, never written to.
 
 On phones and tablets with Android 11 or later the app finds the Sky installed there and reads its
 files in place; a copy of the PC version works too. [docs/phones.md](docs/phones.md) has the details.
+There is an untried build for iPhone and iPad, which reads a copy of the PC version and which you
+sign with your own Apple ID: [how](docs/phones.md#iphone-and-ipad).
 
 On Windows the app draws with DirectX 12, or with Vulkan or OpenGL where no card does DirectX 12.
 Set `WGPU_BACKEND` to `dx12`, `vulkan` or `gl` to choose. If it stops on an error, what happened is

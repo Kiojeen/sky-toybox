@@ -16,4 +16,6 @@ pub use agent::serve;
 pub use app::run;
 #[cfg(target_os = "android")]
 pub use app::run_android;
+#[cfg(target_os = "ios")]
+pub use app::run_ios;
 pub use sections::music::remote::command as music_command;

@@ -10,3 +10,18 @@ repository.workspace = true
 [target.'cfg(target_os = "android")'.dependencies]
 # The version the window library already uses.
 jni = "0.22"
+
+# What the window library already brings along, at its versions.
+[target.'cfg(target_os = "ios")'.dependencies]
+block2 = "0.6"
+dispatch2 = { version = "0.3", default-features = false, features = ["std"] }
+flate2.workspace = true
+objc2 = "0.6"
+objc2-core-foundation = { version = "0.3", default-features = false, features = ["CFCGTypes"] }
+objc2-foundation = { version = "0.3", default-features = false, features = ["std", "block2", "NSArray", "NSDictionary", "NSEnumerator", "NSError", "NSFileCoordinator", "NSNotification", "NSObject", "NSOperation", "NSPathUtilities", "NSString", "NSURL", "NSValue"] }
+objc2-ui-kit = { version = "0.3", default-features = false, features = ["std", "block2", "objc2-core-foundation", "objc2-uniform-type-identifiers", "UIActivity", "UIActivityViewController", "UIApplication", "UIControl", "UIDocumentPickerViewController", "UIFeedbackGenerator", "UIGeometry", "UIGestureRecognizer", "UIImpactFeedbackGenerator", "UINotificationFeedbackGenerator", "UIOrientation", "UIPanGestureRecognizer", "UIPasteboard", "UIPopoverPresentationController", "UIPopoverSupport", "UIPresentationController", "UIResponder", "UIScreen", "UIScreenEdgePanGestureRecognizer", "UISelectionFeedbackGenerator", "UITextField", "UITextInput", "UITextInputTraits", "UIView", "UIViewController", "UIWindow"] }
+objc2-uniform-type-identifiers = { version = "0.3", default-features = false, features = ["std", "UTCoreTypes", "UTType"] }
+
+# The copying is tried on a computer.
+[dev-dependencies]
+flate2.workspace = true

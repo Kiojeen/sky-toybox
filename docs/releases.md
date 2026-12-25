@@ -26,13 +26,14 @@ keeps that small.
 | `…-linux-x86_64.AppImage`, `….tar.gz` | `packaging/linux` | Built on Debian 12, so it needs glibc 2.35 or later |
 | `….flatpak` | `packaging/flatpak` | The same program, in Flatpak's sandbox |
 | `…-android.apk` | `packaging/android` | For 64-bit ARM, Android 11 and later. Built without Gradle |
+| `…-ios.ipa` | `packaging/ios` | For iOS and iPadOS 16 and later, not signed. Only by "Try", see below |
 | `SHA256SUMS.txt` | the workflow | |
 
 `packaging/licences.py` gathers the licences of all crates and fonts; every download has the
 result in it. `packaging/notes.md` is the text above the list of changes.
 
 The icon is drawn in `assets/icon.svg`; after a change, `packaging/icon.py` makes the files for the
-window, Windows and macOS from it. Android has the same outlines as vector drawables in
+window, Windows, macOS, iPhone and iPad from it. Android has the same outlines as vector drawables in
 `packaging/android/res/drawable`: background, foreground and one in a single colour for themed icons.
 
 Nothing is signed by an authority. Windows and macOS therefore warn on the first start; avoiding that takes a
@@ -52,6 +53,29 @@ base64 -w0 toybox.jks
 In the repository's settings, under **Secrets and variables**, **Actions**, put the second
 command's output in `ANDROID_KEYSTORE` and the password in `ANDROID_KEYSTORE_PASSWORD`. Without
 them the workflow signs with a key it throws away, and says so.
+
+## iPhone and iPad
+
+**Try iPhone and iPad** builds the `.ipa` and then the same app for the simulator, starts that as an
+iPhone and as an iPad, and puts a picture of each into `ios-pictures`, next to what the app wrote. A
+release does not have the `.ipa` yet: after it has run on a real device, add `ios` to what `publish`
+in the workflow needs, "release" to the condition of the job `ios`, and a line to
+`packaging/notes.md`.
+
+- It has to be built with Xcode 26. Apps made with the SDK of iOS 27 need UIKit's scene life cycle to
+  start at all, and winit 0.30, which makes the window, does not have it. `package.sh` refuses the
+  newer Xcode. This ends when winit has scenes and egui uses that winit.
+- Nobody signs the `.ipa`. Whoever installs it does so with their own Apple ID
+  ([phones.md](phones.md#iphone-and-ipad)). TestFlight and the App Store would take a paid developer
+  account.
+
+On a Mac with Xcode 26 and `rustup target add aarch64-apple-ios aarch64-apple-ios-sim`:
+
+```
+packaging/ios/package.sh target/LICENCES.txt target/dist
+PROFILE=dev packaging/ios/package.sh target/LICENCES.txt target/simulator simulator
+packaging/ios/simulate.sh "target/simulator/Sky Toybox.app" target/pictures
+```
 
 ## The Flatpak's sandbox
 

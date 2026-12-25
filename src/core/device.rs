@@ -92,6 +92,10 @@ fn touch_of(e: &OutputEvent) -> Option<Touch> {
 /// on a phone; so do addresses that were opened.
 pub fn hand_out(ctx: &egui::Context) {
     ctx.output_mut(|o| {
+        // Else the window library shows a keyboard of its own there, which types into nothing.
+        if cfg!(target_os = "ios") {
+            o.ime = None;
+        }
         o.commands.retain(|c| match c {
             egui::OutputCommand::CopyText(t) => {
                 phone::copy_text(t);

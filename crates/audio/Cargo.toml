@@ -19,6 +19,11 @@ data.workspace = true
 libc = "0.2"
 ndk = { version = "0.9", default-features = false, features = ["audio"] }
 
+[target.'cfg(target_os = "ios")'.dependencies]
+block2 = "0.6"
+objc2-avf-audio = { version = "0.3", default-features = false, features = ["std", "AVAudioSession", "AVAudioSessionTypes"] }
+objc2-foundation = { version = "0.3", default-features = false, features = ["std", "block2", "NSDictionary", "NSError", "NSNotification", "NSOperation", "NSString", "NSValue"] }
+
 [dev-dependencies]
 serde_json.workspace = true
 

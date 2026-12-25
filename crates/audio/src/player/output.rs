@@ -31,6 +31,9 @@ const RETRY: Duration = Duration::from_millis(500);
 /// Frames asked for at a time while somebody plays by hand: 5 ms at 48 kHz. Shorter is not heard
 /// as faster and starts to drop out on a busy machine.
 const SHORT: u32 = 256;
+/// Frames at a time otherwise, where the app has to say.
+#[cfg(target_os = "ios")]
+const USUAL: u32 = 1024;
 
 pub(super) enum Order {
     /// For the callback.
@@ -156,6 +159,12 @@ impl Control {
 
     fn tend(&mut self) {
         let hold = self.shared.hold.load(Ordering::Relaxed);
+        #[cfg(target_os = "ios")]
+        if super::session::came_back() {
+            // Opened anew, also if a try during the call failed and the sound went on in silence.
+            self.close();
+            (self.pull, self.tried) = (None, None);
+        }
         if let Some(line) = &mut self.line {
             if hold || self.shared.busy.load(Ordering::Relaxed) {
                 line.quiet = None;
@@ -163,8 +172,14 @@ impl Control {
                 line.quiet.get_or_insert_with(Instant::now);
             }
             let longer = hold && !line.short;
+            #[cfg(target_os = "ios")]
+            let idle = line.quiet.is_some_and(|t| t.elapsed() > IDLE);
             if self.shared.broken.load(Ordering::Relaxed) || longer || line.quiet.is_some_and(|t| t.elapsed() > IDLE) {
                 self.close();
+                #[cfg(target_os = "ios")]
+                if idle {
+                    super::session::end();
+                }
                 if longer {
                     // Nothing went wrong, so there is no reason to wait with the next.
                     self.tried = None;
@@ -239,6 +254,8 @@ impl Control {
         if short && let Ok(name) = self.start_quick() {
             return Ok(name);
         }
+        #[cfg(target_os = "ios")]
+        super::session::begin(if short { SHORT } else { USUAL })?;
         let device = cpal::default_host().default_output_device().context("No sound output found")?;
         let name = device.description().map_or_else(|_| "Default output".into(), |d| d.name().to_string());
         let config = device.default_output_config().with_context(|| format!("{name} gives no sound format"))?;

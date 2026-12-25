@@ -138,6 +138,12 @@ pub fn installed_sky() -> Vec<PathBuf> {
     all.into_iter().map(PathBuf::from).collect()
 }
 
+pub fn is_lent(_file: &Path) -> bool {
+    false
+}
+
+pub fn leave_out_of_backups(_at: &Path) {}
+
 pub fn own_folder() -> Option<PathBuf> {
     OWN.get().cloned()
 }
