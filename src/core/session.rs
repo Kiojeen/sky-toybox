@@ -266,13 +266,6 @@ fn describe(a: &Project, b: &Project) -> &'static str {
     if a.repaints != b.repaints {
         return "texture";
     }
-    if a.messages != b.messages {
-        return match b.messages.len().cmp(&a.messages.len()) {
-            std::cmp::Ordering::Greater => "add message",
-            std::cmp::Ordering::Less => "delete message",
-            std::cmp::Ordering::Equal => "message",
-        };
-    }
     if a.sheets != b.sheets {
         return match b.sheets.len().cmp(&a.sheets.len()) {
             std::cmp::Ordering::Greater => "add sheet",
@@ -296,9 +289,6 @@ fn describe(a: &Project, b: &Project) -> &'static str {
         }
         if s.kids.len() != t.kids.len() {
             return if t.kids.len() > s.kids.len() { "add kid" } else { "delete kid" };
-        }
-        if s.memory != t.memory {
-            return "memory";
         }
         for (k, l) in s.kids.iter().zip(&t.kids) {
             if k.outfit.items != l.outfit.items {
@@ -329,8 +319,8 @@ fn describe(a: &Project, b: &Project) -> &'static str {
         if s.groups != t.groups {
             return "group";
         }
-        if s.name != t.name || s.space != t.space {
-            return "design";
+        if s.name != t.name {
+            return "scene name";
         }
         if s.level != t.level {
             return "level";

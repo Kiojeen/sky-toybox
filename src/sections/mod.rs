@@ -8,7 +8,6 @@ pub mod home;
 pub mod live;
 pub mod music;
 pub mod print;
-pub mod spaces;
 pub mod studio;
 pub mod textures;
 
@@ -68,13 +67,12 @@ pub struct Sections {
     pub studio: studio::Studio,
     pub film: film::Film,
     pub print: print::Print,
-    pub spaces: spaces::Spaces,
     pub textures: textures::Textures,
 }
 
 impl Sections {
     pub fn new(prefs: &Prefs) -> Self {
-        Self { animate: animate::Animate::new(prefs), audio: audio::Sounds::new(prefs), home: home::Home::default(), live: live::Live::new(prefs), music: music::Music::new(prefs), studio: studio::Studio::new(prefs), film: film::Film::new(prefs), print: print::Print::new(prefs), spaces: spaces::Spaces::new(prefs), textures: textures::Textures::new(prefs) }
+        Self { animate: animate::Animate::new(prefs), audio: audio::Sounds::new(prefs), home: home::Home::default(), live: live::Live::new(prefs), music: music::Music::new(prefs), studio: studio::Studio::new(prefs), film: film::Film::new(prefs), print: print::Print::new(prefs), textures: textures::Textures::new(prefs) }
     }
 
     pub fn get(&mut self, section: Section) -> &mut dyn Pane {
@@ -83,7 +81,6 @@ impl Sections {
                 self.studio.now = section;
                 &mut self.studio
             }
-            Section::Spaces => &mut self.spaces,
             Section::Live => &mut self.live,
             Section::Animate => &mut self.animate,
             Section::Film => &mut self.film,

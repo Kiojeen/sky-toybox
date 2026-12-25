@@ -16,7 +16,7 @@ finish-args:
   - --device=dri
   # Sound, and with it ALSA's devices, where MIDI keyboards are.
   - --socket=pulseaudio
-  # Only for Spaces, and only when asked to: see the README.
+  # Only for the maker's picture in About.
   - --share=network
   # The game, to read: Steam's own folder, Steam from Flatpak, and libraries on other drives.
   - --filesystem=~/.local/share/Steam:ro

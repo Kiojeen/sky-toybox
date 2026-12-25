@@ -1,7 +1,6 @@
-//! Small arrangements to start from, made for this app out of items the game has. Most use the
-//! plain stone furniture the nests lend to everyone.
+//! Small arrangements to start from, made for this app out of items the game has.
 
-use crate::items::{Item, Items};
+use crate::{Item, Items};
 
 /// One item of a set. `any` lists items that can stand in for each other, best first.
 struct Part {
@@ -137,18 +136,10 @@ pub struct Laid<'a> {
 }
 
 impl Set {
-    /// The set out of what this install has. `prefer` says which items the player can use for
-    /// sure: of several that would do, the first of those is taken.
-    pub fn lay<'a>(&self, items: &'a Items, prefer: impl Fn(&Item) -> bool) -> Vec<Laid<'a>> {
-        let choose = |any: &[&str]| {
-            let have = || any.iter().filter_map(|d| items.by_def(d));
-            have().find(|i| prefer(i)).or_else(|| have().next())
-        };
+    /// The set out of what this install has.
+    pub fn lay<'a>(&self, items: &'a Items) -> Vec<Laid<'a>> {
+        let choose = |any: &[&str]| any.iter().find_map(|d| items.by_def(d));
         self.parts.iter().filter_map(|p| Some(Laid { item: choose(p.any)?, at: p.at, yaw: p.yaw + 180.0 })).collect()
-    }
-
-    pub fn points(&self, items: &Items, prefer: impl Fn(&Item) -> bool) -> u32 {
-        self.lay(items, prefer).iter().map(|l| l.item.points).sum()
     }
 }
 
@@ -157,13 +148,10 @@ mod tests {
     use super::*;
 
     #[test]
-    fn stand_ins_are_preferred_when_owned() {
-        let items = Items::sample(&[("StoneStool", "Chairs", 5, 4), ("Stool", "Chairs", 3, 4), ("StoneTableSmall", "Tables", 15, 2)]);
-        let tea = &SETS[0];
-        let names = |v: &[Laid]| v.iter().map(|l| l.item.def.clone()).collect::<Vec<_>>();
-        assert_eq!(names(&tea.lay(&items, |_| false)), ["StoneTableSmall", "StoneStool", "StoneStool"]);
-        assert_eq!(names(&tea.lay(&items, |i| i.def == "Stool")), ["StoneTableSmall", "Stool", "Stool"]);
-        assert_eq!(tea.points(&items, |_| false), 25);
+    fn stand_ins_are_used_for_what_is_missing() {
+        let names = |rows: &[(&str, &str)]| SETS[0].lay(&Items::sample(rows)).iter().map(|l| l.item.def.clone()).collect::<Vec<_>>();
+        assert_eq!(names(&[("StoneStool", "Chairs"), ("Stool", "Chairs"), ("StoneTableSmall", "Tables")]), ["StoneTableSmall", "StoneStool", "StoneStool"]);
+        assert_eq!(names(&[("Stool", "Chairs"), ("StoneTableSmall", "Tables")]), ["StoneTableSmall", "Stool", "Stool"]);
     }
 
     #[test]
@@ -172,16 +160,7 @@ mod tests {
         let strings = data::world::strings::Strings::load(&root, "Base").unwrap();
         let items = Items::load(&root, &strings).unwrap();
         for s in SETS {
-            let laid = s.lay(&items, |_| false);
-            assert_eq!(laid.len(), s.parts.len(), "{} misses something", s.title);
-            assert!(s.points(&items, |i| i.is_free_in("MainStreet_Apartment")) <= 100, "{} does not fit a new nest", s.title);
-            let mut each = std::collections::BTreeMap::new();
-            for l in &laid {
-                *each.entry(&l.item.id).or_insert(0) += 1;
-            }
-            for (id, n) in each {
-                assert!(n <= items.get(id).unwrap().most, "{}: {n} of {id}", s.title);
-            }
+            assert_eq!(s.lay(&items).len(), s.parts.len(), "{} misses something", s.title);
         }
     }
 }

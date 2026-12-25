@@ -35,8 +35,6 @@ pub struct Project {
     /// The user started a film, even if it has no shot yet. Set by `New film`, cleared by `Close film`.
     pub film_open: bool,
     pub print: PrintPlan,
-    /// Messages for other players, to put up in the game by hand.
-    pub messages: Vec<spaces::Message>,
     /// Game textures this project repaints: texture name to a PNG of the user's.
     pub repaints: BTreeMap<String, PathBuf>,
     /// Sheets of music that belong to this project.
@@ -65,7 +63,6 @@ impl Default for Project {
             film: Film::default(),
             film_open: false,
             print: PrintPlan::default(),
-            messages: Vec::new(),
             repaints: BTreeMap::new(),
             sheets: Vec::new(),
             animations: Vec::new(),
@@ -183,9 +180,6 @@ impl Project {
                 }
             }
             let s = &mut self.scenes[i];
-            if let Some(m) = &mut s.memory {
-                m.repair();
-            }
             if !s.kids.iter().any(|k| k.id == s.active) {
                 s.active = s.kids.first().map_or(0, |k| k.id);
             }
@@ -206,14 +200,6 @@ impl Project {
         }
         if !self.scenes.iter().any(|s| s.id == self.open) {
             self.open = self.scenes[0].id;
-        }
-        for i in 0..self.messages.len() {
-            let id = self.messages[i].id;
-            self.next_id = self.next_id.max(id.saturating_add(1));
-            if id == 0 || !seen.insert(id) {
-                self.messages[i].id = self.new_id();
-                seen.insert(self.messages[i].id);
-            }
         }
         self.film.fps = self.film.fps.clamp(1, 120);
         self.film.shots.retain(|s| s.secs.is_finite() && s.secs > 0.0);
@@ -252,30 +238,6 @@ pub struct Scene {
     pub camera: SceneCamera,
     /// Saved camera positions.
     pub bookmarks: Vec<CameraShotDef>,
-    /// Set when the scene is a design for one of the game's shared spaces.
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub space: Option<Space>,
-    /// Set when the scene plans a shared memory, acted by its first kid.
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub memory: Option<spaces::Memory>,
-}
-
-/// The shared space a scene is designed for. Its items are the scene's props.
-#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
-pub struct Space {
-    /// A copy, so that a design can be read without the game.
-    pub place: spaces::Place,
-    /// Points the place has in the user's game, where they raised them.
-    #[serde(default)]
-    pub limit: Option<u32>,
-    /// What the game measures positions from, once that is known for this place.
-    #[serde(default)]
-    pub origin: Option<spaces::Origin>,
-    /// Its items came from the game and stand where `origin` puts them.
-    #[serde(default)]
-    pub from_game: bool,
-    #[serde(default)]
-    pub notes: String,
 }
 
 impl Default for Scene {
@@ -298,8 +260,6 @@ impl Default for Scene {
             wind: WindSettings::default(),
             camera: SceneCamera::default(),
             bookmarks: Vec::new(),
-            space: None,
-            memory: None,
         }
     }
 }

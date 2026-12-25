@@ -79,8 +79,10 @@ pub struct Stage {
     pub selection: Selection,
     /// More selected props beside `Selection::Prop` of this number. Void when that changes.
     also: (usize, Vec<usize>),
-    /// The rules of a shared space, while one is being built.
-    pub build: Option<build::Build>,
+    /// What can be placed, from the library, and whether things keep to a grid: both as they were
+    /// at the last view.
+    items: Option<Arc<items::Items>>,
+    grid: bool,
     /// Walking as the kid.
     pub walk: Option<play::Walk>,
     /// Flying with the keyboard.
@@ -212,7 +214,8 @@ impl Stage {
             tool: Tool::default(),
             selection: Selection::default(),
             also: Default::default(),
-            build: None,
+            items: None,
+            grid: false,
             walk: None,
             feel: Default::default(),
             fly: false,
@@ -342,7 +345,7 @@ impl Stage {
         self.guests = guests;
         Show {
             camera: self.camera.clone(),
-            lighting: if self.build.as_ref().is_some_and(|b| b.bright) { LightingPreset::StudioNeutral } else { scene.lighting },
+            lighting: scene.lighting,
             style: scene.style,
             rig: scene.rig,
             level: scene.level_look.clone(),

@@ -23,7 +23,7 @@ What the agent looks at, pictures of the game among it, goes to whoever runs the
 | Tools | For |
 | :-- | :-- |
 | `guide` | Units, directions, cameras, light, and a way of working. Agents should read it first |
-| `find` | Levels, the music each level plays (`music`), emotes (the project's own animations too), clips, clothes (with their dyes, and for an instrument or tool the clips of taking it out, playing and putting it away), dyes, spirits and guides that can be worn whole, props, sounds, instruments, sheets, textures; spots, lights and things of one level |
+| `find` | Levels, the music each level plays (`music`), emotes (the project's own animations too), clips, clothes (with their dyes, and for an instrument or tool the clips of taking it out, playing and putting it away), dyes, spirits and guides that can be worn whole, props, items to furnish with, sounds, instruments, sheets, textures; spots, lights and things of one level |
 | `set_film`, `set_scene`, `set_kid`, `set_prop`, `set_shot`, `set_title`, `set_sound` | Make a thing, or change the one that is named. `set_kid` also dresses: as one of the spirits (`as_spirit`), pieces on and off, dyes by hex or bench name, size, cape level, the starter outfit. `set_sound` takes the sheet at hand |
 | `look`, `preview`, `listen` | Pictures of a place, pictures of the film, and how loud a sound (or the sheet at hand) is as it goes on |
 | `film`, `remove`, `undo` | The film in words; taking things out; taking back a change (`what: sheet` for the music) |
@@ -61,7 +61,7 @@ already cover them.
 - The server does not touch the app's window, the running game or the network. It does not play a
   sheet in the game or press keys; that is the auto-player's, in the app.
 - Not offered: ogg files (the app has no encoder for them either), the staff notation and the pads
-  as pictures (they are drawn by the app's window), accounts and anything over the network.
+  as pictures (they are drawn by the app's window) and anything over the network.
 
 ## What was learnt by filming with it
 

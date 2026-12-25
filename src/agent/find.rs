@@ -37,6 +37,7 @@ enum What {
     Clips,
     Clothes,
     Props,
+    Items,
     Sounds,
     Spots,
     Lights,
@@ -170,6 +171,11 @@ impl Director {
                 let set = self.lib.stage_meshes.iter().filter(|m| fits(q, &[&m.name, &pretty_name(&m.name), Kind::of(&m.name).label()])).map(|m| format!("{} ({})", m.name, Kind::of(&m.name).label()));
                 let closet = self.lib.outfits.iter().flat_map(|c| &c.items).filter(|i| can_place(i) && fits(q, &[&i.name, &i.display_name, "closet"])).map(|i| format!("{}: {} (from the closet)", i.name, i.display_name));
                 set.chain(closet).collect()
+            }
+            What::Items => {
+                let items = self.lib.items.as_ref().context("the list of items is not there")?;
+                let wall = |i: &items::Item| if i.wall { ", for walls" } else { "" };
+                items.all().iter().filter(|i| fits(q, &[&i.id, &i.title, i.shelf.label()])).map(|i| format!("{}: {} ({}{})", i.id, i.title, i.shelf.label().to_lowercase(), wall(i))).collect()
             }
             What::Sounds => {
                 let i = self.lib.sounds.as_ref().context("the sounds are not there")?;

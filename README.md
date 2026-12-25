@@ -1,7 +1,7 @@
 # Sky Toybox
 
 One desktop app for playing with the world of *Sky: Children of the Light*: dress kids, walk through
-levels, furnish your nest, make short films, look into textures and sounds, play the instruments,
+levels and furnish them, make short films, look into textures and sounds, play the instruments,
 and print figures. It reads everything from your own copy of the game and ships none of it.
 
 > Unofficial and made by a fan. Not affiliated with, endorsed or supported by thatgamecompany.
@@ -14,8 +14,7 @@ and print figures. It reads everything from your own copy of the game and ships 
 | :-- | :-- |
 | **Home** | Recent projects, work found after a crash, tutorials, three example films |
 | **Avatar** | Every piece of clothing and every emote in the game, dyes, joint posing, 26 drawing styles, pictures up to 8K, models for Blender and other programs |
-| **World** | Levels with their own light, weather, water, clouds, grass and flowers. Walk or glide through them, move the sun, place kids and scenery |
-| **Spaces** | Furnish your nest and the shrines where the game lets you build: every item with its points, snapping, sets and a check against the game's limits. Plan shared memories, write messages, and share designs as files. Optional: load your nest from the game and put a design into it; see [docs/spaces.md](docs/spaces.md) before using that |
+| **World** | Levels with their own light, weather, water, clouds, grass and flowers. Walk or glide through them, move the sun, place kids and scenery, and furnish any place with the game's own furniture, lights, plants and pictures; see [docs/items.md](docs/items.md) |
 | **Live** | Follows the running game into each level and lets you fly there by yourself. An optional add-on also shows the people, creatures and light the game has loaded; see [docs/live.md](docs/live.md) before using it |
 | **Animate** | Make your own animations pose by pose, from nothing or on top of an emote, and use them like any emote. Import and export them as glTF or motion capture (BVH); see [docs/animations.md](docs/animations.md) |
 | **Film** | Shots on a timeline with moving cameras, emotes, walks, titles and sound, saved as video |
@@ -27,7 +26,7 @@ and print figures. It reads everything from your own copy of the game and ships 
 They share one project. The kid you dress is the one you film and print, an animation you make is an
 emote like any other, a texture you paint over
 is worn at once, a view of a level becomes a shot, and a sound or a sheet goes to the film with one
-button. Ctrl+K searches all of it: outfits, emotes, levels, props, textures, sounds, instruments,
+button. Ctrl+K searches all of it: outfits, emotes, levels, items, props, textures, sounds, instruments,
 sheets and commands.
 
 AI agents can make films too: `sky-toybox mcp` is a server for the Model Context Protocol that lets an
@@ -55,9 +54,8 @@ in `crash.txt`: `%APPDATA%\sky-toybox` on Windows, `~/.local/share/sky-toybox` o
 `~/Library/Application Support/sky-toybox` on macOS. A crash inside a graphics driver leaves nothing
 there; Windows lists it in Event Viewer.
 
-The app goes online only if you use **Load from the game** or **Post to the game** in Spaces, or
-press **Use and check** in the Account window, and then only to the game's own servers with the
-session you pasted. The session is kept in memory until the app closes and is never saved.
+The app goes online for one thing: the maker's picture in About. It has no account and sends nothing
+to the game's servers.
 
 ```
 cargo run --release
@@ -88,7 +86,7 @@ Projects are saved as `.skytoy` files. Scenes from the older Sky Kid Studio open
 
 `src/` is the app: the frame around the sections, the sections themselves and the 3D scene they
 share. The crates beside it know nothing about the app's window: `data` reads the game's formats,
-`render` draws kids and levels, `film`, `audio`, `music`, `print`, `spaces`, `account`, `exchange`,
+`render` draws kids and levels, `film`, `audio`, `music`, `print`, `items`, `exchange`,
 `suggest` and `ui` do what they are called. [CLAUDE.md](CLAUDE.md) has the rules they follow, and [docs](docs) what was learnt
 about the game's files.
 

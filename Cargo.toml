@@ -36,8 +36,7 @@ suggest.workspace = true
 film.workspace = true
 music.workspace = true
 print.workspace = true
-spaces.workspace = true
-account.workspace = true
+items.workspace = true
 capture.workspace = true
 live.workspace = true
 input.workspace = true
@@ -73,8 +72,7 @@ suggest = { path = "crates/suggest" }
 film = { path = "crates/film" }
 music = { path = "crates/music" }
 print = { path = "crates/print" }
-spaces = { path = "crates/spaces" }
-account = { path = "crates/account" }
+items = { path = "crates/items" }
 capture = { path = "crates/capture" }
 live = { path = "crates/live" }
 input = { path = "crates/input" }
@@ -107,7 +105,6 @@ wgpu = "30.0"
 # Only for the type of what Android starts the app with; it is the one eframe uses.
 winit = { version = "0.30", default-features = false, features = ["android-native-activity"] }
 winresource = { version = "0.1", default-features = false }
-zeroize = "1"
 zune-jpeg = "0.5"
 
 # Dependencies stay optimised in debug builds, so the app is usable from `cargo run`.
@@ -136,7 +133,7 @@ lto = "fat"
 codegen-units = 1
 strip = true
 
-# Large code that runs a few times a second at most (the few web requests, the window system's
+# Large code that runs a few times a second at most (the one web request, the window system's
 # protocols, the clipboard) is built for size; everything that draws, decodes or mixes keeps
 # full speed.
 [profile.release.package.ureq]

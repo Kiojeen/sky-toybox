@@ -286,6 +286,13 @@ impl Stage {
             self.camera.target = Vec3::new(x, y + 7.8, z);
             self.camera.distance = 40.0;
             self.camera.pitch = self.camera.pitch.max(0.12);
+            if let Some(to) = self.come_in(Vec3::new(x, y, z)) {
+                let by = to - Vec3::new(x, y, z);
+                let offsets = scene.kids.iter_mut().map(|k| &mut k.at.offset).chain(scene.props.iter_mut().map(|p| &mut p.offset));
+                for o in offsets {
+                    *o = (Vec3::from(*o) + by).to_array();
+                }
+            }
         }
         if spot.is_none() {
             self.notes.push(Ok("No ground was found near the start, so the kid stands at the level's centre".into()));

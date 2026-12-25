@@ -88,11 +88,6 @@ fn every_step_finds_its_control() {
                     w.hit("UIPackedAtlas1");
                     w.settle();
                 }
-                if (g.id, i) == ("spaces", 1) {
-                    let nest = w.app.lib.places.iter().find(|p| p.nest).unwrap().level.clone();
-                    w.hit(&crate::sections::spaces::level_title(&w.app.lib, &nest));
-                    w.settle();
-                }
                 if (g.id, i) == ("textures", 1) {
                     let name = w.app.lib.outfits.as_ref().unwrap().items[0].raw.diffuse_tex.clone();
                     w.app.actions.push(Action::ShowTexture(name));

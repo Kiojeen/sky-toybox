@@ -6,6 +6,7 @@ use super::shot::Light;
 use super::{Director, Ref};
 use crate::core::project::LevelRef;
 use crate::core::{Kid, Scene};
+use crate::stage::build::{fresh, hung, set_turn};
 use crate::stage::place::{closet_prop, scenery};
 use crate::sections::studio::closet;
 use crate::sections::studio::tiles::dye_name;
@@ -17,6 +18,7 @@ use data::game::Progress;
 use data::kid::wind::{WindPreset, WindSettings};
 use data::look::{LightingPreset, RenderStyle};
 use film::{SoundClip, SoundSource, Title, TitlePlace};
+use glam::{Quat, Vec3};
 use serde::Deserialize;
 use std::collections::BTreeMap;
 use std::fmt::Write;
@@ -239,6 +241,14 @@ pub fn loudness(label: &str, secs: f32, peaks: &audio::dsp::analysis::Peaks) -> 
     out
 }
 
+/// The turn at which the front of an item looks towards -Z at 0 degrees and -X at 90, as kids do.
+fn towards(item: &items::Item, degrees: f32) -> Quat {
+    if item.wall {
+        return hung(degrees + 180.0, 0.0);
+    }
+    Quat::from_rotation_y((degrees + if item.away { 180.0 } else { 0.0 }).to_radians())
+}
+
 impl Director {
     pub fn set_scene(&mut self, s: SetScene) -> Result<Reply> {
         let new = s.scene.is_none();
@@ -421,10 +431,12 @@ impl Director {
             Some(i) => self.scene(scene)?.props[i].clone(),
             None => {
                 let mesh = s.mesh.as_ref().context("a new prop needs a mesh from find")?;
-                let made = match self.lib.stage_meshes.iter().find(|m| m.name.eq_ignore_ascii_case(mesh)) {
+                let item = self.lib.items.as_ref().and_then(|i| i.all().iter().find(|i| i.id.eq_ignore_ascii_case(mesh)));
+                let made = item.map(|it| fresh(it, Vec3::ZERO, towards(it, 0.0)));
+                let made = made.or_else(|| match self.lib.stage_meshes.iter().find(|m| m.name.eq_ignore_ascii_case(mesh)) {
                     Some(e) => Some(scenery(e, &self.lib.world_textures, [0.0; 3])),
                     None => self.lib.outfits.as_ref().and_then(|c| closet_prop(mesh, c, [0.0; 3])),
-                };
+                });
                 made.with_context(|| format!("there is no prop called {mesh}; search with find"))?
             }
         };
@@ -436,9 +448,15 @@ impl Director {
             p.label = s.name;
         }
         if let Some(t) = s.turn {
-            p.rot_y_deg = finite("turn", t, -360.0, 360.0)?;
+            let t = finite("turn", t, -360.0, 360.0)?;
+            let item = p.item.as_ref().and_then(|i| self.lib.items.as_ref()?.get(&i.name));
+            match item {
+                Some(it) => set_turn(&mut p, towards(it, t) * items::start(it.turn)),
+                None => p.rot_y_deg = t,
+            }
         }
         if let Some(h) = s.height {
+            ensure!(p.item.is_none(), "items have one size, the game's own");
             p.target_height = Some(finite("height", h, 0.05, 5000.0)?);
         }
         if let Some(t) = &s.tint {

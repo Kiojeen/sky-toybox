@@ -1,7 +1,7 @@
 //! Rooms: where to stand in one, and what is between the camera and the thing it looks at.
 
 use super::{Selection, Stage};
-use crate::core::project::{Project, Scene};
+use crate::core::project::Scene;
 use data::scene::LEVEL_SCALE;
 use glam::Vec3;
 
@@ -81,7 +81,7 @@ impl Stage {
                 let p = near + d * r;
                 let y = self.floor(p.x, p.z, near.y + 0.8 * LEVEL_SCALE).filter(|y| (y - near.y).abs() < 1.2 * LEVEL_SCALE)?;
                 let at = Vec3::new(p.x, y, p.z);
-                // Nothing in between but the shrine itself.
+                // Nothing in between.
                 if see(at + HEAD, -d, r) < r - 0.8 * LEVEL_SCALE {
                     return None;
                 }
@@ -99,40 +99,49 @@ impl Stage {
         Some((there.unwrap_or(best), look))
     }
 
-    /// Stands the kid on the ground by `near` and looks at it from behind, towards `look`, or
-    /// into the room when that is the same spot.
-    pub fn stand_by(&mut self, project: &mut Project, near: Vec3, look: Vec3) {
-        let floor = |x: f32, z: f32, y: f32| self.render.map_floor_height_at(x, z, y);
-        let to = ((look - near) * Vec3::new(1.0, 0.0, 1.0)).try_normalize();
-        let inside = if to.is_none() { self.open_spot_by(near) } else { None };
-        let ahead = to.or(inside.map(|i| i.1)).unwrap_or(Vec3::Z);
-        // Beside the shrine rather than inside it.
-        let spots = [1.6, 2.4, 1.0, -1.6].map(|k| near + ahead * k * LEVEL_SCALE);
-        let beside = || spots.into_iter().find_map(|p| floor(p.x, p.z, near.y + 1.2 * LEVEL_SCALE).filter(|y| *y > near.y - 2.0 * LEVEL_SCALE).map(|y| Vec3::new(p.x, y, p.z)));
-        let at = inside.map(|i| i.0).or_else(beside);
-        let at = at.or_else(|| super::level::find_spawn_point(floor, self.set().start().and_then(|s| s.1)).map(Vec3::from)).unwrap_or(near);
-        let yaw = ahead.x.atan2(ahead.z);
-        if let Some(k) = project.kid_mut() {
-            (k.at.offset, k.at.yaw_deg) = (at.to_array(), yaw.to_degrees());
-        }
-        self.selection = Selection::Kid;
-        self.camera.target = at + Vec3::Y * 7.0 + if inside.is_some() { Vec3::ZERO } else { ahead * 6.0 };
-        // The camera stays on this side of walls and ceilings. From right behind the kid and from
-        // above is best, and worth a little distance.
-        const MOST: f32 = 62.0;
-        let mut best = (0.0, 0.0, 0.42, MOST);
-        for side in [0.0, 0.35, -0.35, 0.7, -0.7, 1.1, -1.1, 1.6, -1.6, 2.2, -2.2] {
-            for pitch in [0.42, 0.32, 0.22, 0.12_f32] {
-                (self.camera.yaw, self.camera.pitch) = (yaw + std::f32::consts::PI + side, pitch);
+    /// Turns the camera to the side with the most room behind it, where a wall or a rock is between
+    /// it and the kid that just arrived. Returns how far back it could go.
+    fn turn_to_room(&mut self) -> f32 {
+        let (yaw, pitch, want) = (self.camera.yaw, self.camera.pitch, self.camera.distance);
+        let mut best = (0.0, yaw, pitch, want);
+        for step in 0..24 {
+            // Nearest to the side it was on first.
+            let side = std::f32::consts::TAU / 24.0 * (step + 1) as f32 / 2.0 * if step % 2 == 0 { -1.0 } else { 1.0 };
+            let side = if step == 0 { 0.0 } else { side };
+            for pitch in [pitch, 0.42, 0.32, 0.22, 0.12] {
+                (self.camera.yaw, self.camera.pitch) = (yaw + side, pitch);
                 let (_, _, back) = self.camera.basis();
-                let far = self.clear(self.camera.target, back, MOST);
-                let worth = far * (1.0 + pitch) * (1.0 - 0.12 * side.abs());
+                let far = self.clear(self.camera.target, back, want);
+                let worth = far * (1.0 + 0.5 * pitch) * (1.0 - 0.06 * side.abs());
                 if worth > best.0 {
-                    best = (worth, self.camera.yaw, pitch, far);
+                    best = (worth, yaw + side, pitch, far);
                 }
             }
         }
         (self.camera.yaw, self.camera.pitch) = (best.1, best.2);
-        self.camera.distance = (best.3 * 0.94).max(8.0);
+        best.3
+    }
+
+    /// After a level is opened: makes sure that the kid at `at` can be seen, also in a room. In a
+    /// corner it gets another spot nearby, which is returned.
+    pub(super) fn come_in(&mut self, at: Vec3) -> Option<Vec3> {
+        const TIGHT: f32 = 24.0;
+        let (_, _, back) = self.camera.basis();
+        let want = self.camera.distance;
+        if self.clear(self.camera.target, back, want) >= want {
+            return None;
+        }
+        let mut far = self.turn_to_room();
+        let mut moved = None;
+        if far < TIGHT
+            && let Some((spot, look)) = self.open_spot_by(at)
+        {
+            self.camera.target = spot + Vec3::Y * 7.8;
+            self.camera.yaw = look.x.atan2(look.z) + std::f32::consts::PI;
+            far = self.turn_to_room();
+            moved = Some(spot);
+        }
+        self.camera.distance = (far * 0.94).clamp(8.0, want);
+        moved
     }
 }

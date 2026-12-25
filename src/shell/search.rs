@@ -308,6 +308,12 @@ fn find(text: &str, lib: &Library, session: &Session, music: &Music, things: &[T
         &mut lib.stage_meshes.iter().map(|m| (Icon::Cube, pretty_name(&m.name), "Prop".into(), m.name.clone(), vec![Action::PlaceProp(m.name.clone()), Action::Go(Section::World)])),
         PER_KIND,
     );
+    if let Some(i) = &lib.items {
+        group(
+            &mut i.all().iter().map(|i| (Icon::Nest, i.title.clone(), format!("Item, {}", i.shelf.label().to_lowercase()), i.def.clone(), vec![Action::PlaceItem(i.id.clone()), Action::Go(Section::World)])),
+            PER_KIND,
+        );
+    }
     if let Some(t) = &lib.textures {
         group(&mut t.entries.iter().map(|e| (Icon::Image, e.stem.clone(), format!("Texture, {}", e.category.label()), e.names.join(" "), vec![Action::ShowTexture(e.stem.clone())])), PER_KIND);
     }

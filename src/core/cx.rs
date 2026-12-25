@@ -2,7 +2,6 @@
 
 use super::jobs::Jobs;
 use super::{Audio, Library, Prefs, Session, SoundPick};
-use crate::sections::spaces::prefs::Mode as DesignKind;
 use serde::{Deserialize, Serialize};
 use film::ClipRef;
 use ui::Icon;
@@ -14,8 +13,9 @@ pub enum Section {
     #[default]
     Home,
     Avatar,
+    /// Furnishing was a section of its own up to 0.6.
+    #[serde(alias = "Spaces")]
     World,
-    Spaces,
     Live,
     Animate,
     Film,
@@ -26,8 +26,8 @@ pub enum Section {
 }
 
 impl Section {
-    pub const ALL: [Section; 11] =
-        [Self::Home, Self::Avatar, Self::World, Self::Spaces, Self::Live, Self::Animate, Self::Film, Self::Textures, Self::Audio, Self::Music, Self::Print];
+    pub const ALL: [Section; 10] =
+        [Self::Home, Self::Avatar, Self::World, Self::Live, Self::Animate, Self::Film, Self::Textures, Self::Audio, Self::Music, Self::Print];
 
     /// Live follows a game that runs beside the app, through a layer for the PC version. A phone
     /// has neither.
@@ -40,7 +40,6 @@ impl Section {
             Self::Home => "Home",
             Self::Avatar => "Avatar",
             Self::World => "World",
-            Self::Spaces => "Spaces",
             Self::Live => "Live",
             Self::Animate => "Animate",
             Self::Film => "Film",
@@ -56,8 +55,7 @@ impl Section {
         match self {
             Self::Home => "Your projects and a starting point for each section",
             Self::Avatar => "Dress, dye and pose kids, pick emotes, take pictures, export models",
-            Self::World => "Explore Sky's levels, place kids and props, save camera spots",
-            Self::Spaces => "Furnish your nest and shared spaces, plan shared memories, write messages",
+            Self::World => "Explore Sky's levels, place kids, furniture and scenery, save camera spots",
             Self::Live => "See the world your game has loaded right now and fly through it",
             Self::Animate => "Make your own animations pose by pose, for kids and films, import and export them",
             Self::Film => "Cut shots, move the camera, lay music and titles, export a video",
@@ -73,7 +71,6 @@ impl Section {
         match self {
             Self::Home | Self::Live | Self::Print => "Drop a project to open it",
             Self::Avatar | Self::World => "Drop a project or a model to open it",
-            Self::Spaces => "Drop a project, a space, a memory or a message",
             Self::Animate => "Drop a project or an animation",
             Self::Film => "Drop a project, or a sound for the timeline",
             Self::Textures => "Drop a project, a picture or an atlas",
@@ -87,7 +84,6 @@ impl Section {
             Self::Home => Icon::Home,
             Self::Avatar => Icon::Kid,
             Self::World => Icon::World,
-            Self::Spaces => Icon::Nest,
             Self::Live => Icon::Live,
             Self::Animate => Icon::Animate,
             Self::Film => Icon::Film,
@@ -100,7 +96,7 @@ impl Section {
 
     /// Shows the shared 3D stage.
     pub fn uses_stage(self) -> bool {
-        matches!(self, Self::Avatar | Self::World | Self::Spaces | Self::Animate | Self::Film)
+        matches!(self, Self::Avatar | Self::World | Self::Animate | Self::Film)
     }
 
     /// Shows a world that is worth the whole window.
@@ -173,6 +169,8 @@ pub enum Action {
     ShowPiece(usize),
     /// Put a world mesh (by name) in front of the camera.
     PlaceProp(String),
+    /// Put an item (by the game's name) where the camera looks.
+    PlaceItem(String),
     OpenScene(u64),
     NewScene,
     SelectKid(u64),
@@ -195,10 +193,6 @@ pub enum Action {
     ActInFilm { label: String, clips: Vec<ClipRef>, looping: bool },
     /// A new shot from what the stage shows now.
     ShotFromView,
-    /// Open a file with a space, memory or message in Spaces.
-    OpenDesign(PathBuf),
-    /// Show spaces, memories or messages in Spaces.
-    ShowDesigns(DesignKind),
     /// Put a kid on the print stand.
     PrintKid(u64),
     /// Show a written file in the file manager.

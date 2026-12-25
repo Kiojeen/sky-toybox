@@ -1,6 +1,7 @@
 //! Everything in the scene as a list: kids, props in groups, and the level's pieces.
 
 use crate::core::Cx;
+use crate::stage::build::new_group;
 use crate::stage::place::prop_name;
 use crate::stage::{Selection, Stage};
 use egui::{Rect, vec2};
@@ -125,18 +126,19 @@ impl Cast {
         head(ui, "Props", |ui| {
             if icon_button(ui, Icon::FolderFilled, "New group").clicked() {
                 let scene = cx.session.project.scene_mut();
-                let id = (1..).map(|n| format!("g{n}")).find(|n| !scene.groups.iter().any(|g| &g.id == n)).unwrap_or_default();
-                scene.groups.push(SceneGroup { id: id.clone(), name: "Group".into(), parent_id: None, visible: true, locked: false });
-                // The selected prop goes in, so a group is rarely empty.
-                if let Selection::Prop(i) = stage.selection && let Some(p) = scene.props.get_mut(i) {
-                    p.group_id = Some(id.clone());
+                let id = new_group(scene, "Group");
+                // What is selected goes in, so a group is rarely empty.
+                for i in stage.chosen() {
+                    if let Some(p) = scene.props.get_mut(i) {
+                        p.group_id = Some(id.clone());
+                    }
                 }
                 self.renaming = Some((Named::Group(id), "Group".into(), true));
             }
         });
         let scene = cx.session.project.scene_mut();
         if scene.props.is_empty() && scene.groups.is_empty() {
-            hint(ui, if phone::HERE { "Pick scenery under Props." } else { "Pick scenery under Props, or drop a model file on the window." });
+            hint(ui, if phone::HERE { "Pick furniture under Items and scenery under Props." } else { "Pick furniture under Items and scenery under Props, or drop a model file on the window." });
             return;
         }
         let groups = scene.groups.clone();
@@ -151,11 +153,17 @@ impl Cast {
     #[allow(clippy::too_many_arguments)]
     fn group(&mut self, ui: &mut egui::Ui, cx: &mut Cx, stage: &mut Stage, all: &[SceneGroup], g: &SceneGroup, home: &dyn Fn(&Option<String>) -> Option<String>, indent: f32) {
         let mut name = g.name.clone();
-        let a = self.line(ui, Named::Group(g.id.clone()), false, Icon::FolderFilled, &mut name, Some(g.visible), indent);
+        let inside: Vec<usize> = cx.session.project.scene().props.iter().enumerate().filter(|(_, p)| p.group_id.as_ref() == Some(&g.id)).map(|(i, _)| i).collect();
+        let chosen = stage.chosen();
+        let on = !inside.is_empty() && inside.iter().all(|i| chosen.contains(i));
+        let a = self.line(ui, Named::Group(g.id.clone()), on, Icon::FolderFilled, &mut name, Some(g.visible), indent);
         let scene = cx.session.project.scene_mut();
         if let Some(live) = scene.groups.iter_mut().find(|x| x.id == g.id) {
             live.name = name;
             live.visible ^= a.eye;
+        }
+        if a.select {
+            stage.choose(&inside);
         }
         if let Some(r) = a.menu {
             r.context_menu(|ui| {
@@ -164,13 +172,7 @@ impl Cast {
                     self.renaming = Some((Named::Group(g.id.clone()), g.name.clone(), true));
                 }
                 if ui.button("Ungroup").on_hover_text("Keeps what is inside").clicked() {
-                    for p in scene.props.iter_mut().filter(|p| p.group_id.as_ref() == Some(&g.id)) {
-                        p.group_id = g.parent_id.clone();
-                    }
-                    for c in scene.groups.iter_mut().filter(|c| c.parent_id.as_ref() == Some(&g.id)) {
-                        c.parent_id = g.parent_id.clone();
-                    }
-                    scene.groups.retain(|x| x.id != g.id);
+                    super::arrange::ungroup(scene, &g.id);
                 }
                 if ui.button("Delete with everything inside").clicked() {
                     scene.props.retain(|p| p.group_id.as_ref() != Some(&g.id));
@@ -199,13 +201,13 @@ impl Cast {
             }
             let was = prop_name(p);
             let mut name = was.clone();
-            let a = self.line(ui, Named::Prop(i), stage.selection == Selection::Prop(i), Icon::Grid, &mut name, Some(p.visible), indent);
+            let a = self.line(ui, Named::Prop(i), stage.chosen().contains(&i), if p.item.is_some() { Icon::Nest } else { Icon::Grid }, &mut name, Some(p.visible), indent);
             if name != was {
                 p.label = Some(name);
             }
             p.visible ^= a.eye;
             if a.select {
-                stage.selection = Selection::Prop(i);
+                stage.choose_one(i, ui.input(|i| i.modifiers.command));
             }
             let Some(r) = a.menu else { continue };
             r.context_menu(|ui| {

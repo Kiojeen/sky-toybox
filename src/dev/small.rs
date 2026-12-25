@@ -111,14 +111,7 @@ fn dialogs(w: &mut Window, name: &str) {
     };
     shot(w, "1", vec![Action::Go(Section::Avatar), Action::Export]);
     shot(w, "2", vec![Action::NewScene, Action::NewProject]);
-    shot(w, "3", vec![Action::Go(Section::Spaces)]);
-    for (i, what) in ["Account: Your user id and session, to load from the game and post to it", "Load from the game: Reads the layout of one of your own spaces"].iter().enumerate() {
-        if let Some(at) = w.seek(what, |r| r == egui::Role::Button) {
-            w.click(at);
-        }
-        shot(w, &format!("{}", 4 + i), Vec::new());
-    }
     // Nothing to lose, so the film opens without a question.
     w.app.session = crate::core::Session::new(crate::core::Project::starter());
-    shot(w, "6", vec![Action::ExampleFilm(crate::core::Example::Travellers), Action::Go(Section::Film), Action::Export]);
+    shot(w, "3", vec![Action::ExampleFilm(crate::core::Example::Travellers), Action::Go(Section::Film), Action::Export]);
 }

@@ -1,6 +1,7 @@
 //! The server as its client sees it.
 
 use super::*;
+use glam::Vec3;
 use serde_json::json;
 
 fn director(name: &str) -> Option<Director> {
@@ -313,4 +314,18 @@ fn levels_tell_their_music() {
     assert!(sound.contains('/'), "{sound}");
     let (all, _) = tool(&mut d, "find", json!({"what": "music", "limit": 400})).unwrap();
     assert!(all.lines().filter(|l| l.contains("no music of its own")).count() <= 5, "{all}");
+}
+
+#[test]
+fn a_room_is_furnished_by_name() {
+    let Some(mut d) = director("agent-items") else { return };
+    let (found, _) = tool(&mut d, "find", json!({ "what": "items", "query": "armchair" })).unwrap();
+    let id = found.lines().next().unwrap().split(':').next().unwrap().to_owned();
+    tool(&mut d, "set_scene", json!({ "name": "Room" })).unwrap();
+    tool(&mut d, "set_prop", json!({ "scene": "Room", "mesh": id, "at": [3.0, 0.0, 0.0], "turn": 90.0 })).unwrap();
+    let p = d.project.scenes.last().unwrap().props.last().unwrap().clone();
+    assert_eq!(p.item.as_ref().unwrap().name, id);
+    let front = crate::stage::build::turn_of(&p) * -Vec3::Z;
+    assert!(front.distance(-Vec3::X) < 0.01, "{front}");
+    assert!(tool(&mut d, "set_prop", json!({ "scene": "Room", "prop": 1, "height": 3.0 })).is_err());
 }

@@ -173,6 +173,7 @@ impl Stage {
             return out;
         }
         self.follow(&cx.session.project);
+        (self.items, self.grid) = (cx.lib.items.clone(), cx.prefs.grid);
         let ctx = ui.ctx().clone();
 
         // Walking and flying, the fingers have places of their own on the view.
@@ -276,7 +277,7 @@ impl Stage {
             {
                 self.pick_at(&lens, p, &mut cx.session.project);
             }
-            if !posing && self.overlays && self.build.is_none() {
+            if !posing && self.overlays {
                 self.picture_menu(&out.response, &lens, cx);
             }
             if out.response.double_clicked() {
@@ -358,6 +359,7 @@ impl Stage {
         if dropped.is_some() {
             match &*what {
                 Dragged::Scenery(n) | Dragged::Prop(n) => {
+                    let at = self.beside(at).to_array();
                     self.add_prop(&mut cx.session.project, cx.lib, n, Some(at));
                 }
                 Dragged::Item(n) => {
@@ -375,11 +377,10 @@ impl Stage {
                         self.place_item(&mut cx.session.project, it, Some(at));
                     }
                 }
-                Dragged::Arrangement(i) => {
-                    if let Some(s) = spaces::sets::SETS.get(*i) {
+                Dragged::Set(i) => {
+                    if let Some(s) = items::sets::SETS.get(*i) {
                         let at = self.beside(at);
-                        let (lib, project, prefs) = (&*cx.lib, &mut cx.session.project, &*cx.prefs);
-                        self.place_set(project, lib, s, Some(at), |i| prefs.spaces.mine.contains(&i.id));
+                        self.place_set(&mut cx.session.project, cx.lib, s, Some(at));
                     }
                 }
                 Dragged::Level(id) => cx.act(Action::UseLevel(id.clone())),
@@ -389,8 +390,8 @@ impl Stage {
         }
         let takes = !matches!(&*what, Dragged::Sound { .. });
         ui.ctx().set_cursor_icon(if takes { CursorIcon::Grabbing } else { CursorIcon::NoDrop });
-        let on_ground = matches!(&*what, Dragged::Scenery(_) | Dragged::Prop(_) | Dragged::Placeable(_) | Dragged::Arrangement(_));
-        let mut at = at;
+        let on_ground = matches!(&*what, Dragged::Scenery(_) | Dragged::Prop(_) | Dragged::Placeable(_) | Dragged::Set(_));
+        let mut at = if on_ground { self.beside(at).to_array() } else { at };
         if on_ground {
             self.ghost = match &*what {
                 Dragged::Scenery(n) => cx.lib.stage_meshes.iter().find(|m| m.name == *n).map(|e| scenery(e, &cx.lib.world_textures, at)),
@@ -432,8 +433,8 @@ impl Stage {
                         // The larger faces of a phone's buttons need the gaps' room.
                         ui.spacing_mut().item_spacing.x = if ui::Form::now(ui.ctx()).is_small() { 0.0 } else { 2.0 };
                         for t in Tool::ALL {
-                            // Items of a shared space have one size, and so have joints.
-                            if t == Tool::Size && (self.build.is_some() || !may_go) {
+                            // Joints have one size.
+                            if t == Tool::Size && !may_go {
                                 continue;
                             }
                             let on = self.tool == t && !self.fly && self.walk.is_none();
@@ -451,6 +452,12 @@ impl Stage {
                                 self.fly = !self.fly;
                             }
                             ui.separator();
+                        }
+                        if may_go {
+                            let grid = &mut cx.prefs.grid;
+                            if icon_toggle(ui, *grid, Icon::Magnet, "Keep to a grid: things move and turn in steps. Hold Ctrl for the opposite").clicked() {
+                                *grid = !*grid;
+                            }
                         }
                         if icon_toggle(ui, false, Icon::Focus, &format!("Frame the selection ({})", keys.frame)).clicked() {
                             self.frame_selection(cx.session.project.scene());
@@ -751,7 +758,7 @@ impl Stage {
         // Flying uses letters that are tools otherwise.
         if !self.fly {
             for t in Tool::ALL {
-                if Keys::hit(ctx, t.key(&k)) && (t != Tool::Size || self.build.is_none()) {
+                if Keys::hit(ctx, t.key(&k)) {
                     self.tool = t;
                 }
             }

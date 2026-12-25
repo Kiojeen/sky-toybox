@@ -16,7 +16,7 @@ const PLACE: f32 = 62.0;
 /// place, so that the bar says where one is.
 fn split(room: f32, open: Section) -> (Vec<Section>, Vec<Section>) {
     // The ones most people come for first.
-    let order = [Section::Home, Section::Avatar, Section::World, Section::Film, Section::Music, Section::Spaces, Section::Animate, Section::Textures, Section::Audio, Section::Print, Section::Live];
+    let order = [Section::Home, Section::Avatar, Section::World, Section::Film, Section::Music, Section::Animate, Section::Textures, Section::Audio, Section::Print, Section::Live];
     let all: Vec<_> = order.into_iter().filter(|s| s.is_here()).collect();
     let n = (room / PLACE) as usize;
     if n >= all.len() {

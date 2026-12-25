@@ -251,12 +251,13 @@ impl Stage {
             }
         }
 
-        // A selected item of a shared space can be taken anywhere, not only by its handle.
-        if lens.pressed && grip.is_none() && self.build.is_some() && self.tool == Tool::Move
+        // A selected item can be taken anywhere, not only by its handle.
+        if lens.pressed && grip.is_none() && self.tool == Tool::Move
             && let Some(p) = lens.pointer
         {
             let (from, dir) = lens.ray(p);
-            let chosen = self.chosen();
+            let scene = project.scene();
+            let chosen: Vec<usize> = self.chosen().into_iter().filter(|i| scene.props.get(*i).is_some_and(|p| p.item.is_some())).collect();
             grip = self.render.pick_without(from, dir, &locked(project.scene())).filter(|(i, _)| chosen.contains(i)).map(|_| Grip::Ground);
         }
         if lens.pressed
@@ -347,8 +348,6 @@ impl Stage {
             })
             .min_by(|a, b| a.0.total_cmp(&b.0));
         let thing = self.render.pick_without(from, dir, &locked(scene));
-        // While a shared space is built, the level is what it stands in, not something to pick.
-        let thing = thing.filter(|(i, _)| self.build.is_none() || matches!(self.set.selection_at(*i), Selection::Prop(_)));
         match (kid, thing) {
             (Some((t, id)), hit) if hit.is_none_or(|(_, h)| t <= h) => {
                 scene.active = id;
@@ -377,7 +376,7 @@ impl Stage {
     /// that it is plain it can be clicked. The pick looks at the level's triangles, so it is done
     /// again only when the pointer has moved and a moment has passed.
     pub(super) fn hover(&mut self, painter: &Painter, lens: &Lens, scene: &Scene, now: f64) -> bool {
-        let Some(p) = lens.pointer.filter(|_| !lens.down && self.build.is_none()) else {
+        let Some(p) = lens.pointer.filter(|_| !lens.down) else {
             self.view.hover = Default::default();
             return false;
         };

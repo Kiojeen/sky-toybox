@@ -1,6 +1,6 @@
 [package]
-name = "spaces"
-description = "Shared spaces: items, places, limits, layouts and the files they are kept in"
+name = "items"
+description = "Furniture and other things that can be placed: the game's list and small sets of them"
 version.workspace = true
 edition.workspace = true
 license.workspace = true
@@ -12,4 +12,3 @@ anyhow.workspace = true
 data.workspace = true
 glam.workspace = true
 serde.workspace = true
-serde_json.workspace = true

@@ -1,4 +1,4 @@
-//! The items a player can place, from the install's own table.
+//! The list of items, from the install's own table.
 
 use anyhow::{Result, ensure};
 use data::scene::MapSurface;
@@ -83,17 +83,12 @@ impl Shelf {
 /// One placeable item.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Item {
-    /// What layouts call it, e.g. `CharSkyKid_Prop_TeaTable`.
+    /// What projects keep and the game's outfits call it, e.g. `CharSkyKid_Prop_TeaTable`.
     pub id: String,
     /// What levels call it, e.g. `TeaTable`.
     pub def: String,
     pub title: String,
     pub shelf: Shelf,
-    /// What one of it takes from a place's points.
-    pub points: u32,
-    /// How many of it fit in one place without and with upgrades of the item.
-    pub copies: u32,
-    pub most: u32,
     pub mesh: String,
     /// Size of the mesh in level units, by axis.
     pub scale: [f32; 3],
@@ -101,78 +96,14 @@ pub struct Item {
     /// The texture that colours the first one, see `MapMeshPlacement::paint_tex`.
     pub paint: Option<String>,
     pub surface: MapSurface,
-    /// How far above its spot the item is drawn, in level units.
-    pub lift: f32,
-    /// How far under its spot the item hangs, in level units.
-    pub hangs: f32,
     /// The turn it starts with, degrees about X, Y and Z.
     pub turn: [f32; 3],
-    /// May lean; the rest only turn about the vertical.
-    pub leans: bool,
-    /// Can be stretched: only the building blocks.
+    /// A building block, whose width, height and depth can be changed.
     pub stretches: bool,
-    /// Has to stand in water.
-    pub water: bool,
-    /// Has to stand on the ground.
-    pub floor: bool,
     /// Goes on a wall. Such items are modelled lying on their back, with the top edge towards +Z.
     pub wall: bool,
     /// Items face -Z before they are turned, and those who place them. These face away.
     pub away: bool,
-    /// Can be dyed in the game.
-    pub dyes: bool,
-    /// Levels and realms whose shrines lend it to everyone.
-    pub free_levels: Vec<String>,
-    pub free_realms: Vec<String>,
-}
-
-impl Item {
-    /// Stands for an item this copy of the game does not have.
-    pub fn unknown() -> Self {
-        Self {
-            id: String::new(),
-            def: String::new(),
-            title: String::new(),
-            shelf: Shelf::Small,
-            points: 0,
-            copies: 0,
-            most: 0,
-            mesh: String::new(),
-            scale: [1.0; 3],
-            texture: String::new(),
-            paint: None,
-            surface: MapSurface::Opaque,
-            lift: 0.0,
-            hangs: 0.0,
-            turn: [0.0; 3],
-            leans: true,
-            stretches: true,
-            water: false,
-            floor: false,
-            wall: false,
-            away: false,
-            dyes: false,
-            free_levels: Vec::new(),
-            free_realms: Vec::new(),
-        }
-    }
-
-    /// The game's list has a few items that no place takes.
-    pub fn can_place(&self) -> bool {
-        self.most > 0
-    }
-
-    /// Whether the shrine in `level` lends it.
-    pub fn is_free_in(&self, level: &str) -> bool {
-        let realm = realm_of(level);
-        self.free_levels.iter().any(|l| l == level) || self.free_realms.iter().any(|r| r.eq_ignore_ascii_case(realm))
-    }
-}
-
-/// The realm word at the start of a level's name: `Rain_BaseCamp` is in `Rain`.
-fn realm_of(level: &str) -> &str {
-    let word = level.split('_').next().unwrap_or(level);
-    ["Dawn", "Prairie", "Rain", "Sunset", "Dusk", "Night", "Storm"].into_iter().find(|r| word.starts_with(r)).unwrap_or(word)
 }
 
 #[derive(Deserialize, Default)]
@@ -188,23 +119,10 @@ struct Raw {
     paint: String,
     shader: String,
     category: String,
-    volume: u32,
-    shared_space_default_count: u32,
-    shared_space_placement_count: u32,
-    #[serde(rename = "yOffset")]
-    lift: f32,
-    hang_offset: f32,
     placement_rot_offset: Option<Vec<f32>>,
-    allow_roll: Option<bool>,
     allow_scale: bool,
-    requires_water: bool,
-    force_floor: bool,
     face_down: Option<bool>,
     face_away: Option<bool>,
-    dyeable_primary: bool,
-    dyeable_secondary: bool,
-    shared_space_free_in_levels: Option<Vec<String>>,
-    shared_space_free_in_realms: Option<Vec<String>>,
 }
 
 /// Every placeable item, in the order of the shelves.
@@ -244,12 +162,12 @@ impl Items {
         Self { list, by_id, by_def }
     }
 
-    /// Everything the list names, also items that can be carried but not placed.
+    /// Everything the list names.
     pub fn all(&self) -> &[Item] {
         &self.list
     }
 
-    /// By the name layouts use.
+    /// By the name projects keep.
     pub fn get(&self, id: &str) -> Option<&Item> {
         self.by_id.get(id).map(|&i| &self.list[i])
     }
@@ -259,18 +177,15 @@ impl Items {
         self.by_def.get(def).map(|&i| &self.list[i])
     }
 
-    /// A list for tests, without the game: name, shelf word of the game, points and copies.
-    pub fn sample(rows: &[(&str, &str, u32, u32)]) -> Self {
+    /// A list for tests, without the game: name and shelf word of the game.
+    pub fn sample(rows: &[(&str, &str)]) -> Self {
         let raw = rows
             .iter()
-            .map(|(name, category, points, copies)| Raw {
+            .map(|(name, category)| Raw {
                 name: (*name).into(),
                 outfit_name: format!("Item_{name}"),
                 mesh: format!("Mesh_{name}"),
                 category: (*category).into(),
-                volume: *points,
-                shared_space_default_count: *copies,
-                shared_space_placement_count: *copies,
                 ..Raw::default()
             })
             .collect();
@@ -290,33 +205,21 @@ fn item(r: Raw, named: &impl Fn(&str) -> Option<String>) -> Option<Item> {
     };
     let sound = |v: f32| v.is_finite() && v > 0.0;
     let three = |v: &Option<Vec<f32>>| v.as_deref().and_then(|v| <[f32; 3]>::try_from(v).ok()).unwrap_or_default();
-    let (a, b) = (r.shared_space_default_count, r.shared_space_placement_count);
     Some(Item {
         title: named(&r.outfit_name).unwrap_or_else(|| plain_title(&r.name)),
         id: r.outfit_name,
         def: r.name,
         shelf,
-        points: r.volume,
-        copies: a.min(b),
-        most: a.max(b),
         mesh: r.mesh,
         scale: if scale.into_iter().all(sound) { scale } else { [1.0; 3] },
         surface: surface_of(&r.shader),
         texture: if r.diffuse.is_empty() { "White".into() } else { r.diffuse },
         paint: Some(r.paint).filter(|t| !t.is_empty() && t != "White"),
-        lift: if r.lift.is_finite() { r.lift } else { 0.0 },
-        hangs: if r.hang_offset.is_finite() { r.hang_offset } else { 0.0 },
         turn: three(&r.placement_rot_offset),
-        leans: r.allow_roll.unwrap_or(true),
         stretches: r.allow_scale,
-        water: r.requires_water,
-        floor: r.force_floor,
         // The middle of the snowman has the mark too, and goes on its lower part.
         wall: shelf == Shelf::Walls || r.face_down.unwrap_or(false) && r.category != "SmallDecorations",
         away: r.face_away.unwrap_or(false),
-        dyes: r.dyeable_primary || r.dyeable_secondary,
-        free_levels: r.shared_space_free_in_levels.unwrap_or_default(),
-        free_realms: r.shared_space_free_in_realms.unwrap_or_default(),
     })
 }
 
@@ -369,19 +272,15 @@ mod tests {
         assert_eq!(plain_title("StoneDiningTable"), "Stone dining table");
         assert_eq!(plain_title("RugSmall_AP23Cellist"), "Rug small cellist");
         assert_eq!((plain_title("DecorPillowA").as_str(), plain_title("123").as_str()), ("Decor pillow A", "123"));
-        let items = Items::sample(&[("AP10Pillow_01", "Pillows", 4, 3), ("AP10Pillow_02", "Pillows", 4, 3), ("Secret", "Hidden", 1, 1)]);
+        let items = Items::sample(&[("AP10Pillow_01", "Pillows"), ("AP10Pillow_02", "Pillows"), ("Secret", "Hidden")]);
         let titles: Vec<&str> = items.all().iter().map(|i| i.title.as_str()).collect();
         assert_eq!(titles, ["Pillow 1", "Pillow 2"]);
         assert!(items.get("Item_AP10Pillow_02").is_some() && items.by_def("Secret").is_none());
     }
 
     #[test]
-    fn shrines_lend_by_level_and_realm() {
-        let mut it = Items::sample(&[("Tent", "SpecialLarge", 10, 1)]).all()[0].clone();
-        it.free_realms = vec!["rain".into()];
-        it.free_levels = vec!["DayHubCave".into()];
-        assert!(it.is_free_in("Rain_BaseCamp") && it.is_free_in("DayHubCave") && !it.is_free_in("Skyway"));
-        assert!(Items::sample(&[("Odd", "SomethingNew", 1, 1)]).all()[0].shelf == Shelf::Small);
+    fn a_shelf_of_a_later_version_is_not_lost() {
+        assert!(Items::sample(&[("Odd", "SomethingNew")]).all()[0].shelf == Shelf::Small);
     }
 
     #[test]
@@ -391,7 +290,7 @@ mod tests {
         let items = Items::load(&root, &strings).unwrap();
         assert!(items.all().len() > 400);
         assert!(Shelf::ALL.iter().all(|s| items.all().iter().any(|i| i.shelf == *s)));
-        assert!(items.all().iter().all(|i| i.points >= 1 && i.copies <= i.most && !i.title.is_empty()));
+        assert!(items.all().iter().all(|i| !i.title.is_empty()));
         let mut titles: Vec<&str> = items.all().iter().map(|i| i.title.as_str()).collect();
         titles.sort();
         let n = titles.len();

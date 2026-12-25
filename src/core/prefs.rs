@@ -7,7 +7,6 @@ use crate::sections::film::FilmOutput;
 use crate::sections::live::prefs::LivePrefs;
 use crate::sections::music::prefs::MusicPrefs;
 use crate::sections::print::Printing;
-use crate::sections::spaces::prefs::SpacesPrefs;
 use crate::sections::studio::capture::CaptureSettings;
 use crate::sections::textures::prefs::TexturePrefs;
 use crate::stage::detail::Detail;
@@ -35,6 +34,8 @@ pub struct Prefs {
     pub recent: Vec<PathBuf>,
     /// The section that was open.
     pub section: Section,
+    /// Things on the stage move and turn in the steps of the game's building grid.
+    pub grid: bool,
     /// Panel arrangements by section, as the docks store them.
     pub docks: HashMap<String, serde_json::Value>,
     pub keys: Keys,
@@ -71,7 +72,6 @@ pub struct Prefs {
     pub music: MusicPrefs,
     pub textures: TexturePrefs,
     pub print: Printing,
-    pub spaces: SpacesPrefs,
 
     // The music of the level on the stage.
     pub level_music: LevelMusicPrefs,
@@ -89,6 +89,7 @@ impl Default for Prefs {
             detail: Detail::Auto,
             recent: Vec::new(),
             section: Section::Home,
+            grid: false,
             docks: HashMap::new(),
             keys: Keys::default(),
             endless_flaps: false,
@@ -113,7 +114,6 @@ impl Default for Prefs {
             music: MusicPrefs::default(),
             textures: TexturePrefs::default(),
             print: Printing::default(),
-            spaces: SpacesPrefs::default(),
 
             level_music: LevelMusicPrefs::default(),
         }

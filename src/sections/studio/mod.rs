@@ -1,6 +1,7 @@
 //! Avatar and World: the shared stage with panels around it. Both use the same panels; each
 //! section opens with the ones it is about, and remembers its own arrangement.
 
+mod arrange;
 mod card;
 pub mod capture;
 mod cast;
@@ -9,6 +10,9 @@ pub mod cutscenes;
 pub mod emote_levels;
 pub mod emotes;
 mod export;
+mod furnish;
+#[cfg(test)]
+mod furnish_tests;
 mod held;
 mod level_music;
 pub mod levels;
@@ -50,6 +54,7 @@ pub enum P {
     Light,
     Capture,
     Levels,
+    Items,
     Props,
     Scene,
     Selected,
@@ -70,6 +75,7 @@ impl Panel for P {
         P::Light,
         P::Capture,
         P::Levels,
+        P::Items,
         P::Props,
         P::Scene,
         P::Selected,
@@ -90,6 +96,7 @@ impl Panel for P {
             P::Light => "Light",
             P::Capture => "Capture",
             P::Levels => "Levels",
+            P::Items => "Items",
             P::Props => "Props",
             P::Scene => "Scene",
             P::Selected => "Selected",
@@ -111,6 +118,7 @@ impl Panel for P {
             P::Light => "Light, background and wind",
             P::Capture => "Pictures and short recordings",
             P::Levels => "Sky's realms and levels",
+            P::Items => "Furniture, lights, plants and pictures to place anywhere",
             P::Props => "Scenery, held props and your own models",
             P::Scene => "Everything in the scene",
             P::Selected => "Place, size and material of the selected thing",
@@ -124,7 +132,7 @@ impl Panel for P {
 /// Where a panel opens when it is not on screen.
 fn home(p: P) -> Edge {
     match p {
-        P::Closet | P::Outfit | P::Suggest | P::Looks | P::Levels | P::Props | P::Scene => Edge::Left,
+        P::Closet | P::Outfit | P::Suggest | P::Looks | P::Levels | P::Items | P::Props | P::Scene => Edge::Left,
         P::Playback => Edge::Bottom,
         _ => Edge::Right,
     }
@@ -133,7 +141,7 @@ fn home(p: P) -> Edge {
 /// Names the arrangements are stored under. Change them when the panels move for good, so that
 /// everyone gets the new places.
 const AVATAR_DOCK: &str = "avatar-2";
-const WORLD_DOCK: &str = "world-3";
+const WORLD_DOCK: &str = "world-4";
 
 fn avatar_layout() -> DockLayout<P> {
     DockLayout {
@@ -146,7 +154,7 @@ fn avatar_layout() -> DockLayout<P> {
 
 fn world_layout() -> DockLayout<P> {
     DockLayout {
-        left: Side::new(308.0, [Stack::new([P::Levels, P::Props, P::Scene])]),
+        left: Side::new(308.0, [Stack::new([P::Levels, P::Items, P::Props, P::Scene])]),
         right: Side::new(324.0, [Stack::new([P::Light, P::Camera, P::CutScenes, P::Selected, P::Style, P::Capture])]),
         bottom: Side { collapsed: true, ..Side::new(132.0, [Stack::new([P::Playback])]) },
         floats: Vec::new(),
@@ -164,6 +172,7 @@ struct Panels {
     styles: style::Styles,
     capture: capture::Capture,
     levels: levels::Levels,
+    furnish: furnish::Furnish,
     props: props::Props,
     cast: cast::Cast,
     spots: spots::Spots,
@@ -218,6 +227,7 @@ impl Panels {
             P::Light => light::show(ui, cx, stage),
             P::Capture => self.capture.show(ui, cx),
             P::Levels => self.levels.show(ui, cx, stage),
+            P::Items => self.furnish.show(ui, cx, stage),
             P::Props => self.props.show(ui, cx, stage),
             P::Scene => self.cast.show(ui, cx, stage),
             P::Selected => place::show(ui, cx, stage),
@@ -264,6 +274,7 @@ impl Pane for Studio {
         let mut view = ui.new_child(UiBuilder::new().id_salt("view").max_rect(centre));
         view.set_clip_rect(centre);
         stage.keys(cx);
+        arrange::keys(cx, stage);
         let k = cx.prefs.keys.clone();
         if Keys::hit(cx.ctx, &k.play) && stage.walk.is_none()
             && let Some(kid) = cx.session.project.kid_mut()
@@ -285,6 +296,9 @@ impl Pane for Studio {
         // that what can be done with it is in sight.
         if out.response.clicked() && stage.selection != picked && stage.selection != Selection::Kid && dock.contains(P::Selected) && !dock.is_showing(P::Selected) {
             dock.reveal(P::Selected, home(P::Selected));
+        }
+        if dock.is_showing(P::Items) && !recording {
+            furnish::see_in(&view, out.rect, cx, stage);
         }
         panels.cutscenes.overlay(&view, out.rect, &stage.camera);
         if dock.is_showing(P::Capture) {
@@ -335,7 +349,13 @@ impl Pane for Studio {
             ("W A S D", "Walk or fly"),
             ("Shift", "Run, or fly faster"),
             (&k.capture, "Take a picture"),
+            ("Ctrl+Click", "Select several things"),
+            ("Ctrl+A", "Select everything placed"),
+            ("Arrow keys", "Move the selected thing by one step"),
+            ("Page Up, Page Down", "Up and down by one step"),
+            ("Comma, full stop", "Turn it by one step"),
             ("Ctrl+D", "Duplicate"),
+            ("Ctrl+G", "Group, or take a group apart"),
             ("Delete", "Remove what is selected"),
         ])
     }

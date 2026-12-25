@@ -34,19 +34,13 @@ pub(super) fn place_name(lib: &Library, place: &Place) -> String {
     }
 }
 
-/// A scene that is only somewhere to act, not a design for a shared space or memory, which
-/// have kids and items of their own.
-fn plain(s: &Scene) -> bool {
-    s.space.is_none() && s.memory.is_none()
-}
-
 /// The scene to film in at `place`: `own` when it is there already, else the first scene there,
 /// else a new one named after the place, with copies of the kids of `own` dressed as they are.
 pub(super) fn scene_at(project: &mut Project, lib: &Library, place: &Place, own: u64) -> u64 {
     if project.scene_by_id(own).is_some_and(|s| place_of(s) == *place) {
         return own;
     }
-    if let Some(s) = project.scenes.iter().find(|s| plain(s) && place_of(s) == *place) {
+    if let Some(s) = project.scenes.iter().find(|s| place_of(s) == *place) {
         return s.id;
     }
     let like = project.scene_by_id(own).unwrap_or(project.scene()).clone();
@@ -78,7 +72,7 @@ pub(super) fn scene_at(project: &mut Project, lib: &Library, place: &Place, own:
 pub(crate) fn keep_filmed(project: &mut Project, lib: &Library, place: &Place) -> Option<String> {
     let open = project.scene();
     let shots = project.film.shots.iter().filter(|s| s.scene == open.id).count();
-    if shots == 0 || !plain(open) || place_of(open) == *place {
+    if shots == 0 || place_of(open) == *place {
         return None;
     }
     let (from, was) = (open.id, open.name.clone());
@@ -247,7 +241,7 @@ pub(super) fn place_list(ui: &mut egui::Ui, lib: &Library, project: &Project, sa
     };
     let fits = |title: &str, realm: &str, id: &str| q.is_empty() || [title, realm, id].iter().any(|s| s.to_lowercase().contains(&q));
     let mut used: Vec<(Place, &str)> = Vec::new();
-    for s in project.scenes.iter().filter(|s| plain(s)) {
+    for s in &project.scenes {
         let p = place_of(s);
         if !used.iter().any(|(u, _)| *u == p) {
             used.push((p, &s.name));

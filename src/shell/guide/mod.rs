@@ -221,9 +221,10 @@ fn card(ui: &mut egui::Ui, app: &mut App, run: &Run, away: bool) -> (Option<usiz
 }
 
 /// What a step says about the mouse and the keyboard, and what it says to someone with neither.
-const TOUCH: [(&str, &str); 17] = [
+const TOUCH: [(&str, &str); 18] = [
     ("watch your game in Live, ", ""),
-    ("open one of theirs by dropping it on the window", "open one of theirs"),
+    ("Drag it, or press an arrow key for one step. Comma and full stop turn it. The magnet makes things keep to a grid; Ctrl does the opposite for a moment.", "Drag it, or give its place under Selected. The magnet makes things keep to a grid."),
+    ("Ctrl+click takes more than one. Selected then lines them up, spreads them evenly, turns them to each other and makes them a group.", "A set is a group: tap its name under Scene to take all of it. Selected then lines things up, spreads them evenly and turns them to each other."),
     ("drag with the right button to slide it, and use the wheel to go closer. The line at the bottom of the window always says what the mouse does.", "drag with two fingers to slide it, and pinch to go closer."),
     ("Click a tab to open its panel. Drag a tab to put the panel anywhere, even floating. View > Put panels back undoes all of it.", "Tap a name to open its panel. Pull the line between the picture and the panel to give either more room."),
     (" Ctrl+K opens it.", ""),

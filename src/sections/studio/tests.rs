@@ -176,7 +176,8 @@ fn the_emote_menu_has_tabs_recent_emotes_and_groups_that_fold() {
     }
     // Holding a tile goes up its levels: a click plays the lowest, a long hold the highest.
     let held = |w: &mut Window, secs: f64| {
-        let at = w.find(&first).unwrap();
+        // The tile, not the name over the playback.
+        let at = w.seek(&first, |r| r == egui::Role::ListBoxOption).unwrap();
         w.press_long(at, secs);
         let p = &w.app.session.project.kid().unwrap().play;
         (p.clips.clone(), p.effects)

@@ -267,7 +267,7 @@ impl Window {
         tree.nodes.iter().filter_map(|(_, n)| name(n)).filter(|n| !n.starts_with("TextRun")).collect()
     }
 
-    fn seek(&mut self, label: &str, role: impl Fn(egui::Role) -> bool) -> Option<Pos2> {
+    pub fn seek(&mut self, label: &str, role: impl Fn(egui::Role) -> bool) -> Option<Pos2> {
         self.ctx.enable_accesskit();
         self.frame();
         let out = self.frame();

@@ -70,34 +70,31 @@ pub struct MapMeshPlacement {
     /// draws these; the studio keeps them for picking, floors and export.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub level_piece: Option<LevelPiece>,
-    /// For an item of one of the game's shared spaces: what it is there.
+    /// For an item from the game's list of things to place: which one it is.
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub item: Option<Box<SpaceItem>>,
+    pub item: Option<Box<PlacedItem>>,
     /// Clicks on the stage go through it and nothing moves it.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub locked: bool,
 }
 
-/// What a shared space keeps about an item beside its place.
+/// What is kept about an item beside its place.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
-pub struct SpaceItem {
+pub struct PlacedItem {
     /// The game's name for it.
     pub name: String,
     /// Width, height and depth against its normal size. Only building blocks have another than 1.
     #[serde(default = "no_stretch")]
     pub stretch: [f32; 3],
-    /// Values the game keeps with it that the app carries along unread.
-    #[serde(default, skip_serializing_if = "serde_json::Map::is_empty")]
-    pub kept: serde_json::Map<String, serde_json::Value>,
 }
 
 fn no_stretch() -> [f32; 3] {
     [1.0; 3]
 }
 
-impl SpaceItem {
+impl PlacedItem {
     pub fn new(name: impl Into<String>) -> Self {
-        Self { name: name.into(), stretch: no_stretch(), kept: Default::default() }
+        Self { name: name.into(), stretch: no_stretch() }
     }
 }
 

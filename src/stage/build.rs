@@ -1,46 +1,22 @@
-//! Working on several props at once, and the rules of a shared space: a grid, turns in steps,
-//! items that keep their size and belong on floors or walls.
+//! Working on several props at once, and placing the game's items: a grid, turns in steps, and
+//! things that belong on walls.
 
 use super::gizmo::Lens;
 use super::{Selection, Stage};
 use crate::core::Library;
 use crate::core::project::{Project, Scene};
-use data::scene::{LEVEL_SCALE, MapMeshPlacement, SpaceItem};
-use egui::{Color32, Painter, Pos2, Stroke, vec2};
+use data::scene::{LEVEL_SCALE, MapMeshPlacement, PlacedItem};
+use egui::{Pos2, vec2};
 use glam::{EulerRot, Mat3, Mat4, Quat, Vec3};
-use spaces::limits::start;
-use spaces::{Item, Items};
-use std::sync::Arc;
+use items::{Item, start};
 
 /// The game's building grid in studio units.
-pub const STEP: f32 = LEVEL_SCALE / spaces::GRID;
+pub const STEP: f32 = LEVEL_SCALE / items::GRID;
 /// Turns of items go in sixteenths of a circle.
 pub const TURN: f32 = 22.5;
 
 /// Half the width of a middling picture, in studio units: how far around a spot a wall is felt.
 const REACH: f32 = 0.45 * LEVEL_SCALE;
-
-/// Set while a shared space is on the stage. Only its items can be picked then.
-pub struct Build {
-    /// Moves and turns go in steps. Holding Ctrl does the opposite.
-    pub snap: bool,
-    /// A point of the grid, in studio units.
-    pub grid: Vec3,
-    /// Items and kids get an even light, so that they can be told apart in a dark room.
-    pub bright: bool,
-    pub items: Arc<Items>,
-}
-
-impl Build {
-    /// Belongs on a wall.
-    fn wall_item(&self, p: &MapMeshPlacement) -> Option<&Item> {
-        self.item(p).filter(|i| i.wall)
-    }
-
-    pub fn item(&self, p: &MapMeshPlacement) -> Option<&Item> {
-        p.item.as_ref().and_then(|i| self.items.get(&i.name))
-    }
-}
 
 /// The turn of a thing on a wall that faces `yaw`, with its back to the wall and its top edge up,
 /// then rolled by `roll` degrees.
@@ -108,8 +84,8 @@ pub fn set_turn(p: &mut MapMeshPlacement, turn: Quat) {
     (p.rot_y_deg, p.rot_x_deg, p.rot_z_deg) = (super::gizmo::tidy(y), super::gizmo::tidy(x), super::gizmo::tidy(z));
 }
 
-/// An item of a shared space as the stage draws it: its mesh at the size the game gives it.
-pub fn placeable(item: &Item, at: Vec3, turn: Quat, kept: SpaceItem) -> MapMeshPlacement {
+/// An item as the stage draws it: its mesh at the size the game gives it.
+pub fn placeable(item: &Item, at: Vec3, turn: Quat, kept: PlacedItem) -> MapMeshPlacement {
     let mut p = MapMeshPlacement {
         mesh_name: item.mesh.clone(),
         diffuse_tex: item.texture.clone(),
@@ -137,22 +113,27 @@ pub fn stretch(p: &mut MapMeshPlacement, item: &Item, by: [f32; 3]) {
 
 /// A new item, turned from how it starts out.
 pub fn fresh(item: &Item, at: Vec3, turn: Quat) -> MapMeshPlacement {
-    placeable(item, at, turn * start(item.turn), SpaceItem::new(&item.id))
+    placeable(item, at, turn * start(item.turn), PlacedItem::new(&item.id))
 }
 
 impl Stage {
+    /// The entry of the game's list that `p` was placed from.
+    pub fn item(&self, p: &MapMeshPlacement) -> Option<&Item> {
+        self.items.as_ref()?.get(&p.item.as_ref()?.name)
+    }
+
     pub(super) fn steps(&self, held: bool) -> Option<Steps> {
-        match &self.build {
-            Some(b) => (b.snap != held).then_some(Steps { by: STEP, turn: TURN, at: Some(b.grid) }),
-            None => held.then_some(Steps { by: 1.0, turn: 15.0, at: None }),
+        if self.grid {
+            return (!held).then_some(Steps { by: STEP, turn: TURN, at: Some(Vec3::ZERO) });
         }
+        held.then_some(Steps { by: 1.0, turn: 15.0, at: None })
     }
 
     /// A spot on the ground moved to the grid, when there is one.
     pub(super) fn beside(&self, at: [f32; 3]) -> Vec3 {
         let p = Vec3::from(at);
         match self.steps(false) {
-            Some(s) if self.build.is_some() => {
+            Some(s) if self.grid => {
                 let q = s.beside(p);
                 Vec3::new(q.x, self.floor(q.x, q.z, p.y + 3.0).filter(|y| (y - p.y).abs() < 3.0).unwrap_or(p.y), q.z)
             }
@@ -212,7 +193,7 @@ impl Stage {
     /// Copies the selected props beside themselves and selects the copies.
     pub(super) fn duplicate_chosen(&mut self, scene: &mut Scene) {
         let chosen = self.chosen();
-        let by = if self.build.is_some() { self.next_to(scene, &chosen) } else { Vec3::X * 3.0 };
+        let by = self.next_to(scene, &chosen);
         let mut made = Vec::new();
         for i in chosen {
             let Some(mut p) = scene.props.get(i).cloned() else { continue };
@@ -230,7 +211,7 @@ impl Stage {
         let (right, _, _) = self.camera.basis();
         if let [one] = props
             && let Some(p) = scene.props.get(*one)
-            && let Some((yaw, _)) = self.build.as_ref().and_then(|b| hangs_at(p, b.wall_item(p)?))
+            && let Some((yaw, _)) = self.item(p).and_then(|i| hangs_at(p, i))
         {
             let along = Quat::from_rotation_y(yaw.to_radians()) * Vec3::X;
             let wide = self.render.map_layer_world_bounds().into_iter().find(|(n, ..)| n == one).map_or(Vec3::ONE, |(_, a, b)| b - a);
@@ -336,7 +317,7 @@ impl Stage {
     pub(super) fn slide(&self, lens: &Lens, p: Pos2, scene: &Scene, to: Vec3, from: Vec3) -> (Vec3, Option<Quat>) {
         let skip = self.chosen();
         let held = if let Selection::Prop(i) = self.selection { scene.props.get(i) } else { None };
-        if let Some(item) = held.and_then(|h| self.build.as_ref()?.wall_item(h)) {
+        if let Some(item) = held.and_then(|h| self.item(h)).filter(|i| i.wall) {
             return match self.wall_at(lens, p, &skip) {
                 Some((at, turn)) => (at, Some(turn * start(item.turn))),
                 None => (Vec3::new(to.x, from.y, to.z), None),
@@ -359,7 +340,9 @@ impl Stage {
     pub fn place_item(&mut self, project: &mut Project, item: &Item, at: Option<(Vec3, Quat)>) {
         let wall = || if item.wall { self.open_wall(project.scene()) } else { None };
         let (at, turn) = at.or_else(wall).unwrap_or_else(|| {
-            let at = self.open_spot(project.scene(), 0.8 * LEVEL_SCALE);
+            let room = 0.8 * LEVEL_SCALE;
+            let at = self.open_spot(project.scene(), room);
+            self.show_too(project.scene(), at, room);
             (at, self.towards_camera(item, at))
         });
         let scene = project.scene_mut();
@@ -368,16 +351,21 @@ impl Stage {
     }
 
     /// Lays a small arrangement out as a group and selects it.
-    pub fn place_set(&mut self, project: &mut Project, lib: &Library, set: &spaces::sets::Set, at: Option<Vec3>, prefer: impl Fn(&Item) -> bool) {
+    pub fn place_set(&mut self, project: &mut Project, lib: &Library, set: &items::sets::Set, at: Option<Vec3>) {
         let Some(items) = lib.items.clone() else { return };
-        let at = at.unwrap_or_else(|| self.open_spot(project.scene(), 2.0 * LEVEL_SCALE));
+        let at = at.unwrap_or_else(|| {
+            let room = 2.0 * LEVEL_SCALE;
+            let at = self.open_spot(project.scene(), room);
+            self.show_too(project.scene(), at, room);
+            at
+        });
         // Sets open towards +z; this turns that side to the camera.
         let yaw = (facing(at - self.camera.eye()) / 90.0).round() * 90.0;
         let turn = Quat::from_rotation_y(yaw.to_radians());
         let scene = project.scene_mut();
         let group = new_group(scene, set.title);
         let first = scene.props.len();
-        for l in set.lay(&items, prefer) {
+        for l in set.lay(&items) {
             let mut p = fresh(l.item, at + turn * Vec3::from(l.at) * LEVEL_SCALE, turn * Quat::from_rotation_y(l.yaw.to_radians()));
             p.group_id = Some(group.clone());
             scene.props.push(p);
@@ -385,11 +373,22 @@ impl Stage {
         self.choose(&(first..scene.props.len()).collect::<Vec<_>>());
     }
 
+    /// In the studio, goes back until a new thing at `p` is in the picture with what was there.
+    /// In a level that could put a wall in between.
+    fn show_too(&mut self, scene: &Scene, p: Vec3, room: f32) {
+        const MOST: f32 = 160.0;
+        while scene.level.is_none() && !self.sees(p, 0.5 * room) && self.camera.distance < MOST {
+            self.camera.distance *= 1.1;
+        }
+    }
+
     /// Ground near where the camera looks with nothing within `room` of it, on the grid. Where
     /// the camera sees it, if there is room.
     fn open_spot(&self, scene: &Scene, room: f32) -> Vec3 {
         let look = self.camera.target;
-        let ground = |p: Vec3| self.floor(p.x, p.z, look.y + 3.0).map(|y| Vec3::new(p.x, y, p.z));
+        // The studio is flat, and everyone in it stands at 0.
+        let flat = scene.level.is_none().then_some(0.0);
+        let ground = |p: Vec3| self.floor(p.x, p.z, look.y + 3.0).or(flat).map(|y| Vec3::new(p.x, y, p.z));
         let steps = self.steps(false);
         let first = ground(look).unwrap_or(look);
         let eye = self.camera.eye();
@@ -418,21 +417,6 @@ impl Stage {
         steps.as_ref().map_or(first, |s| s.beside(first))
     }
 
-    /// Draws the edges of a box.
-    pub fn draw_box(painter: &Painter, lens: &Lens, c: &[Vec3; 8], color: Color32) {
-        const EDGES: [(usize, usize); 12] = [(0, 1), (1, 2), (2, 3), (3, 0), (4, 5), (5, 6), (6, 7), (7, 4), (0, 4), (1, 5), (2, 6), (3, 7)];
-        for (a, b) in EDGES {
-            // In pieces, so that an edge that runs behind the camera is still drawn in front of it.
-            const PIECES: usize = 24;
-            let at = |i: usize| lens.screen(c[a].lerp(c[b], i as f32 / PIECES as f32));
-            let width = if a < 4 && b < 4 { 1.5 } else { 1.0 };
-            for i in 0..PIECES {
-                if let (Some(p), Some(q)) = (at(i), at(i + 1)) {
-                    painter.line_segment([p, q], Stroke::new(width, if width > 1.0 { color } else { color.gamma_multiply(0.45) }));
-                }
-            }
-        }
-    }
 }
 
 /// Adds an empty group and returns its id.
@@ -445,6 +429,7 @@ pub fn new_group(scene: &mut Scene, name: &str) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use items::Items;
 
     #[test]
     fn steps_follow_the_grid() {
@@ -464,7 +449,7 @@ mod tests {
             let out = Quat::from_rotation_y(f32::to_radians(yaw)) * Vec3::Z;
             assert!((t * Vec3::Y).distance(out) < 1e-5 && (t * Vec3::Z).distance(Vec3::Y) < 1e-5);
         }
-        let mut items = Items::sample(&[("Poster", "WallMounted", 5, 4)]).all()[0].clone();
+        let mut items = Items::sample(&[("Poster", "WallMounted")]).all()[0].clone();
         for start in [[0.0; 3], [90.0, 0.0, 0.0]] {
             items.turn = start;
             let p = fresh(&items, Vec3::ZERO, hung(40.0, 22.5));
@@ -487,10 +472,10 @@ mod tests {
 
     #[test]
     fn turns_survive_the_scene() {
-        let items = Items::sample(&[("Chair", "Chairs", 5, 4)]);
+        let items = Items::sample(&[("Chair", "Chairs")]);
         for (x, y, z) in [(0.0, 135.0, 0.0), (20.0, -75.0, 10.0), (90.0, 30.0, 0.0)] {
             let t = Quat::from_euler(EulerRot::YXZ, f32::to_radians(y), f32::to_radians(x), f32::to_radians(z));
-            let p = placeable(&items.all()[0], Vec3::ONE, t, SpaceItem::new("Item_Chair"));
+            let p = placeable(&items.all()[0], Vec3::ONE, t, PlacedItem::new("Item_Chair"));
             assert!(turn_of(&p).angle_between(t) < 1e-3, "{x} {y} {z}");
             assert_eq!(p.offset, [1.0; 3]);
         }

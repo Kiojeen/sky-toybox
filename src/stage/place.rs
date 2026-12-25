@@ -17,10 +17,10 @@ pub enum Dragged {
     Scenery(String),
     /// A closet prop by item name.
     Prop(String),
-    /// An item of a shared space, by the game's name for it.
+    /// Furniture and the like, by the game's name for it.
     Placeable(String),
-    /// One of the small arrangements for shared spaces, by its number.
-    Arrangement(usize),
+    /// One of the small sets of items, by its number.
+    Set(usize),
     /// Any closet item, to wear.
     Item(String),
     Emote { label: String, clips: Vec<film::ClipRef>, effects: bool },

@@ -1,7 +1,7 @@
 # Sky Toybox: notes for agents
 
 One desktop app (Rust, egui 0.37, wgpu 30) for *Sky: Children of the Light*: dress kids, explore
-levels, furnish shared spaces, make short films, browse and edit textures and sounds, print
+levels and furnish them, make short films, browse and edit textures and sounds, print
 figures. Unofficial; it ships no game content and reads everything from the user's own install at
 run time.
 
@@ -33,8 +33,7 @@ server for AI agents, `docs/agents.md`) and `core/` (project, history, preferenc
 | `film` | Film model, camera language, encoding | data |
 | `phone` | What the app asks of Android: files, keyboard, sharing. Does nothing elsewhere (`docs/phones.md`) | nothing here |
 | `android` | The library Android loads; starts the app | the app |
-| `spaces` | Shared spaces, memories, messages: items, places, limits, design files | data |
-| `account` | The user's session and the few requests made with it | data, spaces |
+| `items` | Furniture and other things to place: the game's list and small sets (`docs/items.md`) | data |
 | `print` | Watertight solids, stands, checks, STL/3MF | data, exchange |
 | `capture` | What the layer and the app say to each other, and the local channel | nothing here |
 | `layer` | Vulkan layer that runs inside the game; small, passive, built by `live` | capture |
