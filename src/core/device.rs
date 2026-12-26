@@ -40,6 +40,8 @@ fn press(raw: &mut RawInput, key: Key) {
 #[derive(Default)]
 pub struct Keyboard {
     shown: bool,
+    /// When it was last told to go or come, in egui's seconds.
+    told: f64,
 }
 
 impl Keyboard {
@@ -48,10 +50,16 @@ impl Keyboard {
     pub fn follow(&mut self, ctx: &egui::Context) {
         let wants = ctx.egui_wants_keyboard_input();
         let away = phone::edges().keyboard <= 0.0;
-        let tapped = ctx.input(|i| i.pointer.any_click());
-        if wants != self.shown || (wants && away && tapped) {
+        let (tapped, now) = ctx.input(|i| (i.pointer.any_click(), i.time));
+        // Android brings back the keyboard of an app that it ended, for a field that is no more.
+        let astray = !wants && !away && now - self.told > 0.6;
+        if wants != self.shown || (wants && away && tapped) || astray {
             phone::keyboard(wants);
-            self.shown = wants;
+            (self.shown, self.told) = (wants, now);
+        }
+        if !wants && !away {
+            // In case it does not go.
+            ctx.request_repaint_after(std::time::Duration::from_millis(700));
         }
     }
 }
