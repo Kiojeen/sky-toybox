@@ -44,7 +44,9 @@ for abi in "$@"; do
     export "CC_$under=$bin/$triple$min-clang" "CXX_$under=$bin/$triple$min-clang++" "AR_$under=$bin/llvm-ar"
     export "CARGO_TARGET_$(echo "$under" | tr a-z A-Z)_LINKER=$bin/$triple$min-clang"
     # The folders of whoever builds this are nobody else's business.
-    RUSTFLAGS="${RUSTFLAGS:-} --remap-path-prefix=${CARGO_HOME:-$HOME/.cargo}=cargo --remap-path-prefix=$PWD=." \
+    # Newer devices have pages of 16 KB and may not load a library made for 4. An NDK before 28 has
+    # to be told.
+    RUSTFLAGS="${RUSTFLAGS:-} --remap-path-prefix=${CARGO_HOME:-$HOME/.cargo}=cargo --remap-path-prefix=$PWD=. -C link-arg=-Wl,-z,max-page-size=16384" \
     cargo build --locked --profile "$profile" --package android --target "$triple"
     mkdir -p "$work/apk/lib/$abi"
     "$bin/llvm-strip" -o "$work/apk/lib/$abi/libskytoybox.so" "$out/$triple/$profile/libskytoybox.so"
