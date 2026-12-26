@@ -453,7 +453,11 @@ impl Stage {
             .constrain_to(rect)
             .show(ui.ctx(), |ui| {
                 floating_frame().show(ui, |ui| {
-                    ui.horizontal(|ui| {
+                    // In a second row where an open panel leaves the view of a phone too narrow.
+                    ui.set_max_width(rect.width() - 4.0 * space::S);
+                    let size = vec2(ui.available_width(), ui.spacing().interact_size.y);
+                    let row = egui::Layout::left_to_right(egui::Align::Center).with_main_wrap(small);
+                    ui.allocate_ui_with_layout(size, row, |ui| {
                         // The larger faces of a phone's buttons need the gaps' room.
                         ui.spacing_mut().item_spacing.x = if small { 0.0 } else { 2.0 };
                         for t in Tool::ALL.into_iter().filter(|_| !few) {

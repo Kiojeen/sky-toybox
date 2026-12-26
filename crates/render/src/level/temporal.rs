@@ -64,9 +64,7 @@ impl Temporal {
                     weight: if input.taa && self.picture { LIVE_WEIGHT } else { 1.0 },
                     reflect: reflects && self.picture && self.depth,
                 };
-                let exposure_rate = if first {
-                    1.0
-                } else if measure && input.exposure_at_once {
+                let exposure_rate = if first || (measure && input.exposure_at_once) {
                     1.0
                 } else if measure {
                     adapted

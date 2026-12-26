@@ -101,6 +101,8 @@ impl Closet {
         // In a sheet the head has the buttons, and the list all of the height.
         let sheet = ui::form::has_head();
         if sheet {
+            // What was typed while the phone was held sideways still counts.
+            self.searching |= !self.text.is_empty();
             if self.searching {
                 let id = egui::Id::unique("closet-search");
                 let width = ui.available_width();

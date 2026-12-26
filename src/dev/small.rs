@@ -8,7 +8,7 @@ use crate::core::{Action, Section};
 pub const SIZES: [(&str, [f32; 2]); 4] = [("tall", [320.0, 660.0]), ("low", [660.0, 310.0]), ("tablet-tall", [667.0, 1066.0]), ("tablet", [1066.0, 667.0])];
 
 /// Has the window know that fingers are used.
-fn touch(w: &mut Window) {
+pub(super) fn touch(w: &mut Window) {
     w.event(crate::core::device::touch_screen());
 }
 
@@ -109,6 +109,11 @@ fn world_works_with_one_thumb() {
     w.hit("Move");
     w.hit("Copy");
     assert_eq!(w.app.session.project.scene().props.len(), 2);
+    w.app.actions.push(Action::Go(Section::Animate));
+    w.wait(5);
+    assert!(w.find("Details").is_none(), "things are moved in World");
+    w.app.actions.push(Action::Go(Section::World));
+    w.wait(5);
     w.hit("Delete");
     assert_eq!(w.app.session.project.scene().props.len(), 1);
     assert!(w.find("Move").is_none(), "nothing is selected any more");
@@ -119,6 +124,27 @@ fn world_works_with_one_thumb() {
     w.hit("Stop walking");
     w.wait(3);
     assert!(w.app.stage.walk.is_none() && w.find("Avatar").is_some());
+}
+
+/// Enter saves, but not from the button that says not to.
+#[test]
+fn enter_on_do_not_save_drops_the_work() {
+    let Some(mut w) = Window::open("small-unsaved", [320.0, 693.0]) else { return };
+    w.app.actions.push(Action::NewScene);
+    w.app.actions.push(Action::NewProject);
+    w.wait(4);
+    assert!(w.app.shell.unsaved.is_some() && w.app.session.is_dirty());
+    for _ in 0..4 {
+        w.press(egui::Key::Tab, egui::Modifiers::NONE);
+        if w.focused().as_deref() == Some("Do not save") {
+            break;
+        }
+    }
+    assert_eq!(w.focused().as_deref(), Some("Do not save"));
+    w.press(egui::Key::Enter, egui::Modifiers::NONE);
+    w.wait(4);
+    assert!(w.app.shell.unsaved.is_none());
+    assert_eq!(w.app.session.project.scenes.len(), 1, "a new project, not a question where to save");
 }
 
 /// What the export window is for can be reached on a phone, both ways up.

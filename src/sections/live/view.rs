@@ -370,7 +370,7 @@ impl Live {
             ui.label(Type::Title.text("See the world your game is in"));
             ui.add_space(2.0);
             ui.scope(|ui| {
-                ui.set_max_width(400.0);
+                ui.set_max_width(400.0_f32.min(ui.available_width() - 2.0 * space::M));
                 ui.label(Type::Body.weak("Start Sky and this shows the level it opens. You fly through it as you like while your kid stays where it is, and the app goes along when you travel on."));
             });
             ui.add_space(space::M);

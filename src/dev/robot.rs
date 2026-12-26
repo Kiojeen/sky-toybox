@@ -131,8 +131,13 @@ fn the_robot_breaks_nothing() {
     let (mut broken, mut slow) = (Vec::new(), BTreeMap::<String, (f64, usize)>::new());
     for seed in first..first + runs {
         for section in Section::ALL.into_iter().filter(|s| *s != Section::Live) {
-            let Some(mut w) = Window::open("robot", [1600.0, 900.0]) else { return };
-            let mut d = Dice(0x9e37_79b9_7f4a_7c15 ^ ((seed as u64) << 20 | section as u64 + 1));
+            // A large window, a phone held upright and one held sideways, each with and without a level.
+            let size = [[1600.0, 900.0], [320.0, 693.0], [693.0, 320.0]][seed / 2 % 3];
+            let Some(mut w) = Window::open("robot", size) else { return };
+            if seed / 2 % 3 > 0 {
+                super::small::touch(&mut w);
+            }
+            let mut d = Dice(0x9e37_79b9_7f4a_7c15 ^ (((seed as u64) << 20) | (section as u64 + 1)));
             w.settle();
             if seed % 2 == 0 && section.uses_stage() {
                 w.app.actions.push(Action::UseLevel("Dawn".into()));

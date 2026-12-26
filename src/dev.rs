@@ -258,6 +258,15 @@ impl Window {
         tabs.map(|b| Pos2::new(((b.x0 + b.x1) * 0.5) as f32, ((b.y0 + b.y1) * 0.5) as f32)).collect()
     }
 
+    /// What the widget with the keyboard's focus is called.
+    pub fn focused(&mut self) -> Option<String> {
+        self.ctx.enable_accesskit();
+        self.frame();
+        let tree = self.frame().platform_output.accesskit_update?;
+        let (_, n) = tree.nodes.iter().find(|(id, _)| *id == tree.focus)?;
+        n.label().or(n.value()).map(str::to_owned)
+    }
+
     /// What everything on screen is called, with its role.
     fn names(&mut self) -> Vec<String> {
         self.ctx.enable_accesskit();

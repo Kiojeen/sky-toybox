@@ -28,6 +28,7 @@ impl Film {
     pub(super) fn picture(&mut self, ui: &mut egui::Ui, cx: &mut Cx, stage: &mut Stage) {
         let film_empty = cx.session.project.film.is_empty();
         if film_empty || cx.lib.outfits.is_none() || !stage.render.is_ready() {
+            stage.few_tools = true;
             stage.view(ui, cx, ViewOpts { tools: film_empty, ..Default::default() });
             return;
         }
@@ -60,7 +61,13 @@ impl Film {
                 }
             };
             self.drawn = Some(self.at);
-            let layers = stage.film_at(gpu, lib, &session.project, &session.project.film, self.at, dt, self.loose);
+            let mut layers = stage.film_at(gpu, lib, &session.project, &session.project.film, self.at, dt, self.loose);
+            // A film that begins in black would look like one that does not work.
+            if !self.playing && self.at == 0.0
+                && let Some(l) = layers.last_mut()
+            {
+                l.show.finish.dip = None;
+            }
             // A film that stands still is shown with every pixel.
             let drawn = stage.drawn_size(pixels, if self.playing { cx.prefs.detail } else { Detail::Full }, cx.dt, self.playing);
             stage.film_draw(gpu, lib, &session.project, &layers, drawn, ctx, jobs);

@@ -55,7 +55,10 @@ fn volume(ui: &mut egui::Ui, cx: &mut Cx, loud: &mut f32, folded: bool) {
         let r = icon_button(ui, icon, "Volume");
         egui::Popup::menu(&r).close_behavior(egui::PopupCloseBehavior::CloseOnClickOutside).show(|ui| {
             ui.spacing_mut().slider_width = 180.0;
-            slider(ui, v)
+            slider(ui, v);
+            if let Some(why) = cx.audio.player.status().problem {
+                ui.label(Type::Caption.text(format!("No sound output: {why}")).color(palette().warn()));
+            }
         });
         return;
     }

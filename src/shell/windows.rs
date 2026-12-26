@@ -87,7 +87,8 @@ fn unsaved(app: &mut App, ctx: &egui::Context) {
                 stay = ui.button("Cancel").clicked();
             });
         });
-        save |= ui.input(|i| i.key_pressed(Key::Enter));
+        // A button that has the focus takes the key itself.
+        save |= ui.input(|i| i.key_pressed(Key::Enter)) && ui.memory(|m| m.focused().is_none());
     });
     if !(save || drop || stay || m.should_close()) {
         return;
@@ -374,9 +375,9 @@ fn shortcuts(app: &mut App, ui: &mut egui::Ui) {
         ("Esc", "Close or cancel"),
     ];
     let line = |ui: &mut egui::Ui, keys: &str, what: &str| {
-        ui.allocate_ui_with_layout(vec2(ui.available_width(), ui::theme::control()), Layout::left_to_right(Align::Center), |ui| {
-            ui.label(what);
-            ui.with_layout(Layout::right_to_left(Align::Center), |ui| key_hint(ui, keys));
+        ui.allocate_ui_with_layout(vec2(ui.available_width(), ui::theme::control()), Layout::right_to_left(Align::Center), |ui| {
+            key_hint(ui, keys);
+            ui.with_layout(Layout::left_to_right(Align::Center), |ui| ui.add(egui::Label::new(what).truncate()));
         });
     };
     // The film and the world share the stage's keys with Avatar.

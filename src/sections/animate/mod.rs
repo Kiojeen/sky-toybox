@@ -370,6 +370,8 @@ impl Animate {
         let looping = self.running.is_some() && self.motion(cx).is_some_and(|m| m.looping);
         let actor = was.is_some().then(|| Actor { clip: self.clip(cx, looping), joints });
         let opts = ViewOpts { tools: !self.files.is_busy(), actor, ..ViewOpts::default() };
+        // What stands in the scene is moved in World.
+        stage.few_tools = true;
         let out = stage.view(ui, cx, opts);
         if let (Some(was), Some((now, _))) = (was, out.joints) {
             self.take_hand(cx, &was, now);
